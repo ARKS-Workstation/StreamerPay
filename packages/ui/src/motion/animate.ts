@@ -1,18 +1,13 @@
-import { duration, easing, move, scale } from '../../tokens';
+import { duration, move, scale } from '../../tokens';
+import { easingCss } from './easing';
 import { reducedMotion } from './reduced-motion';
 
 /**
  * The sequenced moments of design 6.2, on the Web Animations API (12.4): the milestone card with
- * its shine and pixel burst, the payout bar, and the overlay's alert and counter. Durations,
- * easings, travel and scale come from the tokens. Each web helper asks `reducedMotion()` first and
- * then plays only what 6.2's last column allows; the overlay ignores it and follows its own Calm
- * alerts setting instead (6.4).
+ * its shine and pixel burst, and the payout bar. The overlay's alert and counter are in
+ * `overlay.ts`. Durations, easings, travel and scale come from the tokens. Each helper asks
+ * `reducedMotion()` first and then plays only what 6.2's last column allows.
  */
-
-export type EasingName = keyof typeof easing;
-
-/** A token easing as CSS text. */
-export const easingCss = (name: EasingName): string => `cubic-bezier(${easing[name].join(', ')})`;
 
 /** A cubic-bezier timing function, for animations driven frame by frame (the count-up). */
 export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (t: number) => number {
@@ -135,7 +130,11 @@ function pixelBurst(tile: HTMLElement): Animation[] {
  * A payout bar segment grows from its last-seen width to its current one (`transform: scaleX`,
  * origin left), after 200ms. Reduced: the final width at once.
  */
-export function growSegment(segment: HTMLElement, from: number, to: number): Animation[] {
+export function growSegment(
+  segment: HTMLElement | SVGElement,
+  from: number,
+  to: number,
+): Animation[] {
   segment.style.setProperty('transform', `scaleX(${to})`);
   if (reducedMotion() || from === to) return [];
   return [
@@ -149,94 +148,13 @@ export function growSegment(segment: HTMLElement, from: number, to: number): Ani
 }
 
 /** The payout bar's end cap pulses once on reaching the threshold. Reduced: no pulse. */
-export function pulseOnce(cap: HTMLElement): Animation[] {
+export function pulseOnce(cap: HTMLElement | SVGElement): Animation[] {
   if (reducedMotion()) return [];
   return [
     cap.animate([{ opacity: 1 }, { opacity: 0.4 }, { opacity: 1 }], {
       duration: duration.l,
       easing: easingCss('standard'),
     }),
-  ];
-}
-
-/** Overlay options: Calm alerts (8.3) fade without travel. The overlay ignores the OS setting. */
-export interface OverlayMotion {
-  calm: boolean;
-}
-
-/**
- * The overlay's sale alert enters: the panel fades in and travels 24px up with a snap, then its
- * accent rule grows to full height. Calm: a fade only.
- */
-export function overlayAlertEnter(
-  panel: HTMLElement,
-  rule: HTMLElement,
-  { calm }: OverlayMotion,
-): Animation[] {
-  if (calm) {
-    return [
-      panel.animate([{ opacity: 0 }, { opacity: 1 }], {
-        duration: duration.m,
-        easing: easingCss('out'),
-        fill: 'both',
-      }),
-    ];
-  }
-  return [
-    panel.animate(
-      [
-        { opacity: 0, transform: `translateY(${px(MOVE_24)})` },
-        { opacity: 1, transform: 'none' },
-      ],
-      { duration: duration.l, easing: easingCss('snap'), fill: 'both' },
-    ),
-    rule.animate([{ transform: 'scaleY(0)' }, { transform: 'scaleY(1)' }], {
-      duration: duration.m,
-      delay: 120,
-      easing: easingCss('out'),
-      fill: 'both',
-    }),
-  ];
-}
-
-/** The overlay's sale alert leaves: a fade and 12px down. Calm: a fade only. */
-export function overlayAlertExit(panel: HTMLElement, { calm }: OverlayMotion): Animation[] {
-  const to = calm ? { opacity: 0 } : { opacity: 0, transform: `translateY(${px(MOVE_12)})` };
-  return [
-    panel.animate([{ opacity: 1, transform: 'none' }, to], {
-      duration: duration.m,
-      easing: easingCss('in'),
-      fill: 'both',
-    }),
-  ];
-}
-
-/**
- * The overlay counter ticks: the old digit rolls up and out, the new one in from below, one line
- * height. Calm: an instant swap (no animation).
- */
-export function rollDigit(
-  outgoing: HTMLElement,
-  incoming: HTMLElement,
-  { calm }: OverlayMotion,
-): Animation[] {
-  if (calm) return [];
-  const options = { duration: duration.m, easing: easingCss('out'), fill: 'both' as const };
-  return [
-    outgoing.animate(
-      [
-        { transform: 'none', opacity: 1 },
-        { transform: 'translateY(-100%)', opacity: 0 },
-      ],
-      options,
-    ),
-    incoming.animate(
-      [
-        { transform: 'translateY(100%)', opacity: 0 },
-        { transform: 'none', opacity: 1 },
-      ],
-      options,
-    ),
   ];
 }
 

@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   closedNotice,
+  disputeHoldEndedNotice,
+  flagsClearedNotice,
+  limitedTierNotice,
   closingOffNotice,
   reinstatedNotice,
   reviewEndNotice,
@@ -214,5 +217,30 @@ describe('notices about how a case goes on (Creator Terms 27.12 to 30.10)', () =
       const problems = checkDraft(body, { ourHosts: ourHosts({ PUBLIC_ORIGIN: origin }) });
       expect(problems.filter(({ kind }) => kind === 'link')).toEqual([]);
     }
+  });
+});
+
+describe('notices about a hold that is over, and about the tier', () => {
+  it('payouts go on, and why; or something else still keeps them back (27.2, 27.4)', () => {
+    const rate = disputeHoldEndedNotice({ by: 'rate', still: false });
+    expect(rate.subject).toBe('Your payouts go on');
+    expect(rate.body).toContain('is back at 1% or below, so your payouts are no longer on hold.');
+    const review = disputeHoldEndedNotice({ by: 'review', still: true });
+    expect(review.subject).toBe('One hold on your payouts is over');
+    expect(review.body).toContain(
+      'found nothing wrong on your side. Your payouts are still on hold',
+    );
+    expect(review.body).not.toContain('next payout');
+  });
+
+  it('the limited tier: what they lose, what stays, and how to object (5.2 to 5.4, 28)', () => {
+    const { subject, body } = limitedTierNotice({ origin });
+    expect(subject).toBe('Your account moves to the limited tier');
+    expect(body).toContain('no playtest builds');
+    expect(body).toContain('Your code, your commission and your payouts stay as they are.');
+    expect(body).toContain(`write to us at ${origin}/contact`);
+    const cleared = flagsClearedNotice();
+    expect(cleared.body).toContain('We looked again, and we were wrong.');
+    expect(cleared.body).not.toContain('/contact');
   });
 });

@@ -19,10 +19,11 @@ import {
   queueRow,
   type QueueItemView,
 } from '../lib/queue';
+import { personPath } from '../lib/paths';
 import { readerDateContext } from '../lib/reader';
 import shared from './console.module.css';
 import { LongText } from './long-text';
-import { QueueDecisions, QueueEmpty, QueueHeading, QueueList } from './queue';
+import { BackToList, QueueDecisions, QueueEmpty, QueueHeading, QueueList } from './queue';
 import styles from './queue.module.css';
 
 /** The most items the list shows at once; the rest move up as these are decided. */
@@ -42,6 +43,13 @@ function Value({ value, format }: { value: EvidenceValue; format: EvidenceFormat
   if ('creator' in value) {
     return (
       <Link href={`/console/creators/${value.creator}`} className="sp-tap">
+        <bdi>{value.text}</bdi>
+      </Link>
+    );
+  }
+  if ('person' in value) {
+    return (
+      <Link href={personPath(value.person)} className="sp-tap">
         <bdi>{value.text}</bdi>
       </Link>
     );
@@ -109,9 +117,7 @@ function Detail({
     <article className={styles.detail} data-queue-item={item.id} data-picked={picked}>
       <div className={styles.header}>
         <p className={`t-body-sm ${styles.back}`}>
-          <Link href="/console/queue" className="sp-tap">
-            All items
-          </Link>
+          <BackToList />
         </p>
         <p className={`t-body-sm ${styles.meta}`}>
           {item.kind}
@@ -158,6 +164,7 @@ function Detail({
           title={item.title}
           decisions={item.decisions}
           letter={item.letter}
+          read={item.read}
           next={next}
         />
       ) : item.outcome ? null : (

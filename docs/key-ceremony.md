@@ -69,19 +69,26 @@ One founder does this on a computer that may open the release key (plan 8.4). Th
    ```
 
 4. Take the stick out once the upload starts. The manifest is signed by then.
-5. The stored file is compared with the manifest next, which takes a few minutes. Then publish the release in the console.
+5. The stored file is compared with the manifest next, which takes a few minutes. Then publish the release in the console, under Releases.
 
 - With `--required`, a game asks its player to update now. `--min-supported 1.0.2` names the oldest version that may go on playing; without it, that stays what it was.
 - If the connection is lost, run the same command again. A build that arrived is not sent twice.
 - If an alert says that a release has no file, or another one than its manifest names, run the same command again. It uploads the build again. If there was another file, someone else may have the key that writes to the bucket, so replace that key too.
 - A version belongs to one build for good. A build that changed gets a new version.
-- A manifest is good for a year. To give it another, publish the same build with the same version again.
 
-**Going back.** This gives players of a channel a build they had before. It is a new release with a higher number, since a game refuses a lower one. So nothing is ever deleted, and it is published in the console like any other:
+**Signing again.** A manifest is good for a year, and the Releases page shows until when. Afterwards no game takes it, so nobody is told about an update any more. This signs the build that players have for another year. With `--required`, everyone who has an older version has to update to it. It needs no file:
+
+```bash
+pnpm release-cli renew --game horror --platform windows --channel stable --key /media/a-current/keys/release-1a2b3c4d5e6f.private.pem
+```
+
+**Going back.** This gives players of a channel a build they had before. It is a new release with a higher number, since a game refuses a lower one. So nothing is ever deleted:
 
 ```bash
 pnpm release-cli rollback --game horror --platform windows --channel stable --to 1.0.2 --key /media/a-current/keys/release-1a2b3c4d5e6f.private.pem
 ```
+
+Both are published in the console like any other release. The Releases page has the two commands ready to copy, under "Change" beside what players have.
 
 ## Rotation
 
@@ -90,9 +97,9 @@ Rotate when a stick or passphrase is lost or may have been read, when a founder 
 1. **Start using the next key.** For releases, sign the next one with it. For licences, put it in `LICENCE_SIGNING_KEY` as in step 8.
 2. **Make a new next key** with steps 1 to 6. A run makes a key of each kind. If only one kind rotates, destroy the other new file.
 3. **Update the list** in `packages/config/signing-keys.json`: the old key becomes `former`, the next one `current`, and the new one `next`. Then release every game with the new list.
-4. **Drop the former key** from the list. A former licence key stays for 30 days, until the last token it signed has expired.
+4. **Drop the former licence key** from the list after 30 days, when the last token it signed has expired. A former release key stays there for good. It can sign nothing new, but `release-cli` checks the releases there are with it, and refuses to go on without it.
 
-If someone else may have read a key, drop it at once instead. Games that are online get a new token without the player noticing. But an installed game trusts the old key until it is updated, so release every game as a required update the same day.
+If someone else may have read a key, do it all the same day. Drop a licence key from the list at once: games that are online get a new token without the player noticing. A release key becomes `former` at once, so the console takes nothing more that it signs. But an installed game trusts the old key until it is updated, so release every game as a required update.
 
 ## If something is lost
 

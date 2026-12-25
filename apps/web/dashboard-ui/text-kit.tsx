@@ -1,6 +1,11 @@
-import type { TextKit } from '@sp/domain';
-import { CopyBlock } from '@sp/ui/components';
+'use client';
 
+import type { TextKit } from '@sp/domain';
+import { ButtonLink, CopyBlock, CopyField } from '@sp/ui/components';
+import { Download } from 'lucide-react';
+import type { ReactNode } from 'react';
+
+import type { KitPicture, KitPictureFile } from '../lib/kit-files';
 import styles from './dashboard.module.css';
 
 const PARTS = [
@@ -18,8 +23,56 @@ const PARTS = [
   },
 ] as const;
 
-/** One game's ready-made texts (plan 9.9), each with where it goes and a button that copies it. */
-export function TextKitParts({ game, kit }: { game: string; kit: TextKit }) {
+/** What to do with a picture, and the picture itself with the button that saves it. */
+function Picture({
+  part,
+  name,
+  note,
+  alt,
+  picture: { path, file, width, height },
+  children,
+}: {
+  part: KitPicture;
+  name: string;
+  note: string;
+  alt: string;
+  picture: KitPictureFile;
+  children?: ReactNode;
+}) {
+  return (
+    <li className={styles.kitPart} data-kit={part}>
+      <span className={styles.heading}>
+        <span className="t-label">{name}</span>
+        <span className={`t-body-sm ${styles.quiet}`}>{note}</span>
+      </span>
+      <div className={styles.kitPicture}>
+        <picture className="sp-contents">
+          <img src={path} alt={alt} width={width} height={height} loading="lazy" decoding="async" />
+        </picture>
+        <ButtonLink href={path} download={file} icon={Download}>
+          {`Download ${part === 'panel' ? 'panel' : 'code card'}`}
+        </ButtonLink>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+/**
+ * One game's kit (plan 9.9): the ready-made texts, each with where it goes and a button that copies
+ * it, and the two pictures that have the code in them.
+ */
+export function TextKitParts({
+  game,
+  code,
+  kit,
+  pictures,
+}: {
+  game: string;
+  code: string;
+  kit: TextKit;
+  pictures: Record<KitPicture, KitPictureFile>;
+}) {
   return (
     <ul className={styles.links}>
       {PARTS.map(({ part, name, note }) => (
@@ -31,6 +84,23 @@ export function TextKitParts({ game, kit }: { game: string; kit: TextKit }) {
           <CopyBlock label={`${name} for ${game}`} value={kit[part]} />
         </li>
       ))}
+      <Picture
+        part="panel"
+        name="Twitch panel"
+        note="Add a panel on your channel’s About page: this picture, the link it opens, and the text under it."
+        alt={`Panel for ${game} with code ${code}. ${kit.disclosure}`}
+        picture={pictures.panel}
+      >
+        <CopyField label={`Link for the ${game} panel`} value={kit.panelLink} />
+        <CopyBlock label={`Text for the ${game} panel`} value={kit.panel} />
+      </Picture>
+      <Picture
+        part="card"
+        name="Code card for Shorts"
+        note="Nobody can click a link in a Short, so your code has to be on screen. Lay the card over the upper middle of your video."
+        alt={`Card with code ${code}. ${kit.disclosure}`}
+        picture={pictures.card}
+      />
     </ul>
   );
 }

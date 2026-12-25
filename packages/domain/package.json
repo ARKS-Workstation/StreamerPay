@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./game": "./src/game.ts",
     "./links": "./src/links.ts",
+    "./overlay": "./src/overlay.ts",
     "./answers": "./src/answers.ts",
     "./disposable": "./src/disposable.ts",
     "./fixtures/stop-requests": "./src/fixtures/stop-requests.ts"

@@ -3,6 +3,7 @@ import {
   cancelMessage,
   leadSequenceStop,
   clearSendAttempts,
+  isCreatorLive,
   lockMessage,
   markMessageSending,
   MESSAGE_SEND_JOB,
@@ -27,6 +28,7 @@ import {
   STORED_MESSAGE_KIND,
   unsubscribeLinks,
   unsubscribeToken,
+  waitsForStream,
   type Keyring,
   type MessageKind,
   type NudgeKind,
@@ -149,7 +151,7 @@ export type SendOutcome =
   | { status: 'refused'; templateId: string; detail: string }
   /**
    * Waiting: a sequence email under its own key for what holds the sequence (HOLD_KEY_WINDOW_MS),
-   * or a nudge for the creator's stream to end.
+   * or a nudge or an invitation for the creator's stream to end.
    */
   | { status: 'held'; hold: SequenceHold | 'live' };
 
@@ -170,7 +172,8 @@ const isPgError = (error: unknown, code: string): boolean =>
  * - the send policy is asked first (an unsubscribe, a switched-off kind, a bounce, a complaint or
  *   a founder's stop cancels it);
  * - a nudge has to pass the whole message gate (11.4): one that may never go is cancelled, one to
- *   somebody who is live waits, and each takes its place in the gap before it goes (T32);
+ *   somebody who is live waits, and each takes its place in the gap before it goes (T32). What we
+ *   tell a creator of a playtest waits for their stream as well;
  * - the mailer sends with the row's idempotency key, so a retry after a lost answer gets the
  *   provider's first answer back instead of a second email; Resend refusing the key as used for
  *   other content means that first attempt was accepted, and it is recorded as sent;
@@ -246,17 +249,19 @@ export async function sendQueuedMessage(
         failure = { templateId: message.templateId, reason, detail };
         return { status: 'refused', templateId: message.templateId, detail };
       };
-      // A nudge that is stopped after such a try counts as one they got: it holds the gap (T32).
-      const cancel = async (why: Exclude<MessageCancelReason, 'refused'>): Promise<SendOutcome> => {
-        const reason = maybeSent && message.kind === 'nudge' ? 'maybe_sent' : why;
-        await cancelMessage(tx, message.id, reason, now);
-        return { status: 'cancelled', reason };
-      };
       const template = deps.templates[message.templateId];
       if (!template) return refuse(`no template ${message.templateId}`);
       if (STORED_MESSAGE_KIND[template.kind] !== message.kind) {
         return refuse(`template ${message.templateId} sends ${template.kind}, not ${message.kind}`);
       }
+      // Some count as one they got when they are stopped after such a try: a nudge, which holds the
+      // gap (T32), and news of a playtest, which they may have to hear a correction of.
+      const counts = message.kind === 'nudge' || template.kind === 'playtest_invite';
+      const cancel = async (why: Exclude<MessageCancelReason, 'refused'>): Promise<SendOutcome> => {
+        const reason = maybeSent && counts ? 'maybe_sent' : why;
+        await cancelMessage(tx, message.id, reason, now);
+        return { status: 'cancelled', reason };
+      };
       const staleAfter = 'staleAfterSeconds' in template ? template.staleAfterSeconds : undefined;
       if (staleAfter && now.getTime() - message.createdAt.getTime() >= staleAfter * 1000) {
         return refuse(`it waited for ${staleAfter} seconds or more, and is of no use by now`);
@@ -293,12 +298,12 @@ export async function sendQueuedMessage(
       }
 
       if (message.kind === 'sequence' && message.leadId) {
-        // Held back while the `lead_waves` switch is off, the lead's wave is paused, or a reply of
-        // theirs still waits for what follows from it. One that never reached Resend is cancelled,
-        // and the sequence job queues the step again once the hold lifts. One that may have
-        // reached it waits under its own key, re-checked every HOLD_RECHECK_SECONDS without
-        // spending a retry, until the window above runs out.
-        const hold = await sequenceHold(tx, message.leadId);
+        // Held back while the `lead_waves` switch is off, the lead's wave is paused, a reply of
+        // theirs still waits for what follows from it, or the playtest that it is about is over. One
+        // that never reached Resend is cancelled, and the sequence job queues the step again once
+        // the hold lifts. One that may have reached it waits under its own key, re-checked every
+        // HOLD_RECHECK_SECONDS without spending a retry, until the window above runs out.
+        const hold = await sequenceHold(tx, message.leadId, { id: message.id, now });
         if (hold) {
           if (maybeSent) return { status: 'held', hold };
           await cancelMessage(tx, message.id, 'paused', now);
@@ -363,6 +368,13 @@ export async function sendQueuedMessage(
           const said = await template.render(message, context);
           if (!said) return await cancel('overtaken');
           rendered = said;
+          // An invitation to a playtest is no nudge, but it does not disturb a stream either.
+          if (template.kind === 'playtest_invite' && creatorId) {
+            const live = await isCreatorLive(tx, creatorId, now);
+            if (waitsForStream({ live, now, queuedAt: message.createdAt })) {
+              return { status: 'held', hold: 'live' };
+            }
+          }
         }
       } catch (error) {
         if (error instanceof RenderRefused || error instanceof SlotError) {

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import {
   applyQueueRules,
+  clearQueueItem,
   createSessionStore,
   decideQueueItem,
   getQueueItem,
@@ -18,6 +19,7 @@ import {
   type SessionStore,
   type TransactionalQueue,
 } from '@sp/db';
+import { seedRefundRequest } from '@sp/db/fixtures';
 import { generateKeyEntry, parseKeyring } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
@@ -91,12 +93,11 @@ describe('the console’s queue (plan 14.2, P36)', () => {
     status: response.status,
     ...((await response.json()) as { error?: { code: string; message: string } }),
   });
-  let subjects = 0;
-  const openRefund = (evidence: Partial<QueueEvidence['review_refund']> = {}) => {
-    subjects += 1;
+  const openRefund = async (evidence: Partial<QueueEvidence['review_refund']> = {}) => {
+    const { refundId } = await seedRefundRequest(db.sql, { at: now() });
     return openQueueItem(app, {
       kind: 'review_refund',
-      subject: `refund:${subjects}`,
+      subject: `refund:${refundId}`,
       evidence: { ...REFUND, ...evidence },
       now: now(),
     });
@@ -169,9 +170,12 @@ describe('the console’s queue (plan 14.2, P36)', () => {
         says: 'The buyer gets $26.99 back on their card, and Horror leaves their library.',
         destructive: false,
         reason: 'optional',
+        reasonGoesTo: null,
         choice: null,
       }),
-      expect.objectContaining({ name: 'decline', destructive: true, reason: 'required' }),
+      expect.objectContaining({
+        ...{ name: 'decline', destructive: true, reason: 'required', reasonGoesTo: 'buyer' },
+      }),
     ]);
 
     const { id: held } = await openRefund({ flagged: true });
@@ -235,11 +239,16 @@ describe('the console’s queue (plan 14.2, P36)', () => {
 
   it('says when the rule was first, or stepped back', async () => {
     const { id } = await openRefund();
-    // The refund it is about does not exist, so at the deadline the rule steps back.
+    // The buyer went to their bank in the meantime, so at the deadline the rule steps back.
+    await db.sql`
+      UPDATE orders SET status = 'disputed' WHERE id = (
+        SELECT order_id FROM refunds WHERE 'refund:' || id::text = ${(await item(id)).subject}
+      )
+    `;
     nowMs += 3 * 24 * 3600 * 1000;
     await applyQueueRules(app, now());
     expect(queueItemView(await item(id), format).rule).toBe(
-      'It no longer decides itself: the request is gone. It waits for a founder.',
+      'It no longer decides itself: the buyer’s bank has the money of a disputed payment. It waits for a founder.',
     );
     const kinds: QueueKinds = {
       ...QUEUE_KINDS,
@@ -256,6 +265,26 @@ describe('the console’s queue (plan 14.2, P36)', () => {
       status: 409,
       error: {
         message: 'The deadline passed, so its rule decided this first. Close this to see it.',
+      },
+    });
+  });
+
+  it('says when what a ledger check had found was right again', async () => {
+    const { id } = await openQueueItem(app, {
+      ...{ kind: 'invariant', subject: `invariant:net:${randomUUID()}`, now: now() },
+      evidence: { summary: 'N does not follow from the amounts', facts: [] },
+    });
+    const by = { actor: 'system:ledger-checks', reason: 'Right again', now: now() };
+    expect(await clearQueueItem(app, id, by)).toBe(true);
+    expect(queueRow(await item(id), format).note).toBe('Right again by itself');
+    expect(queueItemView(await item(id), format).outcome).toEqual({
+      text: expect.stringMatching(/^Right again by itself on /),
+      reason: null,
+    });
+    expect(await answer(await decide(id, { decision: 'resolve', reason: 'Fixed' }))).toMatchObject({
+      status: 409,
+      error: {
+        message: 'This is right again, so there is nothing left to decide. Close this to see it.',
       },
     });
   });
@@ -420,30 +449,36 @@ describe('the console’s queue (plan 14.2, P36)', () => {
     expect(decided.sections[0]?.text).toBe(text);
 
     // A kind that keeps all of its evidence reads nothing more.
-    const refund = await openRefund();
-    expect(await opened(refund.id)).toEqual(queueItemView(await item(refund.id), format));
+    const flag = await openQueueItem(app, {
+      kind: 'fraud_flag',
+      subject: 'code:MAYA',
+      evidence: { summary: 'Eight sales in an hour, from two cards', facts: [] },
+      now: now(),
+    });
+    expect(await opened(flag.id)).toEqual(queueItemView(await item(flag.id), format));
   });
 
   it('still shows an item whose evidence an earlier version stored', async () => {
     const [old] = await db.sql<{ id: string }[]>`
       INSERT INTO founder_queue_items (kind, subject, evidence)
-      VALUES ('support', 'support_thread:old', '{"from_before": "<script>"}') RETURNING id
+      VALUES ('invariant', 'invariant:old', '{"from_before": "<script>"}') RETURNING id
     `;
     const stored = await item(old?.id ?? '');
     const view = queueItemView(stored, format);
-    expect(view.title).toBe('Support');
+    expect(view.title).toBe('Ledger check');
     expect(view.sections).toEqual([
       { heading: 'As it was stored', text: '{\n  "from_before": "<script>"\n}' },
     ]);
-    expect(view.decisions.map((d) => d.says)).toEqual([
-      'This records your decision and closes the item.',
+    expect(view.decisions.map((d) => [d.label, d.says])).toEqual([
+      ['Mark as fixed', 'This records your decision and closes the item.'],
+      ['Leave it as it is', 'This records your decision and closes the item.'],
     ]);
     // A decision that would change something from evidence it cannot read is not offered.
     const kinds: QueueKinds = {
       ...QUEUE_KINDS,
-      support: queueKind({
-        label: 'Support',
-        subjects: ['support_thread'],
+      invariant: queueKind({
+        label: 'Ledger check',
+        subjects: ['invariant'],
         once: false,
         evidence: z.strictObject({ summary: z.string() }),
         title: ({ summary }) => summary,

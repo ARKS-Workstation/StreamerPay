@@ -23,7 +23,7 @@ const pathOf = (creatorId: string, change: string) =>
   `/console/api/creators/${creatorId}/${change}`;
 
 /** A notice before it goes out. */
-function TheyRead({
+export function TheyRead({
   notice,
   words = '',
   missing = null,

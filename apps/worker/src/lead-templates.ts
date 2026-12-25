@@ -1,6 +1,23 @@
-import { leadFormDate, REPLY_SIGN_IN_STEP, sequenceVariant } from '@sp/db';
+import {
+  E3_LAUNCH_STEP,
+  E3_PLAYTEST_STEP,
+  launchGameOf,
+  leadFormDate,
+  playtestGameOf,
+  REPLY_SIGN_IN_STEP,
+  sequenceVariant,
+  type QueuedMessage,
+} from '@sp/db';
 import { joinUrl, leadToken } from '@sp/domain';
-import { fillSlots, LeadNote, recipientSlotValues, renderEmail, termSlotValues } from '@sp/emails';
+import {
+  fillSlots,
+  LeadNote,
+  recipientSlotValues,
+  renderEmail,
+  termSlotValues,
+  type SlotValues,
+} from '@sp/emails';
+import type postgres from 'postgres';
 import { createElement } from 'react';
 
 import { RenderRefused, type MessageTemplate } from './messages';
@@ -16,7 +33,12 @@ import { RenderRefused, type MessageTemplate } from './messages';
 function leadTemplate(
   name: string,
   kind: 'lead' | 'lead_reply',
-  sequenceStep: 1 | 2 | null,
+  sequenceStep: 1 | 2 | 3 | null,
+  /** What fills the slots that only this email has. */
+  own: (
+    message: QueuedMessage,
+    sql: postgres.TransactionSql,
+  ) => Promise<SlotValues> = async () => ({}),
 ): MessageTemplate {
   return {
     kind,
@@ -39,6 +61,7 @@ function leadTemplate(
       }
       const formDate = await leadFormDate(context.sql, leadId);
       const values = {
+        ...(await own(message, context.sql)),
         ...termSlotValues(),
         ...recipientSlotValues({
           formDate: formDate ? new Date(`${formDate}T00:00:00Z`) : null,
@@ -70,6 +93,29 @@ function leadTemplate(
 /** E1 and E2 (plan 11.2), with the variant the sequence job chose. */
 export const sequenceTemplate = (step: 1 | 2): MessageTemplate =>
   leadTemplate(`e${step}`, 'lead', step);
+
+/** An E3 about news of one kind; the game is the one that the sequence job noted with it. */
+const e3Template = (
+  step: string,
+  gameOf: (sql: postgres.TransactionSql, messageId: string) => Promise<string | null>,
+): MessageTemplate =>
+  leadTemplate(step, 'lead', 3, async (message, sql) => {
+    const game = await gameOf(sql, message.id);
+    if (!game) throw new RenderRefused(`an ${step} that is about no game`);
+    return { game };
+  });
+const launchE3 = e3Template(E3_LAUNCH_STEP, launchGameOf);
+const playtestE3 = e3Template(E3_PLAYTEST_STEP, playtestGameOf);
+
+/** E3 (plan 11.2): about a launch, or about a playtest. */
+export const e3NewsTemplate: MessageTemplate = {
+  kind: 'lead',
+  render: async (message, context) =>
+    ((await launchGameOf(context.sql, message.id)) ? launchE3 : playtestE3).render(
+      message,
+      context,
+    ),
+};
 
 /** The answer to a lead who writes that they want in (plan 11.3 step 5). */
 export const signInReplyTemplate = leadTemplate(REPLY_SIGN_IN_STEP, 'lead_reply', null);

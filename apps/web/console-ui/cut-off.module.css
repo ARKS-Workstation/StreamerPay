@@ -1,0 +1,6 @@
+/* What can be done about an owner (plan 3.9), in a cell of a table that scrolls sideways. Tokens only. */
+.actions {
+  display: inline-flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+}

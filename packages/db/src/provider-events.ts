@@ -91,6 +91,34 @@ export type ApplyResult =
   | { status: 'missing' };
 
 /**
+ * Stops all of our mail to a simplified address, in the caller's transaction. An unsubscribe that is
+ * there becomes the stricter reason, and any other block stays as it is. False when it was one.
+ */
+export async function blockAddress(
+  tx: postgres.TransactionSql,
+  block: { address: string; reason: 'bounce' | 'complaint' | 'manual'; source: string; now: Date },
+): Promise<boolean> {
+  const { address, reason, source, now } = block;
+  const stopped = await tx`
+    INSERT INTO suppressions (email_normalized, reason, source, created_at)
+    VALUES (${address}, ${reason}, ${source}, ${now})
+    ON CONFLICT (email_normalized) DO UPDATE
+      SET reason = EXCLUDED.reason, source = EXCLUDED.source
+      WHERE suppressions.reason = 'unsubscribe'
+  `;
+  // A bounce or complaint ends the lead's sequence (11.2); lead_sequence_stop() also reads the
+  // suppression, so this is the status the console shows.
+  if (reason !== 'manual') {
+    await tx`
+      UPDATE leads SET status = ${reason === 'complaint' ? 'complained' : 'bounced'}
+      WHERE email_normalized = ${address}
+        AND status IN ('imported', 'in_sequence', 'engaged', 'unsubscribed')
+    `;
+  }
+  return stopped.count > 0;
+}
+
+/**
  * Applies a stored Resend event once: writes `suppressions` for what `decide` reads from it (a
  * bounce or complaint, with its recipients), records it against the email it is about
  * (`email_harm`, which a wave's pause counts), and marks the event processed, in one transaction.
@@ -120,21 +148,8 @@ export async function applyResendEvent(
         continue;
       }
       if (suppressed.includes(normalized)) continue;
-      await tx`
-        INSERT INTO suppressions (email_normalized, reason, source, created_at)
-        VALUES (${normalized}, ${decision?.reason ?? 'bounce'}, ${`resend:${eventId}`}, ${now})
-        ON CONFLICT (email_normalized) DO UPDATE
-          SET reason = EXCLUDED.reason, source = EXCLUDED.source
-          WHERE suppressions.reason = 'unsubscribe'
-      `;
-      // A bounce or complaint ends the lead's sequence (11.2); lead_sequence_stop() also reads the
-      // suppression, so this is the status the console shows.
-      const status = decision?.reason === 'complaint' ? 'complained' : 'bounced';
-      await tx`
-        UPDATE leads SET status = ${status}
-        WHERE email_normalized = ${normalized}
-          AND status IN ('imported', 'in_sequence', 'engaged', 'unsubscribed')
-      `;
+      const reason = decision?.reason ?? 'bounce';
+      await blockAddress(tx, { address: normalized, reason, source: `resend:${eventId}`, now });
       suppressed.push(normalized);
     }
     if (decision?.emailId) {

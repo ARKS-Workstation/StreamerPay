@@ -1,8 +1,11 @@
 import fc from 'fast-check';
+import { runMoneyChecks } from '@sp/db';
 import { seedStreamer } from '@sp/db/fixtures';
+import { stripeClient } from '@sp/integrations/stripe';
 import { describe, expect, it } from 'vitest';
 
 import { sweepPayments } from './payments';
+import { readStripeBalance } from './stripe-balance';
 import { useShop, type StandInEvent } from './test-shop';
 
 /** What can happen to a payment at Stripe, after it was made. */
@@ -150,6 +153,18 @@ describe('Stripe’s events, however they come (plan 6.4)', () => {
     expect(keys.filter((key) => key.startsWith('receipt:')).length).toBeLessThanOrEqual(1);
   }
 
+  /**
+   * What the checks of the money find wrong with all of it (M2.34), beside Stripe's own list of what it
+   * moved. Whatever happened, and in whatever order we heard of it, that is nothing.
+   */
+  async function wrongMoney() {
+    const deps = { sql: shop.app, clock: () => shop.now };
+    const stripe = stripeClient(shop.standIn.settings);
+    await readStripeBalance({ ...shop.deps, stripe }, shop.context);
+    const { faults, failed } = await runMoneyChecks(shop.app, { run: 'all', clock: deps.clock });
+    return { faults, failed };
+  }
+
   it('AT-09: each delivered three times, out of order, gives one allocation and one reversal', async () => {
     const { code } = await seedStreamer(shop.sql, `replays_${(made += 1)}`);
     await fc.assert(
@@ -195,6 +210,7 @@ describe('Stripe’s events, however they come (plan 6.4)', () => {
             ...{ waiting: 0, unsent: 0, failed: 0 },
           });
           await expectSettled(payment);
+          expect(await wrongMoney()).toEqual({ faults: 0, failed: [] });
 
           const before = await everything();
           await deliver(shuffled(thrice(all, 'y')), atOnce);
@@ -243,6 +259,7 @@ describe('Stripe’s events, however they come (plan 6.4)', () => {
       await hear();
     }
     for (const order of orders) await expectSettled(order);
+    expect(await wrongMoney()).toEqual({ faults: 0, failed: [] });
     expect((await shop.row(left.orderId)).status).toBe('expired');
 
     const before = await everything();

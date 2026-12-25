@@ -36,10 +36,11 @@ import { releaseConsole, type ReleaseConsole } from './release-console';
 import type { Terminal } from './terminal';
 
 /**
- * Publishing a build, and going back to an older one (plan 8.4). The manifest is written and signed
- * here, on the founder's computer, with the release key that no server ever has. The build goes to
- * the private `builds` bucket and the release into the console, where it waits: the stored file is
- * checked, and then a founder publishes it. Players see nothing before that.
+ * Publishing a build, signing the last one again, and going back to an older one (plan 8.4). The
+ * manifest is written and signed here, on the founder's computer, with the release key that no
+ * server ever has. The build goes to the private `builds` bucket and the release into the console,
+ * where it waits: the stored file is checked, and then a founder publishes it. Players see nothing
+ * before that.
  */
 
 /** What the commands use besides the terminal, so that tests can stand in for it. */
@@ -79,6 +80,12 @@ export interface RollbackInput extends ReleaseTarget {
   key: string;
   /** The older release's own notes, if not given. */
   notes?: string | undefined;
+  required: boolean;
+}
+
+export interface RenewInput extends ReleaseTarget {
+  key: string;
+  /** Has everyone update to it now. Without it, that stays as it is. */
   required: boolean;
 }
 
@@ -172,25 +179,57 @@ export async function rollback(
         (versions.length > 0 ? `They had ${versions.join(', ')}.` : 'They had nothing yet.'),
     );
   }
-  const { manifest, objectKey } = older;
-  if (desk.published()?.manifest.sha256 === manifest.sha256) {
-    throw new CommandError(`${input.to} is what players have now.`);
+  if (desk.published()?.manifest.sha256 === older.manifest.sha256) {
+    throw new CommandError(
+      `${input.to} is what players have now. \`release-cli renew\` signs it once more.`,
+    );
   }
+  await releaseAgain(desk, older, {
+    required: input.required,
+    notes: notes || older.manifest.notes,
+  });
+}
+
+/**
+ * Signs what the players of a channel have once more: for another year, or as a required update.
+ * The build stays the one they have, so it takes neither the file nor a new version.
+ */
+export async function renew(
+  input: RenewInput,
+  terminal: Terminal,
+  tools: ReleaseTools,
+): Promise<void> {
+  const desk = await openDesk(input, terminal, tools);
+  const current = desk.published();
+  if (!current) {
+    throw new CommandError(
+      `Players have nothing in ${input.channel} yet. Start with \`release-cli publish\`.`,
+    );
+  }
+  const { required, notes } = current.manifest;
+  await releaseAgain(desk, current, { required: required || input.required, notes });
+}
+
+/** Releases a build that is in the bucket already. */
+async function releaseAgain(
+  desk: Desk,
+  { manifest, objectKey }: OurRelease,
+  change: Pick<Draft, 'required' | 'notes'>,
+): Promise<void> {
   if ((await inBucket(desk.storage.sizeOf(objectKey))) !== manifest.size) {
     throw new CommandError(
-      `The bucket no longer has the build of ${input.to}. Publish it again from your own copy, ` +
-        'with a new version.',
+      `The bucket no longer has the build of ${manifest.version}. Publish it again from your own ` +
+        'copy, with a new version.',
     );
   }
   await desk.release(
     {
-      ...targetOf(input),
+      ...targetOf(manifest),
       version: manifest.version,
-      required: input.required,
       minSupported: manifest.min_supported,
       size: manifest.size,
-      notes: notes || manifest.notes,
       sha256: manifest.sha256,
+      ...change,
     },
     objectKey,
   );

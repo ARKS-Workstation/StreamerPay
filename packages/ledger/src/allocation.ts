@@ -7,7 +7,7 @@ import { BPS_DENOMINATOR, bpsOf, rhu } from './rounding';
  */
 
 /** The attribution decided for a paid order (plan 6.2). */
-export type Attribution = 'credited' | 'self_purchase' | 'no_code' | 'free_copy';
+export type Attribution = 'credited' | 'self_purchase' | 'fraud' | 'no_code' | 'free_copy';
 
 /** Who a ledger line belongs to. */
 export type LedgerAccount = 'creator' | 'referrer' | 'platform' | 'publisher';

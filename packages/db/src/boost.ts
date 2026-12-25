@@ -5,6 +5,7 @@ import type postgres from 'postgres';
 
 import { sameBuyer } from './buyers';
 import { insertEntryGroup } from './ledger';
+import { lastShares } from './sale';
 
 /** The launch boost (plan 5.3, T18, P3; Creator Terms 10): half of a streamer's first five sales. */
 
@@ -55,13 +56,7 @@ export async function postBoost(
     now,
   }: { orderId: string; creatorId: string; slot: number; now: Date },
 ): Promise<void> {
-  const sale = await tx<
-    { line: AllocationLine['line']; accountId: string | null; cents: string }[]
-  >`
-    SELECT e.line, e.account_id AS "accountId", e.amount_cents AS cents
-    FROM ledger_entries e JOIN ledger_entry_groups g ON g.id = e.entry_group_id
-    WHERE g.order_id = ${orderId} AND g.kind = 'sale' ORDER BY e.position
-  `;
+  const sale = await lastShares(tx, orderId);
   const [order] = await tx<{ n: string; snapshot: unknown }[]>`
     SELECT n_cents AS n, snapshot FROM orders WHERE id = ${orderId}
   `;

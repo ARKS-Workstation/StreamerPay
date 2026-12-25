@@ -1,5 +1,16 @@
+import {
+  HAND_OVER_REASONS,
+  LICENCE_BREACHES,
+  LICENCE_OUTCOMES,
+  SENDER_CHECKS,
+  SUPPORT_AUTHORS,
+  SUPPORT_STARTS,
+  THREAD_TOPICS,
+} from '@sp/domain';
+import { OVERLAY_COUNTERS, OVERLAY_PLACES } from '@sp/domain/overlay';
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   date,
   integer,
@@ -12,7 +23,8 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
-import { games, orders } from './commerce';
+import { bytea } from './columns';
+import { entitlements, games, orders } from './commerce';
 import { creatorCodes, creators, users } from './people';
 
 /** Typed views of the tables created by migrations/0012_monitoring_ops.sql. */
@@ -60,6 +72,9 @@ export const streams = pgTable('streams', {
   /** Since when it says so (0091); null while nothing is known. */
   linkStatusAt: at('link_status_at'),
   refreshedAt: at('refreshed_at').notNull().defaultNow(),
+  /** How many were watching at each look, all together, and how many looks that was (0150). */
+  viewersSeen: bigint('viewers_seen', { mode: 'number' }).notNull().default(0),
+  viewerLooks: integer('viewer_looks').notNull().default(0),
 });
 
 export const videos = pgTable('videos', {
@@ -163,9 +178,28 @@ export const overlayTokens = pgTable('overlay_tokens', {
     .notNull()
     .references(() => creators.id),
   tokenHash: text('token_hash').notNull(),
+  /** The key that its secret comes from (0130). */
+  keyVersion: smallint('key_version').notNull(),
   createdAt: at('created_at').notNull().defaultNow(),
   revokedAt: at('revoked_at'),
 });
+
+/** What a streamer set about their overlay (0130; design 8.3). No row means the defaults. */
+export const overlaySettings = pgTable('overlay_settings', {
+  creatorId: uuid('creator_id')
+    .primaryKey()
+    .references(() => creators.id),
+  alertAt: text('alert_at', { enum: OVERLAY_PLACES }).notNull().default('top_center'),
+  counterAt: text('counter_at', { enum: OVERLAY_PLACES }).notNull().default('top_right'),
+  counter: text('counter', { enum: [...OVERLAY_COUNTERS, 'off'] }),
+  calm: boolean('calm').notNull().default(false),
+  countedFrom: at('counted_from'),
+  version: integer('version').notNull().default(1),
+  updatedAt: at('updated_at').notNull().defaultNow(),
+});
+
+/** `escalated`: a person has to answer, and nobody has. */
+export const SUPPORT_STATUSES = ['open', 'answered', 'escalated', 'closed'] as const;
 
 export const supportThreads = pgTable('support_threads', {
   id: id(),
@@ -173,13 +207,90 @@ export const supportThreads = pgTable('support_threads', {
     .notNull()
     .references(() => users.id),
   orderId: uuid('order_id').references(() => orders.id),
-  messages: jsonb('messages').notNull().default([]),
   answeredBy: text('answered_by', { enum: ['assistant', 'founder'] }),
-  status: text('status', { enum: ['open', 'answered', 'escalated', 'closed'] })
-    .notNull()
-    .default('open'),
+  status: text('status', { enum: SUPPORT_STATUSES }).notNull().default('open'),
   createdAt: at('created_at').notNull().defaultNow(),
+  /** Its last message, from which it is kept for 24 months. */
   updatedAt: at('updated_at').notNull().defaultNow(),
+  /** 0200: its short name in the subject of our emails. */
+  reference: text('reference').notNull().unique(),
+  topic: text('topic', { enum: THREAD_TOPICS }).notNull(),
+  began: text('began', { enum: SUPPORT_STARTS }).notNull(),
+  /** The copy it is about. */
+  entitlementId: uuid('entitlement_id').references(() => entitlements.id),
+  /** Since when it waits for a founder; null unless it is `escalated`. */
+  waitingSince: at('waiting_since'),
+});
+
+/** 0200: what was said in a support conversation, each message sealed for itself. */
+export const supportMessages = pgTable('support_messages', {
+  id: uuid('id').primaryKey(),
+  threadId: uuid('thread_id')
+    .notNull()
+    .references(() => supportThreads.id, { onDelete: 'cascade' }),
+  author: text('author', { enum: SUPPORT_AUTHORS }).notNull(),
+  bodyEncrypted: bytea('body_encrypted').notNull(),
+  bodyKeyVersion: smallint('body_key_version').notNull(),
+  /** Its writer let us look at the crash logs and devices of the copy. */
+  withDetails: boolean('with_details').notNull().default(false),
+  formKey: uuid('form_key').unique(),
+  /** One that came by email: the source's ID for it, and what was found about its sender. */
+  providerMessageId: text('provider_message_id').unique(),
+  senderCheck: text('sender_check', { enum: SENDER_CHECKS }),
+  /** A founder's: whose, the first name under it, and the queue item it decided. */
+  sentBy: uuid('sent_by').references(() => users.id),
+  signature: text('signature'),
+  queueItemId: uuid('queue_item_id').references(() => founderQueueItems.id, {
+    onDelete: 'set null',
+  }),
+  createdAt: at('created_at').notNull(),
+});
+
+/** 0201: what became of a question to the AI assistant, and what it cost. */
+export const assistantQuestions = pgTable('assistant_questions', {
+  messageId: uuid('message_id')
+    .primaryKey()
+    .references(() => supportMessages.id, { onDelete: 'cascade' }),
+  threadId: uuid('thread_id')
+    .notNull()
+    .references(() => supportThreads.id, { onDelete: 'cascade' }),
+  askedAt: at('asked_at').notNull(),
+  /** Null while it is being answered. */
+  outcome: text('outcome', { enum: ['answered', 'handed_over'] }),
+  reason: text('reason', { enum: HAND_OVER_REASONS }),
+  answerId: uuid('answer_id')
+    .unique()
+    .references(() => supportMessages.id, { onDelete: 'cascade' }),
+  sections: text('sections').array().notNull().default([]),
+  flow: text('flow'),
+  requests: smallint('requests').notNull().default(0),
+  /** Millionths of a cent. */
+  costMicrocents: bigint('cost_microcents', { mode: 'bigint' }).notNull(),
+  endedAt: at('ended_at'),
+});
+
+/** 0202: ending the licence of a copy, from the email that says so (Game Licence 14). */
+export const licenceCases = pgTable('licence_cases', {
+  id: id(),
+  entitlementId: uuid('entitlement_id')
+    .notNull()
+    .references(() => entitlements.id),
+  threadId: uuid('thread_id')
+    .notNull()
+    .unique()
+    .references(() => supportThreads.id, { onDelete: 'cascade' }),
+  breach: text('breach', { enum: LICENCE_BREACHES }).notNull(),
+  openedAt: at('opened_at').notNull(),
+  openedBy: uuid('opened_by')
+    .notNull()
+    .references(() => users.id),
+  /** The day that the email names, by its beginning in UTC. */
+  endsOn: at('ends_on').notNull(),
+  pausedAt: at('paused_at'),
+  /** When a founder last did something about it, or looked at it. */
+  lookedAt: at('looked_at').notNull(),
+  endedAt: at('ended_at'),
+  outcome: text('outcome', { enum: LICENCE_OUTCOMES }),
 });
 
 export const runtimeSwitches = pgTable('runtime_switches', {
@@ -208,6 +319,7 @@ export const FOUNDER_QUEUE_KINDS = [
   'variant_harm',
   'failed_refund',
   'account_case',
+  'licence_case',
 ] as const;
 
 export const founderQueueItems = pgTable('founder_queue_items', {
@@ -217,7 +329,7 @@ export const founderQueueItems = pgTable('founder_queue_items', {
   evidence: jsonb('evidence').notNull().default({}),
   defaultAction: text('default_action'),
   defaultAt: at('default_at'),
-  status: text('status', { enum: ['open', 'resolved', 'defaulted'] })
+  status: text('status', { enum: ['open', 'resolved', 'defaulted', 'cleared'] })
     .notNull()
     .default('open'),
   resolution: text('resolution'),

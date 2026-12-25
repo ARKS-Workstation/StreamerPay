@@ -125,6 +125,21 @@ describe('dashboard sightings (plan 13)', () => {
     SELECT user_id, kind, value_hash, key_version FROM account_sightings ORDER BY kind, id
   `;
 
+  it('keeps the time zone that a creator’s browser names, for what we count by their day', async () => {
+    const maya = signedIn.get('maya') ?? '';
+    const zones = () => db.sql`
+      SELECT c.handle, s.time_zone FROM dashboard_settings s JOIN creators c ON c.id = s.creator_id
+    `;
+    await open('/dashboard', maya);
+    await open('/dashboard/money', `${signedIn.get('buyer') ?? ''}; tz=Europe/Stockholm`);
+    expect(await zones()).toEqual([]);
+    await open('/dashboard', `${maya}; tz=Europe/Stockholm`);
+    expect(await zones()).toEqual([{ handle: 'maya', time_zone: 'Europe/Stockholm' }]);
+    // The page opens all the same, whatever the cookie says.
+    const odd = await open('/dashboard', `${maya}; tz=Not/A_Zone`);
+    expect(odd.response.headers.get('x-middleware-next')).toBe('1');
+  });
+
   it('notes the browser and the network, and gives the browser its ID once', async () => {
     const maya = signedIn.get('maya') ?? '';
     const first = await open('/dashboard', maya);

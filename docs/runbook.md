@@ -8,16 +8,17 @@ Every switch is on until an owner turns it off, except `signups_open`: off in pr
 owner opens sign-ups. Change one in the console (Kill switches), with a reason; every service sees it
 within 10 seconds.
 
-| Switch            | Off means                                                                     |
-| ----------------- | ----------------------------------------------------------------------------- |
-| `lead_waves`      | No lead or launch wave sends (each wave also pauses itself on its own; below) |
-| `agent_nudges`    | No agent-drafted nudge is queued or sent                                      |
-| `overlay_alerts`  | OBS overlays show no sale alerts                                              |
-| `payout_drafting` | No payout batch is drafted                                                    |
-| `checkout:horror` | Checkout for the horror game is closed                                        |
-| `checkout:cozy`   | Checkout for the cozy platformer is closed                                    |
-| `checkout:szr`    | Checkout for SZR racing is closed                                             |
-| `signups_open`    | Nobody new can join; creators still sign in                                   |
+| Switch            | Off means                               |
+| ----------------- | --------------------------------------- |
+| `lead_waves`      | No wave, launch or playtest email sends |
+| `agent_nudges`    | No agent nudge goes out                 |
+| `overlay_alerts`  | OBS overlays show no sale alerts        |
+| `payout_drafting` | No payout batch is drafted              |
+| `checkout:horror` | Nobody can buy the horror game          |
+| `checkout:cozy`   | Nobody can buy the cozy platformer      |
+| `checkout:szr`    | Nobody can buy SZR racing               |
+| `assistant`       | Help offers the form only               |
+| `signups_open`    | Nobody new can join                     |
 
 A new game gets its `checkout:<slug>` switch in the migration that adds it; until then its
 checkout counts as paused.
@@ -56,9 +57,9 @@ Staging deploys every push to `main`; production deploys only by hand (docs/infr
 
 ## Roll back a game release
 
-Run `pnpm release-cli rollback`, then publish the new release in the console
-(docs/key-ceremony.md, "Publishing a build"). It signs the older build again with a higher
-sequence, since games refuse a lower one: never delete or re-sign an old manifest.
+Run the `release-cli` command from the console's Releases page, then publish its release there
+(docs/key-ceremony.md, "Publishing a build"). It signs the older build again with a higher sequence,
+since games refuse a lower one: never delete or re-sign an old manifest.
 
 ## Rotate a secret
 
@@ -78,8 +79,8 @@ sequence, since games refuse a lower one: never delete or re-sign an old manifes
 - **Signing keys** (`LICENCE_SIGNING_KEY`, releases): docs/key-ceremony.md, "Rotation".
 - **A leaked session or a lost or stolen founder passkey**: from the console, any owner can
   - revoke the passkey (`POST /console/api/founders/<id>/passkeys/<passkey>/revoke` with a reason;
-    `GET /console/api/founders/<id>/passkeys` lists them by name). This also ends every session of
-    that founder. You cannot revoke your own last passkey: another owner does that.
+    `GET /console/api/founders/<id>/passkeys` lists them). It ends that founder's sessions too. Your
+    own last passkey takes another owner.
   - sign a founder out everywhere (`POST /console/api/founders/<id>/sign-out-everywhere` with a
     reason), yourself included.
 
@@ -99,10 +100,9 @@ Each clears itself when its condition is gone; a new one alerts again. The keys:
 
 ## Backups
 
-Managed backups and point-in-time restore, plus the weekly dump. Test a restore with
-`pnpm db:restore-drill` (docs/db.md); log each drill here.
-
-To restore one, follow docs/db.md, "Restoring a backup". The worker stays off meanwhile.
+Managed backups with point-in-time restore, and a weekly dump. Test one with
+`pnpm db:restore-drill`; log each drill here. To restore one, keep the worker off and follow
+docs/db.md, "Restoring a backup".
 
 ## Vendor contacts
 

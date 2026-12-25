@@ -1,4 +1,5 @@
 import {
+  knownTimeZone,
   localeFromAcceptLanguage,
   TIME_ZONE_COOKIE,
   timeZoneFromCookie,
@@ -18,3 +19,15 @@ export async function readerDateContext(): Promise<DateContext> {
     timeZone: timeZoneFromCookie(cookieStore.get(TIME_ZONE_COOKIE)?.value),
   };
 }
+
+/**
+ * The reader's own zone; null when their browser has not told us. For a rule that depends on where
+ * their day ends, which must not take UTC for an answer.
+ */
+export async function readerTimeZone(): Promise<string | null> {
+  return knownTimeZone((await cookies()).get(TIME_ZONE_COOKIE)?.value);
+}
+
+/** The system a reader's browser runs on, as far as our builds go: a Mac's, or else Windows. */
+export const systemOf = (from: Pick<Headers, 'get'>): 'windows' | 'macos' =>
+  (from.get('user-agent') ?? '').includes('Macintosh') ? 'macos' : 'windows';

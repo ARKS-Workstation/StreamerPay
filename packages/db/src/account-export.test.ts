@@ -64,7 +64,11 @@ describe('a streamer’s export of their data (plan 9.4, policy 22.2)', () => {
     await insert('streams', {
       ...{ ...found, platform: 'twitch', platform_stream_id: 's1', platform_channel_id: '4001' },
       ...{ title: 'Night one', started_at: day(-5), ended_at: day(-4.9), link_status: 'missing' },
+      ...{ viewers_seen: 77, viewer_looks: 3 },
     });
+    await db.sql`
+      UPDATE channels SET followers = 1240, followers_at = ${day(-1)} WHERE creator_id = ${creatorId}
+    `;
     await insert('videos', {
       ...{ ...found, platform: 'youtube', platform_video_id: 'v1', title: 'The whole night' },
       ...{ platform_channel_id: `UC${'m'.repeat(22)}`, published_at: day(-3) },
@@ -123,6 +127,7 @@ describe('a streamer’s export of their data (plan 9.4, policy 22.2)', () => {
       ...{ shown_at: day(-5), read_at: day(-5) },
     });
     await insert('badge_settings', { ...creator, size: 'L', corner: 'top_right' });
+    await insert('overlay_settings', { ...creator, counter: 'today', calm: true });
     await insert('page_takedowns', {
       ...{ ...creator, part: 'video', platform_video_id: 'v1', reason: 'It shows an address.' },
       ...{ taken_down_by: founderId, taken_down_at: day(-2) },
@@ -156,16 +161,23 @@ describe('a streamer’s export of their data (plan 9.4, policy 22.2)', () => {
         },
       ],
       termsAccepted: [{ document: 'creator', version: '1.0', at: day(-10) }],
-      dashboardSettings: { shortcuts: true, streamerSafe: false, streamerSafeAuto: true },
+      dashboardSettings: {
+        ...{ shortcuts: true, streamerSafe: false, streamerSafeAuto: true, callOffer: true },
+        ...{ earlyBuilds: false, liveNow: false },
+      },
       badgeSettings: {
         ...{ enabled: true, corner: 'top_right', size: 'L', opacity: 90, saleFlash: false },
+      },
+      overlaySettings: {
+        ...{ alertAt: 'top_center', counterAt: 'top_right', counter: 'today', calm: true },
       },
       emailChoices: { stopped: null, lead_mail: null, nudges: null, recaps: null },
       codes: [{ code, current: true, since: expect.any(Date) }],
       channels: [
         {
           ...{ platform: 'twitch', id: '4001', name: 'mayaplays', displayName: 'MayaPlays' },
-          ...{ picture: 'https://static-cdn.jtvnw.net/maya.png', provedAt: expect.any(Date) },
+          ...{ picture: 'https://static-cdn.jtvnw.net/maya.png', followers: 1240 },
+          provedAt: expect.any(Date),
         },
       ],
       content: {
@@ -174,6 +186,7 @@ describe('a streamer’s export of their data (plan 9.4, policy 22.2)', () => {
           {
             ...{ platform: 'twitch', id: 's1', title: 'Night one', game: 'Horror game' },
             ...{ startedAt: day(-5), endedAt: day(-4.9), gameLink: 'missing' },
+            averageViewers: 26,
           },
         ],
         videos: [

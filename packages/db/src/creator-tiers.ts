@@ -14,14 +14,30 @@ type Platform = 'twitch' | 'youtube';
 
 const DAY = 86_400_000;
 
-/** A sign of fraud about a streamer `c`, or a code of theirs, that no founder found to be nothing. */
-const suspected = (sql: Sql) => sql`EXISTS (
+/** Of a flag `q`: it is about a streamer `c`, or a code of theirs. */
+const aboutThem = (sql: Sql) => sql`
+  q.kind = 'fraud_flag' AND (q.subject = 'creator:' || c.id::text OR q.subject IN (
+    SELECT 'code:' || code.id::text FROM creator_codes code WHERE code.creator_id = c.id
+  ))
+`;
+
+/**
+ * A founder confirmed a sign of fraud about a streamer `c`, and none has released one about them since:
+ * that settles whatever came before it (`clearFlags`).
+ */
+export const foundFraud = (sql: Sql) => sql`EXISTS (
   SELECT 1 FROM founder_queue_items q
-  WHERE q.kind = 'fraud_flag' AND q.resolution IS DISTINCT FROM 'release'
-    AND (q.subject = 'creator:' || c.id::text OR q.subject IN (
-      SELECT 'code:' || code.id::text FROM creator_codes code WHERE code.creator_id = c.id
-    ))
+  WHERE ${aboutThem(sql)} AND q.resolution = 'confirm' AND NOT EXISTS (
+    SELECT 1 FROM founder_queue_items since
+    WHERE since.kind = 'fraud_flag' AND since.subject = 'creator:' || c.id::text
+      AND since.resolution = 'release' AND since.resolved_at > q.resolved_at
+  )
 )`;
+
+/** A sign of fraud about a streamer `c` that no founder found to be nothing. */
+const suspected = (sql: Sql) => sql`(${foundFraud(sql)} OR EXISTS (
+  SELECT 1 FROM founder_queue_items q WHERE ${aboutThem(sql)} AND q.status = 'open'
+))`;
 
 /** The channels to ask the platform about by now, the longest due first. */
 export async function dueTiers(

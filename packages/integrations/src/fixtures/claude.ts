@@ -48,6 +48,36 @@ export const named = (said: Record<string, unknown> = {}): string =>
     ...said,
   });
 
+/** The form of `assistant.ts`, as the model fills it in for an ordinary question. */
+export const helped = (said: Record<string, unknown> = {}): string =>
+  JSON.stringify({
+    outcome: 'answered',
+    reason: 'none',
+    sections: ['refunds#when-you-get-a-refund'],
+    answer: 'You can get a refund if you ask within 14 days and have played for less than 2 hours.',
+    flow: 'refund',
+    topic: 'refunds',
+    order: 0,
+    confidence: 'high',
+    needs_human: false,
+    ...said,
+  });
+
+/** A turn in which the model looks something up, once for each call. */
+export const lookingUp = (
+  ...calls: readonly { name: string; input?: Record<string, unknown> }[]
+): ClaudeMessage =>
+  claudeMessage('', {
+    content: [
+      { type: 'thinking', thinking: '', signature: 'EqQBCkYIBxgCKkDfixture' },
+      ...calls.map(({ name, input = {} }, i) => ({
+        ...{ type: 'tool_use' as const, id: `toolu_0${i + 1}Fixture`, name, input },
+        caller: { type: 'direct' as const },
+      })),
+    ],
+    stop_reason: 'tool_use',
+  });
+
 /** A whole answer. The first one after a pause writes the cache, and the next ones read it. */
 export function claudeMessage(text: string, changes: Partial<ClaudeMessage> = {}): ClaudeMessage {
   return {

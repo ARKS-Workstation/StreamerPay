@@ -9,7 +9,7 @@ import styles from '../../../dashboard-ui/dashboard.module.css';
 import { EmptySection } from '../../../dashboard-ui/empty-section';
 import { YouTubeDropped } from '../../../dashboard-ui/youtube-dropped';
 import { contentRows, pageNumber } from '../../../lib/content';
-import { dashboardCreator, dashboardGames } from '../../../lib/dashboard-viewer';
+import { dashboardCreator, dashboardGames, hidePrivate } from '../../../lib/dashboard-viewer';
 import { webSql } from '../../../lib/db';
 import { CHANNEL_CHECK_PATH } from '../../../lib/join';
 import { privatePageMetadata } from '../../../lib/metadata';
@@ -33,11 +33,11 @@ export default async function ContentPage({
 }) {
   const creator = await dashboardCreator();
   const page = pageNumber((await searchParams).page);
-  const [{ rows, more }, youtube, games, dates] = await Promise.all([
-    contentRows(creator, { skip: (page - 1) * PAGE, limit: PAGE }),
+  const [dates, hide] = await Promise.all([readerDateContext(), hidePrivate()]);
+  const [{ rows, more }, youtube, games] = await Promise.all([
+    contentRows(creator, { skip: (page - 1) * PAGE, limit: PAGE, reader: { dates, hide } }),
     youTubeState(webSql(), { creatorId: creator.creatorId, now: new Date() }),
     dashboardGames(),
-    readerDateContext(),
   ]);
   return (
     <div className={styles.page}>

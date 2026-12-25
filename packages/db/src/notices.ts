@@ -123,7 +123,7 @@ export async function noticeDeliveries(
 
 /** A creator's notices, the newest first. */
 export async function creatorNotices(
-  sql: postgres.Sql,
+  sql: postgres.Sql | postgres.TransactionSql,
   creatorId: string,
   now: Date,
 ): Promise<AccountNotice[]> {

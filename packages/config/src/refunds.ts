@@ -12,6 +12,8 @@ export const REFUND_RULES = {
   openDays: 7,
   /** What they play after they asked does not count. More than this ends the request. */
   playAfterAskingMinutes: 120,
+  /** Somebody who does not agree with a no gets another answer within this long. */
+  secondLookDays: 14,
 } as const;
 
 /**
@@ -30,3 +32,9 @@ export const WITHDRAWAL_COUNTRIES: ReadonlySet<string> = new Set([
   ...['AX', 'GF', 'GP', 'MF', 'MQ', 'RE', 'YT'],
   'GB',
 ]);
+
+/** Who had a refund before, or whose order is flagged, gets a person's answer in this many days. */
+export const REFUND_PERSON_DAYS = 14;
+
+/** How many days a bank usually takes to show a refund (design 9.3; Refund Policy 9.5). */
+export const REFUND_BANK_DAYS = { from: 5, to: 10 } as const;

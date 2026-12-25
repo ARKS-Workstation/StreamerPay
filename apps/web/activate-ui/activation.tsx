@@ -1,5 +1,6 @@
 'use client';
 
+import { LIBRARY_PATH } from '@sp/domain/links';
 import { Button, ButtonLink, CodeInput, ConfirmDialog, Icon } from '@sp/ui/components';
 import { formatDate, type DateContext } from '@sp/ui/format';
 import { CircleAlert, CircleCheck } from 'lucide-react';
@@ -339,12 +340,12 @@ export function Activation({
         <section className={styles.step} aria-labelledby="activate-title">
           {title('Your copy is on hold')}
           <p className="t-body">
-            The payment for {step.activation.game} is being disputed. You can activate the game once
-            that’s settled.
+            You can’t activate {step.activation.game} right now. Your library says why, and what
+            comes next.
           </p>
           <div className={styles.actions}>
-            <ButtonLink variant="secondary" size="lg" href="/contact">
-              Contact us
+            <ButtonLink variant="secondary" size="lg" href={LIBRARY_PATH}>
+              Go to your library
             </ButtonLink>
           </div>
         </section>

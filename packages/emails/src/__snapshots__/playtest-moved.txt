@@ -1,0 +1,12 @@
+StreamerPay
+
+
+HORROR
+
+The end of the playtest has moved. Your build works until March 28 at 18:00 UTC, not until March 21 at 18:00 UTC.
+
+Get the playtest build https://streamerpay.example/library
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden
+
+Unsubscribe https://streamerpay.example/unsubscribe?t=sample-unsubscribe-token from these emails.

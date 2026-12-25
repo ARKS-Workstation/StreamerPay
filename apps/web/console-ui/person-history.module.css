@@ -46,6 +46,8 @@
   border: 1px solid var(--sp-border);
   border-radius: var(--sp-radius-md);
   background-color: var(--sp-bg);
+  /* An address in an email is one long word, and a phone is narrow. */
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 

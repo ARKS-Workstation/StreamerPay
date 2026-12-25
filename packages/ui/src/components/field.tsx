@@ -12,6 +12,7 @@ import {
 
 import styles from './field.module.css';
 import { Icon } from './icon';
+import { ShortcutHint, useShortcutKey } from './shortcuts';
 
 /**
  * Text fields, select and textarea (design 7.1, 7.2): the label above, help below in `body-sm`;
@@ -97,6 +98,7 @@ export function TextField({
   prefixIcon,
   suffix,
   action,
+  shortcut,
   className,
   readOnly,
   type = 'text',
@@ -110,7 +112,10 @@ export function TextField({
   ref?: Ref<HTMLInputElement>;
   /** A button beside the field, such as Apply: an error shows under both. */
   action?: ReactNode;
+  /** The key that puts the keyboard in it (design 8.2), shown at its end. */
+  shortcut?: string;
 } & Omit<InputHTMLAttributes<HTMLInputElement>, 'id'>) {
+  const key = useShortcutKey(shortcut);
   return (
     <FieldShell
       label={label}
@@ -126,7 +131,7 @@ export function TextField({
             className={[
               styles.control,
               prefixIcon ? styles.hasPrefix : '',
-              suffix ? styles.hasSuffix : '',
+              suffix ? styles.hasSuffix : key ? styles.hasKey : '',
             ]
               .filter(Boolean)
               .join(' ')}
@@ -138,8 +143,15 @@ export function TextField({
               type={type}
               readOnly={readOnly || Boolean(disabledReason)}
               className={`t-body ${styles.input}`}
+              {...(key ? { 'aria-keyshortcuts': key } : {})}
             />
-            {suffix ? <span className={styles.suffix}>{suffix}</span> : null}
+            {suffix ? (
+              <span className={styles.suffix}>{suffix}</span>
+            ) : key ? (
+              <span className={styles.key}>
+                <ShortcutHint keys={[key]} />
+              </span>
+            ) : null}
           </span>
         );
         return action ? (

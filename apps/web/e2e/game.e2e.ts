@@ -205,6 +205,49 @@ test('the trailer waits for its button, under the content notice', async ({ page
   );
 });
 
+test('nobody can start the horror trailer before they have met its notice (M2.27)', async ({
+  browser,
+}) => {
+  const notice = 'Content notice: horror themes';
+  for (const viewport of [PHONE, DESKTOP]) {
+    const context = await browser.newContext({ viewport });
+    const page = await context.newPage();
+    const media: string[] = [];
+    page.on('request', (request) => {
+      if (request.resourceType() === 'media' || /\.(webm|mp4|vtt)$/.test(request.url()))
+        media.push(request.url());
+    });
+    await page.goto('/games/horror');
+    // In the page's order, which is the one a screen reader follows: twice before the button.
+    const order = await page
+      .locator('[data-content-notice], [data-trailer] button')
+      .evaluateAll((all) => all.map((element) => element.textContent));
+    expect(order).toEqual([notice, notice, 'Play trailer']);
+    const play = page.getByRole('button', { name: 'Play trailer' });
+    const over = page.locator('[data-trailer] [data-content-notice]');
+    await play.scrollIntoViewIfNeeded();
+    // On the screen with the button, above it, and as large as the page's other small text.
+    await expect(over).toBeInViewport({ ratio: 1 });
+    await expect(play).toBeInViewport({ ratio: 1 });
+    const [above, button] = [await over.boundingBox(), await play.boundingBox()];
+    expect((above?.y ?? 0) + (above?.height ?? 0)).toBeLessThanOrEqual(button?.y ?? 0);
+    await expect(over).toHaveCSS('opacity', '1');
+    // Nothing plays or loads by itself, and nothing on the page is a player.
+    await page.waitForTimeout(500);
+    await expect(page.locator('video, audio, iframe')).toHaveCount(0);
+    expect(media).toEqual([]);
+    await context.close();
+  }
+  // Before any script has run there is the notice, and no way to play.
+  const plain = await browser.newContext({ javaScriptEnabled: false, viewport: PHONE });
+  const page = await plain.newPage();
+  await page.goto('/games/horror');
+  await expect(page.locator('[data-content-notice]')).toHaveText([notice, notice]);
+  await page.getByRole('button', { name: 'Play trailer' }).click();
+  await expect(page.locator('video, audio, iframe')).toHaveCount(0);
+  await plain.close();
+});
+
 test('a trailer that does not load says so and can be tried again', async ({ page }) => {
   let refuse = true;
   await page.route('**/games/horror/trailer.webm', (route) =>

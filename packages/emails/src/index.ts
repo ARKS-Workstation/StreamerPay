@@ -62,6 +62,8 @@ export { formatShare } from '@sp/config';
 export {
   checkNudge,
   nudgeNote,
+  wordingProblems,
+  type FilledWords,
   type NudgeCheck,
   type NudgeLead,
   type NudgeWords,
@@ -71,8 +73,11 @@ export {
   holdNotice,
   noticeDay,
   payoutFailedNotice,
+  referralQuestion,
   suspensionNotice,
+  policyNotice,
   termsNotice,
+  transferNotice,
   warningNotice,
   WITHHELD,
   type Closing,
@@ -81,6 +86,7 @@ export {
   type HoldReason,
   type Notice,
   type PayoutFailed,
+  type ReferralQuestion,
   type Suspension,
   type SuspensionReason,
   type TermsChange,
@@ -131,6 +137,7 @@ export {
   codeMovedNotice,
   codeReceivedNotice,
   referralGivenNotice,
+  referralReleasedNotice,
   referralTakenNotice,
   referralVoidedNotice,
   type OnePerson,
@@ -143,3 +150,87 @@ export {
   type PayoutPaidEmailProps,
   type SentPayout,
 } from './templates/payout-paid';
+export { E3_PLAYTEST_DRAFT, PLAYTEST_INVITE_DRAFT } from './playtest-drafts';
+export { E3_LAUNCH_DRAFT, LAUNCH_CODE_DRAFT, LAUNCH_DRAFT } from './launch-drafts';
+export { isLaunchStep, newsSlots } from './news-drafts';
+export { launchValues, launchWords, type LaunchNews } from './launch';
+export {
+  launchEmail,
+  playtestInviteWords,
+  playtestMoment,
+  playtestMovedWords,
+  playtestOverWords,
+  playtestValues,
+  type LaunchWords,
+  type Playtest,
+} from './playtest';
+export {
+  emailPictureUrl,
+  LaunchEmail,
+  type EmailPicture,
+  type LaunchEmailProps,
+} from './templates/launch';
+export { SupportEmail, type SupportEmailProps } from './templates/support';
+export {
+  BREACH_IS,
+  endedNotice,
+  gaveUpNotice,
+  givenBackNotice,
+  keptNotice,
+  pausedNotice,
+  plannedEndNotice,
+  type Breach,
+  type LicenceNotice,
+} from './licence-notices';
+export { EMAIL_BAR_DATES, PayoutBar, type PayoutBarProps } from './payout-bar';
+export {
+  FirstSaleClearedEmail,
+  firstSaleClearedSubject,
+  type ClearedSale,
+  type FirstSaleClearedEmailProps,
+} from './templates/first-sale-cleared';
+export {
+  BANK_DETAILS_SUBJECT,
+  BankDetailsEmail,
+  type BankDetailsEmailProps,
+  type WaitingMoney,
+} from './templates/bank-details';
+export {
+  NO_SALE_DRAFTS,
+  NO_SALE_SLOTS,
+  NO_SALE_STEP,
+  ownSlotsOf,
+  STALL_MONEY_SLOTS,
+  STALL_NEXT_DRAFT,
+  STALL_SLOTS,
+  STALL_SOLD_DRAFT,
+} from './nudge-drafts';
+export {
+  noSaleValues,
+  noSaleWords,
+  stallValues,
+  stallWords,
+  type LinkCheck,
+  type StallFacts,
+} from './templates/series';
+export {
+  nameSales,
+  salesCreditedNotice,
+  salesTakenBackNotice,
+  type NamedSales,
+  type NoSale,
+} from './correction-notices';
+export { disputeHoldEndedNotice, flagsClearedNotice, limitedTierNotice } from './account-notices';
+export {
+  RecapEmail,
+  recapSubject,
+  type RecapEmailProps,
+  type RecapLink,
+  type RecapPart,
+} from './templates/recap';
+export {
+  RefundDeclinedEmail,
+  refundDeclinedSubject,
+  type DeclinedRefund,
+  type RefundDeclinedEmailProps,
+} from './templates/refund-declined';

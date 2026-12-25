@@ -99,6 +99,7 @@ describe('free copy routes (plan 4.1, T36)', () => {
   it('are for founders only, with a passkey', async () => {
     const all = (cookie: string) => [
       routes().openPlaytest(post({ endsAt, reason: 'Mine' }, cookie), 'horror'),
+      routes().tellOfPlaytest(post({ reason: 'Mine' }, cookie), 'horror'),
       routes().endPlaytest(post({ reason: 'Mine' }, cookie), 'horror'),
       routes().giveReviewCopy(post({ email: 'a@b.test', game: 'szr', reason: 'Mine' }, cookie)),
       routes().takeBackReviewCopy(post({ reason: 'Mine' }, cookie), randomUUID()),
@@ -171,5 +172,38 @@ describe('free copy routes (plan 4.1, T36)', () => {
       WHERE id = ${second.id}
     `;
     expect(await takeBack(second.id)).toEqual([409, 'in_use']);
+  });
+
+  it('have us tell people of a playtest, once there is a build and approved words', async () => {
+    const tell = (game = 'cozy', reason: unknown = 'The build is out') =>
+      answer(routes().tellOfPlaytest(post({ reason }), game));
+    expect(await tell()).toEqual([409, 'not_running']);
+    expect(await tell('chess')).toEqual([404, 'unknown_game']);
+    await routes().openPlaytest(post({ endsAt, reason: 'The build is ready' }), 'cozy');
+    expect(await tell()).toEqual([409, 'no_build']);
+    await db.sql`
+      INSERT INTO releases (game_id, platform, channel, version, manifest_seq, required,
+                            min_supported, size_bytes, sha256, object_key, manifest, signature,
+                            key_id)
+      SELECT id, 'windows', 'playtest', '0.1.0', 1, false, '0.1.0', 1000, ${'ab'.repeat(32)},
+             'builds/cozy.zip', '{"expires_at":"2099-01-01T00:00:00Z"}', 's', 'release-test' FROM games WHERE slug = 'cozy'
+    `;
+    await db.sql`UPDATE releases SET hash_verified_at = ${NOW}`;
+    await db.sql`UPDATE releases SET published_at = ${NOW}`;
+    expect(await tell()).toEqual([409, 'no_wording']);
+    await db.sql`
+      UPDATE message_variants SET status = 'approved', signature = 'Ada', approved_at = ${NOW},
+                                  approved_by = ${founderId}
+      WHERE step = 'playtest_invite'
+    `;
+    expect(await tell('cozy', ' ')).toEqual([400, 'invalid_request']);
+    expect(await tell()).toEqual([200, {}]);
+    expect(await tell()).toEqual([409, 'told']);
+    const [cozy] = (await listGameCopies(app)).filter(({ slug }) => slug === 'cozy');
+    expect(cozy?.playtestToldAt).toEqual(NOW);
+    expect((await audited()).slice(-2)).toMatchObject([
+      { action: 'game.open_playtest', entity: 'game:cozy' },
+      { action: 'game.tell_playtest', entity: 'game:cozy', reason: 'The build is out' },
+    ]);
   });
 });

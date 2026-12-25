@@ -1,0 +1,82 @@
+/*
+ * "Live now" on a game's page (design 7.3 Game page, 7.2 Live indicator): one card a streamer, side
+ * by side while there is room. Tokens only (2.5). Breakpoint: lg 1024px, as the page's sections.
+ */
+.strip {
+  display: grid;
+  gap: var(--sp-space-16);
+  padding-block: var(--sp-space-32);
+  border-block-start: 1px solid var(--sp-border);
+}
+
+.strip h2 {
+  margin: 0;
+}
+
+.sellers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: var(--sp-space-16);
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+@media (min-width: 1024px) {
+  .strip {
+    gap: var(--sp-space-24);
+    padding-block: var(--sp-space-48);
+  }
+}
+
+.seller {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--sp-space-12);
+  align-items: center;
+  padding: var(--sp-space-12);
+  color: var(--sp-text);
+  text-decoration: none;
+  background-color: var(--sp-surface-1);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  transition:
+    background-color var(--sp-dur-s) var(--sp-ease-standard),
+    border-color var(--sp-dur-s) var(--sp-ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .seller:hover {
+    background-color: var(--sp-surface-2);
+    border-color: var(--sp-border-strong);
+  }
+
+  .seller:hover .away {
+    color: var(--sp-text);
+  }
+}
+
+.who {
+  display: grid;
+  gap: var(--sp-space-4);
+  min-width: 0;
+}
+
+/* A YouTube channel's name may be a hundred characters, and one long word. */
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.where {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+  color: var(--sp-text-2);
+}
+
+.away {
+  color: var(--sp-text-2);
+}

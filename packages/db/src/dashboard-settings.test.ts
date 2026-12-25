@@ -7,6 +7,7 @@ import {
   dashboardSettings,
   isCreatorLive,
   saveDashboardSetting,
+  saveTimeZone,
 } from './dashboard-settings';
 import { useMigratedDatabase } from './test-helpers';
 
@@ -48,6 +49,8 @@ describe('dashboard settings', () => {
       shortcuts: true,
       streamerSafe: false,
       streamerSafeAuto: true,
+      callOffer: true,
+      ...{ earlyBuilds: false, liveNow: false },
     });
   });
 
@@ -63,9 +66,8 @@ describe('dashboard settings', () => {
     await saveDashboardSetting(app, maya, 'streamerSafeAuto', false, NOW);
     await saveDashboardSetting(app, maya, 'streamerSafe', false, NOW);
     expect(await dashboardSettings(app, maya)).toEqual({
-      shortcuts: false,
-      streamerSafe: false,
-      streamerSafeAuto: false,
+      ...DASHBOARD_DEFAULTS,
+      ...{ shortcuts: false, streamerSafe: false, streamerSafeAuto: false },
     });
     expect(await dashboardSettings(app, other)).toEqual(DASHBOARD_DEFAULTS);
   });
@@ -82,6 +84,31 @@ describe('dashboard settings', () => {
     ON CONFLICT (creator_id, platform)
     DO UPDATE SET is_live = excluded.is_live, maybe_live_until = excluded.maybe_live_until
   `;
+
+  it('keeps the time zone that their browser named last, if there is one of that name', async () => {
+    const maya = await creator();
+    const zone = async () => {
+      const [row] = await db.sql<{ zone: string | null; at: Date }[]>`
+        SELECT time_zone AS zone, updated_at AS at FROM dashboard_settings
+        WHERE creator_id = ${maya}
+      `;
+      return row ? [row.zone, row.at] : null;
+    };
+    const later = new Date(NOW.getTime() + 1000);
+    await saveTimeZone(app, maya, 'Mars/Olympus_Mons', NOW);
+    expect(await zone()).toBeNull();
+    await saveTimeZone(app, maya, 'Europe/Stockholm', NOW);
+    expect(await zone()).toEqual(['Europe/Stockholm', NOW]);
+    expect(await dashboardSettings(app, maya)).toEqual(DASHBOARD_DEFAULTS);
+    // Every page they open names it again.
+    await saveTimeZone(app, maya, 'Europe/Stockholm', later);
+    await saveTimeZone(app, maya, "'; DROP TABLE creators; --", later);
+    expect(await zone()).toEqual(['Europe/Stockholm', NOW]);
+    await saveDashboardSetting(app, maya, 'shortcuts', false, NOW);
+    await saveTimeZone(app, maya, 'America/New_York', later);
+    expect(await zone()).toEqual(['America/New_York', later]);
+    expect(await dashboardSettings(app, maya)).toMatchObject({ shortcuts: false });
+  });
 
   it('says a creator is live on either platform, or maybe live until a time on YouTube', async () => {
     const maya = await creator();
@@ -122,9 +149,8 @@ describe('dashboard settings', () => {
         streamerSafe: true,
       });
       expect(await dashboardSettings(app, alex)).toEqual({
-        shortcuts: false,
-        streamerSafe: true,
-        streamerSafeAuto: true,
+        ...DASHBOARD_DEFAULTS,
+        ...{ shortcuts: false, streamerSafe: true },
       });
       expect(await isSafe(other)).toBe(false);
     });

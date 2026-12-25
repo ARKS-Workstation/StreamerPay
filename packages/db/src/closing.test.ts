@@ -95,7 +95,8 @@ describe('emptying accounts that came to nothing (M1b.47)', () => {
       await db.sql`INSERT INTO dashboard_settings (creator_id) VALUES (${creatorId})`;
       await db.sql`UPDATE creators SET youtube_dropped_at = ${ago(1)} WHERE id = ${creatorId}`;
       await db.sql`
-        INSERT INTO overlay_tokens (creator_id, token_hash) VALUES (${creatorId}, ${'ef'.repeat(32)})
+        INSERT INTO overlay_tokens (creator_id, token_hash, key_version)
+        VALUES (${creatorId}, ${'ef'.repeat(32)}, 1)
       `;
       await db.sql`
         INSERT INTO live_status (creator_id, platform, is_live, since)

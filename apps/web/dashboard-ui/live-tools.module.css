@@ -1,0 +1,228 @@
+/* The stream overlay and the in-game badge on the Tools page (design 7.2, 8.3). Tokens only (2.5). */
+.tool {
+  display: grid;
+  gap: var(--sp-space-24);
+  min-width: 0;
+}
+
+.address {
+  display: grid;
+  gap: var(--sp-space-8);
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-8);
+}
+
+/* The picture, and beside it from md up what there is to choose. */
+.split {
+  display: grid;
+  gap: var(--sp-space-24);
+  min-width: 0;
+}
+
+.picture,
+.choices {
+  display: grid;
+  gap: var(--sp-space-16);
+  align-content: start;
+  justify-items: start;
+  min-width: 0;
+}
+
+/* The picker, whose own size comes from its width alone. */
+.picture > fieldset {
+  width: 100%;
+}
+
+.choice {
+  display: grid;
+  gap: var(--sp-space-8);
+  justify-items: start;
+  width: 100%;
+}
+
+@media (min-width: 768px) {
+  .split {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+
+/*
+ * What stands on the stream, drawn as large as it is there: `--px` is one of the 1920 pixels that
+ * the picture is wide. The words are for the eye alone; the picker says where each thing is.
+ */
+.alert,
+.counter {
+  --px: calc(100cqw / 1920);
+
+  position: relative;
+  box-sizing: border-box;
+  overflow: hidden;
+  max-width: 100%;
+  padding: calc(20 * var(--px)) calc(24 * var(--px));
+  border-radius: calc(12 * var(--px));
+  background-color: var(--sp-overlay-panel);
+  color: var(--sp-text);
+  font-weight: 600;
+  text-align: left;
+}
+
+.alert > span,
+.counter > span {
+  display: block;
+}
+
+.alert .rule {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(4 * var(--px));
+  background-color: var(--sp-accent);
+}
+
+.line {
+  font-size: calc(30 * var(--px));
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.with,
+.label {
+  color: var(--sp-text-2);
+}
+
+.with {
+  font-size: calc(24 * var(--px));
+  line-height: 1.33;
+  overflow-wrap: anywhere;
+}
+
+.code {
+  color: var(--sp-accent);
+  font-family: var(--sp-font-mono);
+  font-size: calc(28 * var(--px));
+  letter-spacing: 0.04em;
+}
+
+.label {
+  font-size: calc(18 * var(--px));
+  line-height: 1.22;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.value {
+  font-family: var(--sp-font-mono);
+  font-size: calc(40 * var(--px));
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.quiet {
+  margin: 0;
+  color: var(--sp-text-2);
+}
+
+/*
+ * The badge (design 8.4): 32, 40 or 52 pixels high. Only the panel behind the words lets the game
+ * through, so it is a layer of its own.
+ */
+.badge {
+  --px: calc(100cqw / 1920);
+  --code: 20;
+  --tag: 12;
+
+  position: relative;
+  display: inline-flex;
+  gap: calc(8 * var(--px));
+  align-items: center;
+  box-sizing: border-box;
+  height: calc(40 * var(--px));
+  padding: 0 calc(12 * var(--px));
+  color: var(--sp-text-2);
+  font-size: calc(var(--code) * 0.875 * var(--px));
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.badge[data-size='S'] {
+  --code: 16;
+
+  height: calc(32 * var(--px));
+}
+
+.badge[data-size='L'] {
+  --code: 26;
+  --tag: 14;
+
+  height: calc(52 * var(--px));
+}
+
+.badge::before {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border-radius: calc(8 * var(--px));
+  background-color: var(--sp-bg);
+  opacity: 0.9;
+  content: '';
+}
+
+.badge[data-opacity='80']::before {
+  opacity: 0.8;
+}
+
+.badge[data-opacity='85']::before {
+  opacity: 0.85;
+}
+
+.badge[data-opacity='95']::before {
+  opacity: 0.95;
+}
+
+.badge[data-opacity='100']::before {
+  opacity: 1;
+}
+
+.badge::after {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--sp-overlay-border);
+  border-radius: calc(8 * var(--px));
+  content: '';
+  transition: border-color var(--sp-dur-s) var(--sp-ease-standard);
+}
+
+.badge[data-lit]::after {
+  border-color: var(--sp-accent);
+}
+
+.badge > span {
+  position: relative;
+}
+
+.pixel {
+  width: calc(8 * var(--px));
+  height: calc(8 * var(--px));
+  background-color: var(--sp-accent);
+}
+
+.badgeCode {
+  color: var(--sp-text);
+  font-family: var(--sp-font-mono);
+  font-size: calc(var(--code) * var(--px));
+  letter-spacing: 0.04em;
+}
+
+.tag {
+  font-size: calc(var(--tag) * var(--px));
+  letter-spacing: 0.08em;
+}

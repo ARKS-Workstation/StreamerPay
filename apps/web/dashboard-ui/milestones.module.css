@@ -1,0 +1,41 @@
+/* The Unlocks list on Home, and where a milestone's card comes in (design 6.2, 7.2). */
+
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--sp-space-16);
+  align-items: center;
+  min-height: 48px;
+  padding-block: var(--sp-space-8);
+  border-top: 1px solid var(--sp-border);
+  overflow-wrap: anywhere;
+}
+
+/* Under the top bar, on the right; without a card it has no height. */
+.news {
+  position: fixed;
+  top: calc(64px + var(--sp-space-16));
+  right: var(--sp-space-16);
+  z-index: var(--sp-z-toast);
+  display: flex;
+  justify-content: flex-end;
+  width: min(360px, calc(100vw - 2 * var(--sp-space-16)));
+  pointer-events: none;
+}
+
+.news > * {
+  pointer-events: auto;
+}
+
+@media (min-width: 768px) {
+  .news {
+    right: var(--sp-space-24);
+  }
+}

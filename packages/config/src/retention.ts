@@ -32,6 +32,8 @@ export const RETENTION_DAYS = {
   leads: 365,
   /** What somebody wrote to us, with our answer. */
   replies: 365,
+  /** A conversation with a buyer, after its last message, with our answers. */
+  support: 730,
   /** A streamer's sign-up that stopped before "I agree", since they last signed in. */
   unfinishedSignups: 90,
   /** An account made for a review copy, once the copy was taken back unused. */

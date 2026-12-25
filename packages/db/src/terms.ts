@@ -9,7 +9,7 @@ export type AgreedDocument = 'creator' | 'buyer' | 'privacy' | 'eula';
  * this one is new.
  */
 export async function agreeToTerms(
-  sql: postgres.Sql,
+  sql: postgres.Sql | postgres.TransactionSql,
   agreed: { userId: string; document: AgreedDocument; version: string; now: Date },
 ): Promise<boolean> {
   const made = await sql`

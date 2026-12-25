@@ -35,6 +35,14 @@
   color: var(--sp-text-2);
 }
 
+/* Switches one under the other, each with its line (Tools, the perks). */
+.switches {
+  display: grid;
+  gap: var(--sp-space-24);
+  justify-items: start;
+  min-width: 0;
+}
+
 /* One row a game: its dot and name, and the link to copy. */
 .links {
   display: grid;
@@ -96,6 +104,28 @@
   .links .kitPart {
     align-items: start;
   }
+}
+
+/* A picture of the kit, as it will look: a panel in Twitch's dark, a card over a video. */
+.kitPicture {
+  display: grid;
+  gap: var(--sp-space-12);
+  justify-items: start;
+  min-width: 0;
+}
+
+.kitPicture > :not(img) {
+  max-width: 100%;
+}
+
+.kitPicture > div {
+  width: 100%;
+}
+
+.kitPicture img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--sp-radius-md);
 }
 
 /* A line for the chat bot, and what the bot answers with it. */
@@ -189,6 +219,15 @@
   .card {
     padding: var(--sp-space-24);
   }
+}
+
+/* One that can be closed has the button for it in its corner. */
+.closable {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.closable > button {
+  align-self: start;
 }
 
 .cardText {

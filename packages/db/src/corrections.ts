@@ -4,8 +4,10 @@ import type postgres from 'postgres';
 import { AccountChangeError, type AccountChange, type AccountStatus } from './account-change';
 import { creatorChannels } from './channels';
 import { issueCodeIn } from './codes';
+import { settleQueueItems } from './founder-queue';
 import type { TransactionalQueue } from './messages';
 import { tellCreator } from './notices';
+import { caseSubject, holdInvitation, VOIDED_KEY } from './referral-cases';
 import { referralCounts } from './referrals';
 import { creatorHasAgreed } from './terms';
 
@@ -31,7 +33,7 @@ const CHECK_VIOLATION = '23514';
  * Asks one of the functions for a change. What it refuses is said in its own words, without the
  * numbers that the plan gives its rules.
  */
-async function change(asked: Promise<unknown>): Promise<void> {
+export async function refusable(asked: Promise<unknown>): Promise<void> {
   try {
     await asked;
   } catch (error) {
@@ -116,7 +118,7 @@ export function correctReferral(
     if (!inviter.agreed) {
       throw new CorrectionRefused('Whoever has that page has not agreed to the terms yet.');
     }
-    await change(tx`SELECT correct_referral(${creatorId}, ${to}, ${reason}, ${founderId})`);
+    await refusable(tx`SELECT correct_referral(${creatorId}, ${to}, ${reason}, ${founderId})`);
     await tx`
       INSERT INTO funnel_events (subject_id, event, occurred_at, source)
       SELECT referrals.referrer_creator_id, 'referral.first_recruit_activated', c.activated_at,
@@ -137,7 +139,8 @@ export function correctReferral(
  * Records that a streamer and whoever invited them are one person (P33, 36.24), for good: from then
  * on no sale of the one pays the other a referral share. `from` is the inviter, as the founder saw
  * them. They read the result and the reason, also once their account is closed. The shares that are
- * held already are moved by the job of the identity check (M2.22).
+ * held already are moved within the hour (`followReferrals`), and a case about the two that waits in
+ * the queue is decided with this.
  */
 export function voidReferral(
   sql: postgres.Sql,
@@ -147,9 +150,14 @@ export function voidReferral(
   const { creatorId, founderId, reason, from, notice, requestId, now } = finding;
   return sql.begin(async (tx) => {
     await holdAll(tx, [creatorId, from]);
+    await holdInvitation(tx, creatorId);
     if ((await inviterOf(tx, creatorId)) !== from) throw new AccountChangeError('changed');
-    await change(tx`SELECT record_referral_void(${creatorId}, ${reason}, ${founderId})`);
-    const key = `referral:${creatorId}:${now.getTime()}`;
+    await refusable(tx`SELECT record_referral_void(${creatorId}, ${reason}, ${founderId})`);
+    await settleQueueItems(tx, {
+      ...{ kind: 'identity_check', subjects: [caseSubject(creatorId)], decision: 'void' },
+      ...{ founderId, now },
+    });
+    const key = `${VOIDED_KEY}${creatorId}`;
     await tellCreator(tx, queue, { creatorId: from, notice, key, requestId, now });
   });
 }
@@ -190,7 +198,7 @@ export function moveCode(
     if ((await creatorChannels(tx, to)).length === 0) {
       throw new CorrectionRefused('Whoever has that page has not proved a channel yet.');
     }
-    await change(tx`SELECT reassign_code(${moving.id}, ${to}, ${reason}, ${founderId})`);
+    await refusable(tx`SELECT reassign_code(${moving.id}, ${to}, ${reason}, ${founderId})`);
     await tx`
       UPDATE creator_codes SET is_primary = false
       WHERE creator_id = ${to} AND is_primary AND id <> ${moving.id}

@@ -1,0 +1,12 @@
+StreamerPay
+
+
+HORROR
+
+Horror is on sale now, and this is the one email you asked us for. Code MAYA takes 10% off the price. The streamer behind the code earns a commission when you buy with it.
+
+Get it with code MAYA https://streamerpay.example/games/horror?code=MAYA
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden
+
+Unsubscribe https://streamerpay.example/unsubscribe?t=sample-unsubscribe-token from these emails.

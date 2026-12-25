@@ -1,6 +1,7 @@
 import {
   createSessionStore,
   creatorMail,
+  DASHBOARD_DEFAULTS,
   dashboardSettings,
   migrate,
   type SessionStore,
@@ -77,10 +78,12 @@ describe('saving a dashboard setting', () => {
     const saved = await change(maya.cookie, off);
     expect([saved.status, saved.headers.get('cache-control')]).toEqual([204, 'no-store']);
     expect(await dashboardSettings(app, maya.id)).toEqual({
+      ...DASHBOARD_DEFAULTS,
       shortcuts: false,
-      streamerSafe: false,
-      streamerSafeAuto: true,
     });
+    // The offer of a call, once they have closed it (design 7.2).
+    expect((await change(maya.cookie, { setting: 'callOffer', on: false })).status).toBe(204);
+    expect(await dashboardSettings(app, maya.id)).toMatchObject({ callOffer: false });
 
     for (const body of [{}, { setting: 'tier', on: true }, { setting: 'shortcuts', on: 'yes' }]) {
       expect(await refusal(await change(maya.cookie, body))).toEqual([400, 'invalid_request']);
@@ -145,10 +148,6 @@ describe('saving a dashboard setting', () => {
       pausedUntil: null,
     });
     // How the dashboard behaves is another matter.
-    expect(await dashboardSettings(app, maya.id)).toEqual({
-      shortcuts: true,
-      streamerSafe: false,
-      streamerSafeAuto: true,
-    });
+    expect(await dashboardSettings(app, maya.id)).toEqual(DASHBOARD_DEFAULTS);
   });
 });

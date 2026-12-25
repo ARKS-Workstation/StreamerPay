@@ -6,12 +6,13 @@ import {
   type RateLimiter,
   type SessionStore,
 } from '@sp/db';
+import { slotsIn } from '@sp/emails';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import { NextRequest } from 'next/server';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { variantResults } from './chrome/variant-copy';
+import { exampleNote, stepName, variantResults } from './chrome/variant-copy';
 import { FRAMEABLE_PREFIX } from './lib/security-headers';
 import { PREVIEW_POLICY, previewValues, variantRoutes } from './lib/variants';
 import nextConfig from './next.config';
@@ -280,6 +281,60 @@ describe('variant review routes (plan 11.6)', () => {
     }
   });
 
+  it('shows E3 and the invitation to a playtest, each in its own layout', async () => {
+    const seeded = async (step: string) => {
+      const [row] = await db.sql<{ id: string }[]>`
+        SELECT id FROM message_variants WHERE step = ${step} AND status = 'draft'
+      `;
+      const id = row?.id ?? '';
+      const preview = await routes().preview(get(`/console/preview/variants/${id}`), id);
+      const html = await preview.text();
+      expect(html).not.toContain('{{');
+      expect((await approve(id)).status).toBe(200);
+      return html;
+    };
+    const e3 = await seeded('e3_playtest');
+    expect(e3).toContain('Horror is in playtest.');
+    expect(e3).toContain('Sign in with Twitch or YouTube');
+    expect(e3).toContain('/join?t=preview');
+    const invitation = await seeded('playtest_invite');
+    expect(invitation).toContain('It works until March 19, 2035 at 18:00 UTC');
+    expect(invitation).toMatch(/<h1\b[^>]*>Horror<\/h1>/);
+    expect(invitation).toContain(`href="${ORIGIN}/library"`);
+    expect(previewValues('playtest_invite').playtest_end).toBe('March 19, 2035 at 18:00 UTC');
+    // A draft with a paragraph too many shows as well; the check says what is wrong.
+    const long = await draft('playtest_invite', 'Play {{game}}.\n\nIt ends {{playtest_end}}.');
+    const shown = await routes().preview(get(`/console/preview/variants/${long}`), long);
+    expect(await shown.text()).toContain('Play Horror. It ends March 19, 2035 at 18:00 UTC.');
+    expect(previewValues('e1').game).toBeUndefined();
+  });
+
+  it('shows the emails of the two daily triggers the same way, each with its examples', async () => {
+    const steps = await db.sql<{ id: string; step: string }[]>`
+      SELECT id, step FROM message_variants WHERE status = 'draft'
+        AND step IN ('no_sale', 'stall_next', 'stall_sold') ORDER BY step, slot
+    `;
+    expect(steps.map(({ step }) => step)).toEqual([
+      ...['no_sale', 'no_sale', 'no_sale', 'stall_next', 'stall_sold'],
+    ]);
+    const shows = {
+      no_sale: ['Your link worked on 2 of your last 3 streams and videos.', '/games/horror?'],
+      stall_next: ['You’ve shown your viewers Horror.', '/games/cozy?'],
+      stall_sold: ['have brought you $22.86 so far, from 3 sales.', '/games/cozy?'],
+    };
+    for (const { id, step } of steps) {
+      const html = await (
+        await routes().preview(get(`/console/preview/variants/${id}`), id)
+      ).text();
+      for (const part of shows[step as keyof typeof shows]) expect(html).toContain(part);
+      expect(html).toContain(`href="${ORIGIN}/dashboard"`);
+      expect(html).not.toContain('{{');
+      expect(stepName(step)).not.toBe(step.replace('_', ' '));
+      expect(exampleNote(slotsIn((await getVariant(db.sql, id))?.body ?? ''))).toMatch(/example/);
+      expect((await approve(id)).status).toBe(200);
+    }
+  });
+
   it('refuses a slot that emails of its step cannot fill, since it would never be sent', async () => {
     const refusal = async (step: string, slot: string) => {
       const id = await draft(step, `About {{${slot}}} first.\n\nSecond paragraph.`);
@@ -296,6 +351,30 @@ describe('variant review routes (plan 11.6)', () => {
     expect(await refusal('missing_link_video', 'form_date')).toMatchObject(unknown('form_date'));
     expect(await refusal('e2', 'form_date')).toBeNull();
     expect(await refusal('e2', 'title')).toMatchObject(unknown('title'));
+    expect(await refusal('e3_playtest', 'game')).toBeNull();
+    expect(await refusal('e3_playtest', 'playtest_end')).toMatchObject(unknown('playtest_end'));
+    // The layout of an invitation has room for one paragraph.
+    expect(await refusal('playtest_invite', 'playtest_end')).toMatchObject({
+      error: { problems: [{ field: 'body', kind: 'one_paragraph', found: '2 paragraphs' }] },
+    });
+    // And it has to say when the playtest ends.
+    expect(await refusal('playtest_invite', 'game')).toMatchObject({
+      error: {
+        problems: [
+          { field: 'body', kind: 'missing_slot', found: '{{playtest_end}}' },
+          { field: 'body', kind: 'one_paragraph' },
+        ],
+      },
+    });
+    // There is no money to speak of after a series without a sale, and it leads with the next game.
+    expect(await refusal('stall_next', 'series_sales')).toMatchObject({
+      error: {
+        problems: [
+          { field: 'body', kind: 'unknown_slot', found: '{{series_sales}}' },
+          { field: 'subject', kind: 'missing_slot', found: '{{next_game}}' },
+        ],
+      },
+    });
   });
 
   it('lets only the preview be framed: the proxy leaves its policy alone, and no other page frames', async () => {

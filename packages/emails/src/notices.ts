@@ -152,6 +152,29 @@ export function holdNotice(hold: Hold): Notice<'hold'> {
   ]);
 }
 
+/** What two accounts have in common, one of which invited the other (36.20), in words. */
+export const inCommon = (what: readonly string[]): string =>
+  what.length > 1 ? `${what.slice(0, -1).join(', ')} and ${what.at(-1) ?? ''}` : (what[0] ?? '');
+
+export interface ReferralQuestion {
+  /** What matches: "bank account", "payout name". */
+  common: readonly string[];
+  /** Since when their shares are held for it, and until when they can explain it. */
+  since: Date;
+  until: Date;
+  origin: string;
+}
+
+/**
+ * Asks an inviter to explain what they have in common with a streamer they invited (36.24). It says
+ * what matches and not with whom: that streamer's account is no business of theirs.
+ */
+export const referralQuestion = ({ common, since, until, origin }: ReferralQuestion) =>
+  holdNotice({
+    ...{ reason: 'referral', since, origin },
+    ask: `an explanation by ${noticeDay(until)}. Your account and that of a streamer you invited have the same ${inCommon(common)}. That can happen, for example when you share a home. Reply to our email and tell us how it comes about.`,
+  });
+
 export interface Warning {
   /** What is wrong and how to fix it, in a founder's own words. */
   problem: string;
@@ -327,4 +350,48 @@ export function payoutFailedNotice(payout: PayoutFailed): Notice<'payout'> {
       objection(payout.origin),
     ],
   );
+}
+
+export interface PolicyChange {
+  /** The day the new version starts to apply. */
+  startsOn: Date;
+  /** What is new, and why, in a founder's own words. */
+  whatIsNew: string;
+  why: string;
+  origin: string;
+}
+
+/** A change of the Privacy Policy that matters to whoever has an account (policy 25.2). */
+export function policyNotice(change: PolicyChange): Notice<'terms'> {
+  const day = noticeDay(change.startsOn);
+  return notice('terms', `Our Privacy Policy changes on ${day}`, [
+    `Our Privacy Policy changes on ${day}. Until then, the version that is there today still applies.`,
+    `What’s new: ${change.whatIsNew}`,
+    `Why: ${change.why}`,
+    `You can read the new version at ${change.origin}/privacy. You don’t have to do anything.`,
+    `If you don’t want this, you can delete your account before ${day}: ${change.origin}/help/account says how, and how to get a copy of your data first. For questions, reply to this email or write to us at ${change.origin}/contact.`,
+  ]);
+}
+
+export interface GameTransfer {
+  game: string;
+  /** The company that takes it over. */
+  company: string;
+  /** From this day. */
+  startsOn: Date;
+  /** What else they should know, in a founder's own words, if anything. */
+  words: string;
+  origin: string;
+}
+
+/** A game moves to another company (Buyer Terms 24.4, Game Licence 15.6), for whoever has it. */
+export function transferNotice(transfer: GameTransfer): Notice<'terms'> {
+  const { game, company, words, origin } = transfer;
+  const day = noticeDay(transfer.startsOn);
+  return notice('terms', `${game} moves to another company on ${day}`, [
+    `${company} takes over ${game} from us on ${day}, with everything that we owe you.`,
+    `Your game, its licence and your rights stay the same: you can go on downloading, activating and playing it. We stay responsible for anything that went wrong before that day.`,
+    words,
+    `You don’t have to do anything. For questions, reply to this email or write to us at ${origin}/contact.`,
+  ]);
 }

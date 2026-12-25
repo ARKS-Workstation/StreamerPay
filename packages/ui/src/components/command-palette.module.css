@@ -1,0 +1,108 @@
+/* The command palette (design 7.2): 640px wide, 20vh from the top, over a scrim. */
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--sp-z-dialog);
+  background-color: var(--sp-scrim);
+}
+
+.content {
+  position: fixed;
+  top: 20vh;
+  left: 50%;
+  z-index: var(--sp-z-dialog);
+  box-sizing: border-box;
+  width: min(640px, calc(100vw - 2 * var(--sp-space-16)));
+  overflow: hidden;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  background-color: var(--sp-surface-1);
+  color: var(--sp-text);
+  box-shadow: var(--sp-shadow-float);
+  translate: -50% 0;
+}
+
+.head {
+  position: relative;
+  padding: var(--sp-space-16);
+  border-bottom: 1px solid var(--sp-border);
+}
+
+/* At the end of the field. */
+.busy {
+  position: absolute;
+  right: calc(var(--sp-space-16) + var(--sp-space-12));
+  bottom: calc(var(--sp-space-16) + (var(--sp-control-md) - 16px) / 2);
+  display: flex;
+  height: 16px;
+  align-items: center;
+}
+
+.list {
+  max-height: min(400px, 50vh);
+  padding: var(--sp-space-8);
+  overflow-y: auto;
+  scroll-padding-block: var(--sp-space-8);
+}
+
+.heading {
+  display: block;
+  padding: var(--sp-space-8);
+  color: var(--sp-text-2);
+}
+
+.item {
+  position: relative;
+  display: flex;
+  gap: var(--sp-space-12);
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: var(--sp-space-8) var(--sp-space-12);
+  border-radius: var(--sp-radius-sm);
+  color: var(--sp-text);
+  cursor: pointer;
+}
+
+/* The one that Enter opens: as a selected row of a table. */
+.item[data-selected='true'] {
+  background-color: var(--sp-surface-2);
+  box-shadow: inset 2px 0 0 var(--sp-accent);
+}
+
+.label {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--sp-text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.keys {
+  margin-left: auto;
+}
+
+.says {
+  margin: 0;
+  padding: var(--sp-space-16);
+  color: var(--sp-text-2);
+  overflow-wrap: anywhere;
+}
+
+/* The selection is drawn in the system's own colours where a reader has set those. */
+@media (forced-colors: active) {
+  .item[data-selected='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

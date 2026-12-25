@@ -651,3 +651,14 @@
 .productGallery > * {
   max-width: 100%;
 }
+
+.pickers {
+  display: grid;
+  gap: var(--sp-space-24);
+}
+
+@media (min-width: 768px) {
+  .pickers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

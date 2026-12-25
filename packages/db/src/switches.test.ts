@@ -114,6 +114,7 @@ describe('the audit log and kill switches (plan 3.8, 14.2)', () => {
       const switches = await listSwitches(app);
       expect(switches.map((s) => [s.name, s.isOn])).toEqual([
         ['agent_nudges', true],
+        ['assistant', true],
         ['checkout:cozy', true],
         ['checkout:horror', true],
         ['checkout:szr', true],

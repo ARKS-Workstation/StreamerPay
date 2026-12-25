@@ -80,6 +80,18 @@ export const ROUTE_LIMITS = {
     ip: { limit: 20, windowSeconds: 3600 },
     account: { limit: 10, windowSeconds: 3600 },
   },
+  // The page after the payment, which asks every few seconds until the money is confirmed. Each
+  // time we ask Stripe.
+  'checkout.status': {
+    ip: { limit: 240, windowSeconds: 60 },
+    account: { limit: 40, windowSeconds: 60 },
+  },
+  // Asking for a refund, confirming it, and telling us what is wrong (6.6). Somebody whose playtime
+  // is missing tries again a few times.
+  'refund.ask': {
+    ip: { limit: 60, windowSeconds: 3600 },
+    account: { limit: 30, windowSeconds: 3600 },
+  },
   // Crash reports before the game is activated, when nobody vouches for the install: the account is
   // its ID. The second is for an activated device.
   'crash.upload': {
@@ -87,6 +99,17 @@ export const ROUTE_LIMITS = {
     account: { limit: 10, windowSeconds: 3600 },
   },
   'crash.licensed': { account: { limit: 30, windowSeconds: 3600 } },
+  // A message to support (14.1). Each new one is an item for the founders to read.
+  // A question to the AI assistant (14.1). What a person and everybody may ask in a day is counted
+  // with the questions themselves (`ASSISTANT`); this only slows a script down.
+  'assistant.ask': {
+    ip: { limit: 60, windowSeconds: 900 },
+    account: { limit: 10, windowSeconds: 60 },
+  },
+  'support.send': {
+    ip: { limit: 30, windowSeconds: 86_400 },
+    account: { limit: 10, windowSeconds: 86_400 },
+  },
   'visit.log': { ip: { limit: 120, windowSeconds: 60 } },
   // A creator code typed in the store. Codes are public and a whole audience may share an address,
   // so it only stops a flood.
@@ -98,6 +121,13 @@ export const ROUTE_LIMITS = {
   // this only stops a flood; and it is per address alone, because a limit per code would let
   // anybody silence a streamer's commands.
   'chat.reply': { ip: { limit: 1200, windowSeconds: 60 } },
+  // An overlay that shows its address, or its last ticket, for a new one (9.7). OBS opens one for each
+  // scene that has it, all at once.
+  'overlay.ticket': { ip: { limit: 120, windowSeconds: 60 } },
+  // The pictures in a streamer's kit (9.9), two a game. Each is drawn when it is asked for.
+  'kit.picture': { account: { limit: 120, windowSeconds: 600 } },
+  // Test alerts of one streamer (9.7), who presses a few times while they set up OBS.
+  'overlay.test': { account: { limit: 30, windowSeconds: 600 } },
   // Console passkey ceremonies (options and verification, sign-in and registration).
   'console.passkey': { ip: { limit: 30, windowSeconds: 900 } },
   // What `release-cli` asks the console: a few requests for each build.

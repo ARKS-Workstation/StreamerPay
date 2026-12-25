@@ -11,7 +11,7 @@ import {
   textSpacing,
   touchTargets,
 } from './support/checklist';
-import { emptyQueue, openPage, PAGES, preparePages } from './support/pages';
+import { closePage, openPage, PAGES, preparePages } from './support/pages';
 
 /**
  * Every page in every state against the accessibility checklist (design 11), as far as a machine
@@ -50,7 +50,6 @@ for (const state of PAGES) {
       .soft({ touchTargets: await touchTargets(phone), keyboard: await keyboard(phone) })
       .toEqual({ touchTargets: [], keyboard: [] });
     await expectNoAxeViolations(phone);
-    await phone.context().close();
-    if (state.queue) await emptyQueue();
+    await closePage(phone, state);
   });
 }

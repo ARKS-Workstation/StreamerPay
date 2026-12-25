@@ -14,8 +14,8 @@ import {
 } from 'drizzle-orm/pg-core';
 
 import { bytea } from './columns';
-import { orders } from './commerce';
-import { founderQueueItems, notifySignups } from './monitoring';
+import { entitlements, games, orders } from './commerce';
+import { founderQueueItems, notifySignups, streams, supportMessages, videos } from './monitoring';
 import { payouts } from './payouts';
 import { creators, signInCodes, users } from './people';
 
@@ -166,6 +166,13 @@ export const messages = pgTable('messages', {
   /** 0170: the sign-in code it brings; deleting that takes it along. */
   signInCodeId: uuid('sign_in_code_id').references(() => signInCodes.id, { onDelete: 'cascade' }),
   payoutId: uuid('payout_id').references(() => payouts.id),
+  /** 0200: the founder's answer that it carries to somebody who wrote to support. */
+  supportMessageId: uuid('support_message_id').references(() => supportMessages.id, {
+    onDelete: 'cascade',
+  }),
+  /** 0203: what it tells somebody with an account, and whom (`account_news_told`). */
+  newsId: uuid('news_id'),
+  newsUserId: uuid('news_user_id'),
   kind: text('kind', { enum: MESSAGE_KINDS }).notNull(),
   sequenceStep: smallint('sequence_step'),
   templateId: text('template_id').notNull(),
@@ -196,6 +203,29 @@ export const messageReactions = pgTable(
   },
   (table) => [primaryKey({ columns: [table.messageId, table.reaction] })],
 );
+
+/** 0078: the playtest that an email was about, and the end that it named to a creator. */
+export const playtestMails = pgTable('playtest_mails', {
+  messageId: uuid('message_id')
+    .primaryKey()
+    .references(() => messages.id, { onDelete: 'cascade' }),
+  gameId: uuid('game_id')
+    .notNull()
+    .references(() => games.id),
+  /** The creator's playtest copy; null in E3, which goes to a lead. */
+  entitlementId: uuid('entitlement_id').references(() => entitlements.id),
+  endsAt: at('ends_at'),
+});
+
+/** 0194: the game whose launch a lead's E3 was about. */
+export const launchMails = pgTable('launch_mails', {
+  messageId: uuid('message_id')
+    .primaryKey()
+    .references(() => messages.id, { onDelete: 'cascade' }),
+  gameId: uuid('game_id')
+    .notNull()
+    .references(() => games.id),
+});
 
 export const inboundReplies = pgTable('inbound_replies', {
   id: id(),
@@ -309,4 +339,22 @@ export const messageSendAttempts = pgTable('message_send_attempts', {
   messageId: uuid('message_id').notNull(),
   startedAt: at('started_at').notNull(),
   withdrawn: boolean('withdrawn').notNull().default(false),
+});
+
+/** That there is a recap of a stream or a video, and which email told of it (0153). */
+export const recaps = pgTable('recaps', {
+  id: id(),
+  creatorId: uuid('creator_id')
+    .notNull()
+    .references(() => creators.id),
+  streamId: uuid('stream_id')
+    .unique()
+    .references(() => streams.id, { onDelete: 'cascade' }),
+  videoId: uuid('video_id')
+    .unique()
+    .references(() => videos.id, { onDelete: 'cascade' }),
+  madeAt: at('made_at').notNull(),
+  /** Until when an email may still tell of it; null once that is settled. */
+  mailUntil: at('mail_until'),
+  messageId: uuid('message_id').references(() => messages.id, { onDelete: 'set null' }),
 });

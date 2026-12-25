@@ -4,7 +4,7 @@ import {
   terms as storeTerms,
   type GameTerms,
 } from '@sp/config';
-import { isPreLaunch, type StoreGamePage } from '@sp/db';
+import { isPreLaunch, type LiveSeller, type StoreGamePage } from '@sp/db';
 import type { StoreLinks } from '@sp/domain';
 import { formatPlaytime, formatShare } from '@sp/emails';
 import { ButtonLink, PlatformMark } from '@sp/ui/components';
@@ -20,6 +20,7 @@ import { ContentNotice } from './content-notice';
 import { CreatorCode } from './creator-code';
 import { GameBar } from './game-bar';
 import styles from './game-page.module.css';
+import { LiveNow } from './live-now';
 import { NotifyForm } from './notify-form';
 import { NOTIFY_FIELD_ID } from './notify-me';
 import { Picture } from './picture';
@@ -109,7 +110,7 @@ function Media({ game }: { game: StoreGamePage }) {
 /**
  * The body of a game's page (design 7.3), in the blueprint's order: the hero (key art over the
  * game's wash, title, pitch, the content notice, price, and the Buy button, or the notify-me form
- * until it launches), screenshots and the trailer, a few feature lines, system requirements,
+ * until it launches), screenshots and the trailer, who is live with it, a few feature lines, system requirements,
  * platforms, the refund rule and the studio's credit; on a phone the price stays in reach in a bar
  * once the hero has scrolled away. Whoever bought the game sees where it is instead of a way to buy
  * it. The page knows the game, its reader and the links it is given, and never names the site or
@@ -120,6 +121,7 @@ export function GamePage({
   terms,
   code,
   offer,
+  live,
   notify,
   links,
 }: {
@@ -128,13 +130,15 @@ export function GamePage({
   code: PageCode;
   /** Whether its reader can buy it, or has it; null until it launches. */
   offer: Offer | null;
+  /** The proven sellers who are live with it now (plan 9.11). */
+  live: readonly LiveSeller[];
   /** The notify-me form: its bot check, and whether it has to be sent again. */
   notify: { botCheck: BotCheckWidget | null; again: boolean };
   links: StoreLinks;
 }) {
   const preLaunch = isPreLaunch(game);
   const retired = game.status === 'retired';
-  const bought = offer?.copy === 'bought';
+  const bought = offer?.copy === 'bought' || offer?.copy === 'ended';
   const discount = code.applied && !bought ? storeTerms.code_discount_bps : null;
   const price = storePrice(game.listPriceCents, discount);
   return (
@@ -219,6 +223,7 @@ export function GamePage({
       </section>
       <div className={`${chrome.container} ${styles.sections}`}>
         <Media game={game} />
+        <LiveNow sellers={live} links={links} />
         <Section id="features-title" title="The game">
           <ul className={styles.features}>
             {game.features.map((feature) => (

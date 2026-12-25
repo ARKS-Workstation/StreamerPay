@@ -164,12 +164,14 @@ export {
   creatorAvatarPath,
   creatorHandleOf,
   creatorPagePath,
+  BUYER_TERMS_PATH,
   creatorPreviewPath,
   gamePath,
   gamePreviewPath,
   gameSlugOf,
   invitePath,
   JOIN_PATH,
+  ACCOUNT_PATH,
   LIBRARY_PATH,
   readCreatorHandle,
   readGameSlug,
@@ -404,6 +406,7 @@ export {
   type NudgeRecipientFacts,
   type NudgeRefusal,
   type NudgeWordingFacts,
+  waitsForStream,
 } from './message-gate';
 export {
   earliestTermsStart,
@@ -417,7 +420,7 @@ export {
   type TermsRule,
 } from './notices';
 export { emailChangeToken, emailChangeUrl, readEmailChangeToken } from './email-change';
-export { NEW_ADDRESS_PATH, NOTICES_PATH } from './dashboard-paths';
+export { NEW_ADDRESS_PATH, NOTICES_PATH, PAYOUT_DETAILS_PATH } from './dashboard-paths';
 export {
   newOrderSnapshot,
   orderSnapshotJson,
@@ -445,10 +448,15 @@ export {
   type RiskLevel,
   type StripeFeeFacts,
 } from './payments';
-export { BADGE_DISCLOSURE } from './disclosure';
-export { refundEligibility, type RefundEligibility, type RefundOrder } from './refund-eligibility';
+export { BADGE_DISCLOSURE, BADGE_LABEL, disclosureLine } from './disclosure';
+export {
+  refundEligibility,
+  refundWindowEnds,
+  type RefundEligibility,
+  type RefundOrder,
+} from './refund-eligibility';
 export { VARIANT_HARMS, variantHarms, type VariantHarm, type VariantResults } from './variant-harm';
-export { differentBuyers, sameBuyer, type BuyerTraits } from './buyers';
+export { differentBuyers, salesToDifferentBuyers, sameBuyer, type BuyerTraits } from './buyers';
 export { isSignInCode, newSignInCodeHash, readSignInCode, signInCode } from './sign-in-code';
 export {
   ANNOUNCED_CLOSINGS,
@@ -507,3 +515,89 @@ export {
   payoutPeriod,
   workingDaysSince,
 } from './payout-days';
+export { samePersonName } from './person-names';
+export {
+  isSupportTopic,
+  newSupportReference,
+  SUPPORT_AUTHORS,
+  SUPPORT_MESSAGE_MAX,
+  SUPPORT_STARTS,
+  SUPPORT_TOPIC_NAMES,
+  SUPPORT_TOPICS,
+  supportReferenceIn,
+  supportSubject,
+  THREAD_TOPICS,
+  withReference,
+  type SupportAuthor,
+  type SupportStart,
+  type SupportTopic,
+  type ThreadTopic,
+} from './support';
+export * from './overlay';
+export {
+  OVERLAY_SECRET_PATTERN,
+  overlayTicket,
+  overlayToken,
+  overlayUrl,
+  readOverlayTicket,
+  readOverlayToken,
+  type OverlayTicket,
+  type OverlayToken,
+} from './overlay-tokens';
+export { BALANCE_SUBJECTS, balanceSubject, type BalanceSubject } from './stripe-balance';
+export {
+  disputeAnswer,
+  stageOf,
+  type DisputeAnswer,
+  type DisputedPayment,
+  type DisputeEvidence,
+  type DisputeReason,
+  type DisputeRecords,
+  type DisputeStage,
+} from './disputes';
+export { disputeEvidence } from './dispute-evidence';
+export {
+  BREACH_CLAUSES,
+  LICENCE_BREACHES,
+  LICENCE_OUTCOMES,
+  licenceEndsOn,
+  licenceMayEnd,
+  mayPauseLicence,
+  objectionDue,
+  type LicenceBreach,
+  type LicenceOutcome,
+} from './licence-cases';
+export { payoutBar, salesToPayout, type PayoutBar, type PayoutProgress } from './payout-bar';
+export { seriesStall, type SeriesStall, type TrackedContent } from './series';
+export {
+  dayOf,
+  lastMonth,
+  LEDGER_AMOUNTS,
+  nextDay,
+  postingsHeading,
+  postingsLine,
+  startOfDay,
+  totalsHeading,
+  totalsLine,
+  type DayRange,
+  type LedgerAmount,
+  type LedgerAmounts,
+  type LedgerRow,
+  type LedgerTotal,
+} from './ledger-file';
+export { recapText, type RecapFacts, type RecapText } from './recap';
+export {
+  asksForPerson,
+  ASSISTANT_ANSWER_MAX,
+  ASSISTANT_FLOWS,
+  assistantAnswerProblems,
+  HAND_OVER_REASONS,
+  QUESTION_FOR_PERSON,
+  URGENT_FOR_PERSON,
+  urgentForPerson,
+  type AnswerGrounds,
+  type AnswerProblem,
+  type AssistantFlow,
+  type HandOverReason,
+  type UrgentForPerson,
+} from './assistant';

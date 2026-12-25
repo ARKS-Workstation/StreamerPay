@@ -155,7 +155,8 @@
   color: var(--sp-text);
 }
 
-.error {
+.error,
+.note.error {
   margin: 0;
   color: var(--sp-danger);
 }

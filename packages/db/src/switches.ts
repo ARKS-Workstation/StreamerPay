@@ -15,6 +15,7 @@ export const KILL_SWITCHES = [
   'agent_nudges',
   'overlay_alerts',
   'payout_drafting',
+  'assistant',
 ] as const;
 
 export type KillSwitch = (typeof KILL_SWITCHES)[number] | `checkout:${string}`;

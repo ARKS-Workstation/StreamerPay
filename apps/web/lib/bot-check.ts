@@ -5,10 +5,12 @@ import {
   type TurnstileEnvironment,
 } from '@sp/config';
 import { gameOnSale, notifyListOpen, type SessionStore } from '@sp/db';
-import { ACTIVATE_PATH, checkoutSlugOf } from '@sp/domain';
+import { ACCOUNT_PATH, ACTIVATE_PATH, checkoutSlugOf, LIBRARY_PATH } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { isThankYou } from './checkout-paths';
 import { webSessionStore, webSql } from './db';
+import { ASK_PATH, CONTACT_PATH } from './paths';
 import { takesPayments } from './sales';
 import { currentSession, type HeaderSource } from './session';
 
@@ -57,10 +59,11 @@ export async function gamePageBotCheck(
 
 /**
  * What the policy of a page that signs people in by email opens for: the bot check's origin on
- * `/activate`, where somebody who is signed in can change accounts too, and on the checkout of a
- * game that is sold, until its buyer is signed in. It does not ask whether a founder has paused the
- * sales: the switch reaches the page and this policy up to five seconds apart, and a form whose
- * check cannot run is worse than an opening that nothing uses.
+ * `/activate`, where somebody who is signed in can change accounts too, and until they are signed in
+ * on their account's page and in the library, on the support form, before the AI assistant, on the
+ * page after a payment and on the checkout of a game that is sold. It does not ask whether a founder
+ * has paused the sales: the switch reaches the page and this policy up to five seconds apart, and a
+ * form whose check cannot run is worse than an opening that nothing uses.
  */
 export async function emailSignInBotCheck(
   pathname: string,
@@ -73,7 +76,11 @@ export async function emailSignInBotCheck(
   if (!botCheckWidget()) return null;
   if (pathname === ACTIVATE_PATH) return botCheckOrigin();
   const slug = checkoutSlugOf(pathname);
-  if (!slug || !takesPayments()) return null;
+  const always =
+    [ACCOUNT_PATH, LIBRARY_PATH, ASK_PATH, CONTACT_PATH].includes(pathname) ||
+    pathname.startsWith(`${CONTACT_PATH}/`) ||
+    isThankYou(pathname);
+  if (!always && !(slug && takesPayments())) return null;
   if (await currentSession(headers, deps.sessions())) return null;
-  return (await gameOnSale(deps.sql(), slug)) ? botCheckOrigin() : null;
+  return always || (slug && (await gameOnSale(deps.sql(), slug))) ? botCheckOrigin() : null;
 }

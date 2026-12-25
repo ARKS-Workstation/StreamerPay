@@ -44,3 +44,17 @@ export function differentBuyers(orders: readonly BuyerTraits[], enough: number):
   add(0, orders);
   return Math.min(most, enough);
 }
+
+/**
+ * The sales that went to different buyers (plan 9.11, P16), in the order given: all those of an
+ * account, unless a sale has the card, the address or the device of one that counts already for
+ * another account.
+ */
+export function salesToDifferentBuyers<Sale extends BuyerTraits>(sales: readonly Sale[]): Sale[] {
+  const counted: Sale[] = [];
+  for (const sale of sales) {
+    const known = counted.some((one) => one.accountId !== sale.accountId && sameBuyer(one, sale));
+    if (!known) counted.push(sale);
+  }
+  return counted;
+}

@@ -37,3 +37,6 @@ export const DEVICE_COOKIE_SECONDS = 90 * 24 * 3600;
 
 /** How many of a streamer's latest videos their page shows (plan 9.9): one row of cards. */
 export const CREATOR_PAGE_VIDEOS = 3;
+
+/** How long a buyer has on Stripe's page (plan 6.1 step 5), which is also the shortest it allows. */
+export const CHECKOUT_MINUTES = 30;

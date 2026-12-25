@@ -22,7 +22,14 @@ import { readerDateContext } from '../../../../lib/reader';
 export const metadata: Metadata = { title: 'Kill switches · Console · StreamerPay' };
 
 /** Plan 3.8's order: lead waves, agent nudges, checkout per game, overlay alerts, payouts. */
-const ORDER = ['lead_waves', 'agent_nudges', 'checkout:', 'overlay_alerts', 'payout_drafting'];
+const ORDER = [
+  'lead_waves',
+  'agent_nudges',
+  'checkout:',
+  'overlay_alerts',
+  'payout_drafting',
+  'assistant',
+];
 const planOrder = (name: string) => {
   const at = ORDER.findIndex(
     (prefix) => name === prefix || (prefix.endsWith(':') && name.startsWith(prefix)),

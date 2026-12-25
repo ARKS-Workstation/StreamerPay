@@ -28,6 +28,7 @@
 }
 
 /* An address can be one long word. */
+.address,
 .quiet strong {
   color: var(--sp-text);
   font-weight: 600;

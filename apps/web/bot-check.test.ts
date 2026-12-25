@@ -4,6 +4,14 @@ import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import {
+  CONSOLE_NAV,
+  CONSOLE_PAGES,
+  DASHBOARD_FOOT,
+  DASHBOARD_NAV,
+  FOOTER_NAV,
+  publicNav,
+} from './chrome/nav';
 import { contentSecurityPolicy } from './lib/security-headers';
 
 /**
@@ -100,7 +108,9 @@ describe('the policy of a page with a form that the bot check protects', () => {
       '/checkout/nope',
       // No game is sold yet, so the page leads back to the game's own.
       '/checkout/horror',
-      '/library',
+      '/checkout/horror/pay',
+      '/library/devices',
+      '/library/downloads',
     ]) {
       expect(await policy(path), path).toBe(plain);
     }
@@ -121,7 +131,7 @@ describe('the policy of a page with a form that the bot check protects', () => {
     }
   });
 
-  it('opens where a buyer signs in by email: the checkout until they are, and /activate', async () => {
+  it('opens where somebody signs in by email, until they are signed in, and on /activate', async () => {
     const policy = await server();
     const opened = await policy('/games/horror');
     const [user] = await db.sql<{ id: string }[]>`
@@ -142,9 +152,24 @@ describe('the policy of a page with a form that the bot check protects', () => {
       // The form is gone once they are signed in, and so is the opening.
       expect(await policy('/checkout/horror', 'GET', signedIn)).toBe(plain);
       expect(await policy('/checkout/cozy')).toBe(plain);
+      // The library, and the page after a payment, whether or not the game is still sold.
+      for (const path of ['/library', '/checkout/horror/thank-you', '/checkout/cozy/thank-you']) {
+        expect(await policy(path), path).toBe(opened);
+        expect(await policy(path, 'GET', signedIn), path).toBe(plain);
+      }
       // Somebody who is signed in can change accounts here.
       expect(await policy('/activate')).toBe(opened);
       expect(await policy('/activate', 'GET', signedIn)).toBe(opened);
+      // Their own account, and writing to support, whatever it is about.
+      for (const path of [
+        ...['/account', '/account?sent=x', '/help/contact', '/help/contact/not-working?about=x'],
+      ]) {
+        expect(await policy(path), path).toBe(opened);
+        expect(await policy(path, 'GET', signedIn), path).toBe(plain);
+      }
+      for (const path of ['/help', '/help/refunds', '/help/contacts', '/contact', '/accounts']) {
+        expect(await policy(path), path).toBe(plain);
+      }
 
       await sessions.revoke(token);
       expect(await policy('/checkout/horror', 'GET', signedIn)).toBe(opened);
@@ -168,6 +193,31 @@ describe('the policy of a page with a form that the bot check protects', () => {
       expect(await paused('/checkout/horror')).toContain(TURNSTILE_ORIGIN);
     } finally {
       await db.sql`UPDATE games SET status = 'announced' WHERE slug = 'horror'`;
+    }
+  });
+
+  it('is why a link to such a page is a plain one: inside another it had that one’s policy', async () => {
+    const { hasOwnPolicy } = await import('./lib/own-policy');
+    for (const path of [
+      ...['/games/horror', '/games/Horror/?code=MAYA', '/c/maya', '/c/maya#games'],
+      ...['/checkout/horror', '/checkout/horror/thank-you', '/activate', '/activate?sent=x'],
+      ...['/help/contact', '/help/contact?sent=x', '/help/contact/not-working?about=x', '/library'],
+      ...['/account', '/account?sent=x'],
+    ]) {
+      expect(hasOwnPolicy(path), path).toBe(true);
+    }
+    for (const path of [
+      ...['/', '/games', '/#games', '/games/horror/preview', '/c/maya/avatar', '/join'],
+      ...['/help', '/help/refunds', '/help/contacts', '/contact', '/terms', '/activate/find'],
+      ...['/library/devices', '/account/export', '/accounts'],
+    ]) {
+      expect(hasOwnPolicy(path), path).toBe(false);
+    }
+    for (const { href, fresh = false } of [
+      ...[...publicNav({ creator: true }), ...publicNav({ creator: false }), ...FOOTER_NAV],
+      ...[...DASHBOARD_NAV, ...DASHBOARD_FOOT, ...CONSOLE_NAV, ...CONSOLE_PAGES],
+    ]) {
+      expect(fresh, href).toBe(hasOwnPolicy(href));
     }
   });
 

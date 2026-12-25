@@ -1,3 +1,4 @@
+import { BALANCE_SUBJECTS } from '@sp/domain';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -50,13 +51,20 @@ export const games = pgTable('games', {
     .array()
     .notNull()
     .default(sql`'{}'::text[]`),
+  /** What the game itself calls its last chapter, which ends a series of it (0151). */
+  lastChapter: text('last_chapter'),
   status: text('status', { enum: ['announced', 'playtest', 'on_sale', 'retired'] })
     .notNull()
     .default('announced'),
   /** When its playtest ends, or ended (0072). */
   playtestEndsAt: at('playtest_ends_at'),
+  /** Since when we tell people of that playtest, by a founder's word (0078). */
+  playtestToldAt: at('playtest_told_at'),
   /** When its notify-me list closed: as it went on sale, or left the store (0101). */
   notifyClosedAt: at('notify_closed_at'),
+  /** When a founder put it on sale, and over how many hours its launch emails are spread (0194). */
+  launchedAt: at('launched_at'),
+  launchMailHours: smallint('launch_mail_hours'),
   /** Where it runs (T6): `windows`, and `mac` for the Unity and Godot games. */
   platforms: text('platforms', { enum: ['windows', 'mac'] })
     .array()
@@ -128,9 +136,22 @@ export const ORDER_STATUSES = [
 /**
  * By what an order was seen to be the streamer's own purchase (plan 13, Creator Terms 8.2 and 8.3):
  * the same account, a card they pay with, a device or an address that opened their dashboard, or
- * their payout name on the payment.
+ * their payout name on the payment. Or a founder found it out.
  */
-export const ATTRIBUTION_REASONS = ['account', 'card', 'device', 'ip', 'payout_name'] as const;
+export const ATTRIBUTION_REASONS = [
+  'account',
+  'card',
+  'device',
+  'ip',
+  'payout_name',
+  'founder',
+] as const;
+
+/** What a founder found an order to be that earns nobody a commission (Creator Terms 8.6). */
+export const FRAUD_KINDS = ['stolen_card', 'software', 'paid_buyer'] as const;
+
+/** Whose sale a paid order is (plan 6.2). Only a founder finds one to be fraud (0121). */
+export const ATTRIBUTIONS = ['credited', 'self_purchase', 'fraud', 'no_code', 'free_copy'] as const;
 
 export const orders = pgTable('orders', {
   id: id(),
@@ -177,11 +198,16 @@ export const orders = pgTable('orders', {
   /** `deviceHash` of the device's ID, never the ID. */
   deviceId: text('device_id'),
   withdrawalConsentAt: at('withdrawal_consent_at'),
-  attribution: text('attribution', {
-    enum: ['credited', 'self_purchase', 'no_code', 'free_copy'],
-  }),
-  /** Why it is the streamer's own purchase, on one that is; the streamer is not shown it (0112). */
-  attributionReasons: text('attribution_reasons', { enum: ATTRIBUTION_REASONS }).array(),
+  attribution: text('attribution', { enum: ATTRIBUTIONS }),
+  /**
+   * Why it earns its streamer nothing: the signs of an own purchase, which they are not shown (0112),
+   * or what kind of fraud it was (0121).
+   */
+  attributionReasons: text('attribution_reasons', {
+    enum: [...ATTRIBUTION_REASONS, ...FRAUD_KINDS],
+  }).array(),
+  /** Whether its streamer was live, or just before, on one whose code was typed in (0122). */
+  streamerLive: boolean('streamer_live'),
   snapshot: jsonb('snapshot').notNull(),
   /** How often Stripe's news were applied to it (0110). */
   syncSeq: integer('sync_seq').notNull().default(0),
@@ -196,6 +222,22 @@ export const orders = pgTable('orders', {
   createdAt: at('created_at').notNull().defaultNow(),
   paidAt: at('paid_at'),
   updatedAt: at('updated_at').notNull().defaultNow(),
+});
+
+/** What founders decided about whose sale an order is; the newest one counts (0121). */
+export const orderCorrections = pgTable('order_corrections', {
+  id: id(),
+  orderId: uuid('order_id')
+    .notNull()
+    .references(() => orders.id),
+  attribution: text('attribution', { enum: ['credited', 'self_purchase', 'fraud'] }).notNull(),
+  was: text('was', { enum: ATTRIBUTIONS }).notNull(),
+  wasReasons: text('was_reasons').array(),
+  reason: text('reason').notNull(),
+  confirmedBy: uuid('confirmed_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: at('created_at').notNull().defaultNow(),
 });
 
 /** Money for a game that its buyer had already paid for: no sale, and on its way back (0115). */
@@ -227,6 +269,8 @@ export const entitlements = pgTable('entitlements', {
     .default('active'),
   createdAt: at('created_at').notNull().defaultNow(),
   revokedAt: at('revoked_at'),
+  /** 0202: a founder paused it or ended it, and it stays so whatever becomes of its order. */
+  stopped: text('stopped', { enum: ['paused', 'ended'] }),
   /** 0210: minutes played in the sessions that are deleted by now. */
   earlierMinutes: integer('earlier_minutes').notNull().default(0),
 });
@@ -269,6 +313,8 @@ export const disputes = pgTable('disputes', {
   /** All that Stripe took for it, and what it gave back of that. */
   feeCents: cents('fee_cents'),
   feeReturnedCents: cents('fee_returned_cents').notNull().default(0n),
+  /** Of that, what it took for our answer (0120). */
+  counterFeeCents: cents('counter_fee_cents').notNull().default(0n),
   /** Why, in Stripe's word, and until when it takes an answer (0117). */
   reason: text('reason'),
   answerBy: at('answer_by'),
@@ -277,6 +323,24 @@ export const disputes = pgTable('disputes', {
   createdAt: at('created_at').notNull().defaultNow(),
   updatedAt: at('updated_at').notNull().defaultNow(),
 });
+
+/** What we answered a bank: once while it only asked, and once when it took the money (0120). */
+export const disputeAnswers = pgTable(
+  'dispute_answers',
+  {
+    disputeId: uuid('dispute_id')
+      .notNull()
+      .references(() => disputes.id),
+    stage: text('stage', { enum: ['inquiry', 'dispute'] }).notNull(),
+    answer: text('answer', { enum: ['evidence', 'accept'] }).notNull(),
+    why: text('why', { enum: ['refunded', 'owed', 'used', 'unused', 'asked'] }).notNull(),
+    evidence: jsonb('evidence'),
+    decidedAt: at('decided_at').notNull(),
+    sentAt: at('sent_at'),
+    refusal: text('refusal'),
+  },
+  (table) => [primaryKey({ columns: [table.disputeId, table.stage] })],
+);
 
 export const stripeEvents = pgTable('stripe_events', {
   eventId: text('event_id').primaryKey(),
@@ -300,3 +364,30 @@ export const apiIdempotency = pgTable(
   },
   (table) => [primaryKey({ columns: [table.scope, table.key] })],
 );
+
+/** Every movement on our balance at Stripe (migrations/0211_stripe_balance.sql). */
+export const stripeBalanceTransactions = pgTable('stripe_balance_transactions', {
+  id: text('id').primaryKey(),
+  type: text('type').notNull(),
+  reportingCategory: text('reporting_category').notNull(),
+  subject: text('subject', { enum: BALANCE_SUBJECTS }).notNull(),
+  sourceId: text('source_id'),
+  /** Of the three amounts, which are in its smallest unit. */
+  currency: text('currency').notNull(),
+  exchangeRate: numeric('exchange_rate'),
+  amount: bigint('amount', { mode: 'bigint' }).notNull(),
+  fee: bigint('fee', { mode: 'bigint' }).notNull(),
+  net: bigint('net', { mode: 'bigint' }).notNull(),
+  cents: cents('cents'),
+  cardFeeCents: cents('card_fee_cents'),
+  /** At Stripe. */
+  createdAt: at('created_at').notNull(),
+  storedAt: at('stored_at').notNull().defaultNow(),
+});
+
+/** How far that was read: one row (0211). */
+export const stripeBalanceReads = pgTable('stripe_balance_reads', {
+  id: boolean('id').primaryKey().default(true),
+  readTo: at('read_to').notNull(),
+  finishedAt: at('finished_at').notNull(),
+});

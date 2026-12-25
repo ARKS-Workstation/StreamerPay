@@ -4,6 +4,7 @@ import { estimatedCardFee, snapshot } from '@sp/config';
 import {
   newOrderSnapshot,
   orderSnapshotJson,
+  uuidv7,
   type KeyedHash,
   type OrderSnapshot,
   type RiskLevel,
@@ -15,6 +16,8 @@ import type { ORDER_STATUSES } from './schema/commerce';
 /** Rows for tests and local runs, of every package: nothing that runs in production imports this. */
 
 export interface OrderToSeed {
+  /** Its ID, for a picture that has to stay the same; a new one unless said. */
+  id?: string;
   /** Where the order stands; `paid` unless said. */
   status?: (typeof ORDER_STATUSES)[number];
   /** A game's slug; the horror game unless said. */
@@ -121,15 +124,16 @@ export async function seedOrder(sql: postgres.Sql, wanted: OrderToSeed = {}): Pr
     /** What only a paid order has. */
     const once = <T>(value: T): T | null => (paid ? value : null);
     const [order] = await tx<{ id: string }[]>`
-      INSERT INTO orders (buyer_user_id, game_id, creator_code_id, code_source, tracking_tag, status,
-        list_price_cents, discount_cents, price_cents, snapshot, stripe_checkout_session_id, device_id,
+      INSERT INTO orders (id, buyer_user_id, game_id, creator_code_id, code_source, tracking_tag,
+        status, list_price_cents, discount_cents, price_cents, snapshot, stripe_checkout_session_id, device_id,
         ip_hmac, ip_key_version, ip_hmac_earlier, withdrawal_consent_at, created_at,
         tax_cents, total_cents, fee_cents, n_cents, stripe_payment_intent_id, stripe_charge_id,
         stripe_balance_transaction_id, radar_risk_level, card_fingerprint, attribution,
         attribution_reasons, paid_at, unsettled_since)
-      VALUES (${buyerUserId}, ${game.id}, ${code?.id ?? null}, ${code ? source : 'none'},
-        ${placed.trackingTag}, ${status}, ${placed.listPriceCents}, ${placed.discountCents},
-        ${placed.priceCents}, ${tx.json(orderSnapshotJson(placed) as unknown as postgres.JSONValue)},
+      VALUES (${wanted.id ?? uuidv7()}, ${buyerUserId}, ${game.id}, ${code?.id ?? null},
+        ${code ? source : 'none'}, ${placed.trackingTag}, ${status}, ${placed.listPriceCents},
+        ${placed.discountCents}, ${placed.priceCents},
+        ${tx.json(orderSnapshotJson(placed) as unknown as postgres.JSONValue)},
         ${checkoutId}, ${wanted.deviceHash ?? null}, ${ip?.hash ?? null}, ${ip?.keyVersion ?? null},
         ${earlierIps.map(({ hash }) => hash)}::text[], ${placed.withdrawal?.consentedAt ?? null}, ${at},
         ${once(tax)}, ${once(total)}, ${once(fee)}, ${once(fee === null ? null : total - tax - fee)},
@@ -181,6 +185,23 @@ export async function seedOrder(sql: postgres.Sql, wanted: OrderToSeed = {}): Pr
       snapshot: placed,
     };
   });
+}
+
+/**
+ * A refund that waits for a person: the buyer of a paid order says that the game doesn't work. Its
+ * item in the founder queue, about `refund:<refundId>`, is the caller's to open.
+ */
+export async function seedRefundRequest(
+  sql: postgres.Sql,
+  wanted: OrderToSeed = {},
+): Promise<SeededOrder & { refundId: string }> {
+  const order = await seedOrder(sql, wanted);
+  const [refund] = await sql<{ id: string }[]>`
+    INSERT INTO refunds (order_id, amount_cents, tax_cents, path, status, created_at)
+    SELECT id, total_cents, tax_cents, 'review', 'requested', paid_at FROM orders
+    WHERE id = ${order.orderId} RETURNING id
+  `;
+  return { ...order, refundId: refund?.id ?? '' };
 }
 
 export interface SeededStreamer {
@@ -301,4 +322,41 @@ export async function payOut(
     await sql`UPDATE payouts SET status = 'paid', paid_at = now(), bank_reference = 'TEST-REF' WHERE id = ${payoutId}`;
   }
   return payoutId;
+}
+
+export interface PlayToSeed {
+  creatorId: string;
+  /** A game's slug; the horror game unless said. */
+  game?: string;
+  /** Which copy of it: their creator copy unless said. */
+  kind?: 'creator' | 'playtest' | 'review';
+  /** It was played for `minutes` whole minutes from the one of `from` on. */
+  from: Date;
+  minutes: number;
+}
+
+/** A session in which a streamer played a game, as its heartbeats leave it. */
+export async function seedPlay(
+  sql: postgres.Sql,
+  { creatorId, game = 'horror', kind = 'creator', from, minutes }: PlayToSeed,
+): Promise<void> {
+  const first = Math.floor(from.getTime() / 60_000);
+  await sql.begin(async (tx) => {
+    await tx`
+      INSERT INTO entitlements (user_id, game_id, kind)
+      SELECT c.user_id, g.id, ${kind} FROM creators c CROSS JOIN games g
+      WHERE c.id = ${creatorId} AND g.slug = ${game} AND NOT EXISTS (
+        SELECT FROM entitlements e
+        WHERE e.user_id = c.user_id AND e.game_id = g.id AND e.kind = ${kind}
+      )
+    `;
+    await tx`
+      INSERT INTO play_sessions (session_id, entitlement_id, install_id, version, platform, covered,
+        last_seq, started_at)
+      SELECT gen_random_uuid(), e.id, gen_random_uuid(), '1.0.0', 'windows',
+        int4multirange(int4range(${first}, ${first + minutes})), ${minutes}, ${from}
+      FROM entitlements e JOIN creators c ON c.user_id = e.user_id JOIN games g ON g.id = e.game_id
+      WHERE c.id = ${creatorId} AND g.slug = ${game} AND e.kind = ${kind}
+    `;
+  });
 }

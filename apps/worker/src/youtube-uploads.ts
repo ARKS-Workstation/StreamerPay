@@ -2,6 +2,7 @@ import {
   delayUploadPolls,
   dueUploadPolls,
   listGameDetection,
+  recordFollowers,
   recordUploadPolls,
   recordVideo,
   videosOnRecord,
@@ -77,6 +78,8 @@ async function pollLot(
   const games = await listGameDetection(sql);
   const ids = lot.map(({ channelId }) => channelId);
   const listed = await youTube.channels(ids, { signal });
+  const subscribers = listed.map(({ id, subscribers: followers }) => ({ id, followers }));
+  await recordFollowers(sql, { platform: 'youtube', channels: subscribers, at });
   const playlists = new Map(listed.map(({ id, uploads }) => [id, uploads]));
   const polled: string[] = [];
   /** The videos to look up, and whether each is on record already. */

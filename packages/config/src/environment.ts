@@ -198,15 +198,27 @@ export const emailEnvironmentSchema = companyEnvironmentSchemaShape()
 export type EmailEnvironment = z.infer<typeof emailEnvironmentSchema>;
 
 /**
- * The Claude API (plan 11.3, T30). Not required anywhere: without the key nothing is sorted by
- * itself, and every reply that a person wrote waits for a founder.
+ * The Claude API (plan 11.3, 14.1, T30). Not required anywhere: without the key nothing is sorted by
+ * itself, every reply that a person wrote waits for a founder, and the help pages have no assistant.
+ * `ANTHROPIC_API_ORIGIN` points it at the UI checks' stand-in. What people write goes there, so it
+ * is refused wherever somebody could write.
  */
-export const claudeEnvironmentSchema = z.object({
-  ANTHROPIC_API_KEY: z
-    .string()
-    .regex(/^sk-ant-[A-Za-z0-9_-]{20,}$/, 'a Claude API key')
-    .optional(),
-});
+export const claudeEnvironmentSchema = z
+  .object({
+    APP_ENV: z.enum(['development', 'test', 'staging', 'production']).optional(),
+    ANTHROPIC_API_KEY: z
+      .string()
+      .regex(/^sk-ant-[A-Za-z0-9_-]{20,}$/, 'a Claude API key')
+      .optional(),
+    ANTHROPIC_API_ORIGIN: z.url({ protocol: /^https?$/ }).optional(),
+  })
+  .superRefine(({ APP_ENV: on, ANTHROPIC_API_ORIGIN: origin }, context) => {
+    if (!origin || on === 'development' || on === 'test') return;
+    context.addIssue({
+      ...{ code: 'custom', path: ['ANTHROPIC_API_ORIGIN'] },
+      message: 'allowed only in development and tests',
+    });
+  });
 
 export type ClaudeEnvironment = z.infer<typeof claudeEnvironmentSchema>;
 
@@ -515,6 +527,16 @@ export const assetsEnvironmentSchema = z
 export type AssetsEnvironment = z.infer<typeof assetsEnvironmentSchema>;
 
 /**
+ * The page where a creator books a call with a founder (plan 9.1, T35), such as one of a scheduling
+ * service. Unset, nobody is offered a call.
+ */
+export const founderCallEnvironmentSchema = z.object({
+  FOUNDER_CALL_URL: z.url({ protocol: /^https$/, hostname: z.regexes.domain }).optional(),
+});
+
+export type FounderCallEnvironment = z.infer<typeof founderCallEnvironmentSchema>;
+
+/**
  * A secret that we choose and an outside service signs its messages to us with: made by the owners,
  * and the same on the api, which checks the messages, and the worker, which hands it to the
  * service. Twitch takes 10 to 100 ASCII characters and WebSub fewer than 200; fewer than 32 would
@@ -694,8 +716,9 @@ export const buildsEnvironmentSchema = z
 export type BuildsEnvironment = z.infer<typeof buildsEnvironmentSchema>;
 
 /**
- * The private `crash-logs` bucket (plan 3.1, 8.2), for which the api signs uploads. Without a key it
- * is off, and a game keeps its crash logs until there is one.
+ * The private `crash-logs` bucket (plan 3.1, 8.2). The api signs uploads for it: without a key it is
+ * off, and a game keeps its crash logs until there is one. The web app shows founders a log, with a
+ * key of its own that can only read.
  */
 export const crashLogsEnvironmentSchema = z
   .object({

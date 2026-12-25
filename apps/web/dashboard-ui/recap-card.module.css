@@ -1,0 +1,60 @@
+/* The recap of a stream or a video (design 7.2 Recap card). Tokens only (2.5). */
+.card {
+  display: grid;
+  gap: var(--sp-space-12);
+  padding: var(--sp-space-16);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  background-color: var(--sp-surface-1);
+}
+
+@media (min-width: 768px) {
+  .card {
+    padding: var(--sp-space-24);
+  }
+}
+
+.heading {
+  overflow-wrap: anywhere;
+}
+
+.figures {
+  display: grid;
+  gap: var(--sp-space-12) var(--sp-space-48);
+  margin: 0;
+}
+
+@media (min-width: 480px) {
+  .figures {
+    grid-auto-columns: max-content;
+    grid-auto-flow: column;
+  }
+}
+
+.figures dd {
+  display: grid;
+  gap: var(--sp-space-4);
+  margin: 0;
+}
+
+.payout {
+  padding-top: var(--sp-space-12);
+  border-top: 1px solid var(--sp-border);
+}
+
+/* On the row of its stream or video: one line, as far as there is room. */
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-4) var(--sp-space-24);
+  margin: 0;
+}
+
+.line > div,
+.line dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-4) var(--sp-space-8);
+  align-items: baseline;
+  margin: 0;
+}

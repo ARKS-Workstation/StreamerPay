@@ -191,7 +191,7 @@ describe('api server (plan 3.1, 3.3, 3.6, 9.7)', () => {
     await server.inject({ method: 'GET', url: '/o/events?since=cursor42xyz' });
     const output = lines.join('');
     expect(output).toContain('/join[redacted]');
-    expect(output).toContain('/o[redacted]');
+    expect(output).toContain('/o/events[redacted]');
     for (const hidden of ['MAYAREF77', 'cursor42xyz', '203.0.113.99']) {
       expect(output).not.toContain(hidden);
     }

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 
-import { claudeEnvironmentSchema, loadEnvironment, terms } from '@sp/config';
 import { importReplies, replyingLeads } from '@sp/db';
 import {
   channelUrlHint,
@@ -11,7 +10,6 @@ import {
   type ReplyImportRow,
 } from '@sp/domain';
 import {
-  claudeClient,
   csvFileReplies,
   mboxReplies,
   previewReplyImport,
@@ -21,9 +19,9 @@ import {
 } from '@sp/integrations';
 import { z } from 'zod';
 
+import { webClaude } from './claude';
 import { parse, webConsoleDeps, withConsole, type ConsoleDeps } from './console';
 import { errorResponse, readBytes } from './http';
-import { webLogger } from './log';
 
 /**
  * The console's import of old replies (plan 11.1 step 4, 14.2 Leads): a founder uploads an export
@@ -65,22 +63,11 @@ export interface ReplyImportDeps extends ConsoleDeps {
   claude: Claude | null;
 }
 
-let claude: Claude | null | undefined;
-
-/** The web app's own dependencies, created on first use. */
-export function webReplyImportDeps(): ReplyImportDeps {
-  if (claude === undefined) {
-    const { ANTHROPIC_API_KEY: apiKey } = loadEnvironment(claudeEnvironmentSchema);
-    claude = apiKey
-      ? claudeClient({
-          apiKey,
-          model: terms.ai_model,
-          log: (usage) => webLogger().info(usage, 'claude answered'),
-        })
-      : null;
-  }
-  return { ...webConsoleDeps(), claude };
-}
+/** The web app's own dependencies. */
+export const webReplyImportDeps = (): ReplyImportDeps => ({
+  ...webConsoleDeps(),
+  claude: webClaude(),
+});
 
 /** A link for a lead, as the founder ticks it. */
 export interface FoundLink {

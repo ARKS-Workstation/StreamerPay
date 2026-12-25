@@ -16,11 +16,14 @@ import { redirect } from 'next/navigation';
 import { cache } from 'react';
 
 import type { AccountNews } from '../dashboard-ui/account-news';
+import type { MilestoneCardView } from '../dashboard-ui/milestones';
 import type { ShortcutLinks } from '../dashboard-ui/shortcuts';
 import { currentCreator, hasDashboard, type DashboardCreator } from './creator';
 import { webSql } from './db';
 import { webPublicOrigin } from './env';
 import { CHANNEL_CHECK_PATH, TERMS_PATH } from './join';
+import { milestoneCard } from './milestones';
+import { readerDateContext } from './reader';
 
 /** The creator the request comes from, whatever step they are at; read once per request. */
 const requestCreator = cache(async () => currentCreator(await headers()));
@@ -48,6 +51,8 @@ export interface DashboardFrameState {
   links: ShortcutLinks | null;
   /** What we have to tell them on any page (Creator Terms 26.6, 34.6). */
   news: AccountNews;
+  /** What they have reached and not seen yet (design 7.2). */
+  milestone: MilestoneCardView | null;
 }
 
 /** What the banner says of notices they have not read; not which, on a screen others may see. */
@@ -88,6 +93,7 @@ export const dashboardFrame = cache(async (): Promise<DashboardFrameState> => {
       live: null,
       links: null,
       news: { unread: null, stopped: null },
+      milestone: null,
     };
   }
   const { creatorId, code } = creator;
@@ -107,7 +113,14 @@ export const dashboardFrame = cache(async (): Promise<DashboardFrameState> => {
     unread: unread && unreadNews(unread, settings.streamerSafe),
     stopped: canReplaceAddress(suppression) ? suppression : null,
   };
-  return { signedIn: true, settings, live, links: links || null, news };
+  // Whoever is still signing up has a dashboard, and what they reach, once that is done.
+  const milestone = hasDashboard(creator)
+    ? await milestoneCard(webSql(), {
+        ...{ creatorId, now, dates: await readerDateContext() },
+        hide: (cents) => (settings.streamerSafe ? null : cents),
+      })
+    : null;
+  return { signedIn: true, settings, live, links: links || null, news, milestone };
 });
 
 /**

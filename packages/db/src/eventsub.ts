@@ -101,6 +101,10 @@ export async function forgetTwitchChannel(
   if (!row) return false;
   await tx`DELETE FROM live_status WHERE creator_id = ${row.creatorId} AND platform = 'twitch'`;
   await tx`DELETE FROM streams WHERE platform = 'twitch' AND platform_channel_id = ${twitchUserId}`;
+  await tx`
+    UPDATE channels SET followers = NULL, followers_at = NULL
+    WHERE platform = 'twitch' AND platform_channel_id = ${twitchUserId}
+  `;
   return true;
 }
 

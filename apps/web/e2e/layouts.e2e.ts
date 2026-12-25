@@ -263,9 +263,11 @@ founderTest.describe('console layout', () => {
       await expectSkipLink(page);
 
       await page.goto('/console/dev');
-      expect(await tabThrough(page, 20)).toEqual([
+      expect(await tabThrough(page, 22)).toEqual([
         'a:Skip to content',
         'a:StreamerPay console',
+        'button:Search',
+        'button:Keyboard shortcuts',
         'a:owner@example.test',
         'button:Sign out',
         'a:Queue',
@@ -295,9 +297,10 @@ founderTest.describe('console layout', () => {
   founderTest('moves the sections into the top bar menu below lg', async ({ page }) => {
     await page.setViewportSize(PHONE);
     await page.goto('/console/dev');
-    expect(await tabThrough(page, 5)).toEqual([
+    expect(await tabThrough(page, 6)).toEqual([
       'a:Skip to content',
       'a:StreamerPay console',
+      'button:Search',
       // An icon on a phone, so its name says what it opens as well as who is signed in.
       'a:Account, owner@example.test',
       'button:Sign out',

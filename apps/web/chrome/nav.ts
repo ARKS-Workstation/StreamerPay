@@ -31,12 +31,17 @@ export interface NavItem {
   goKey?: string;
   /** A button that posts to `href`, for what is no page to go to. */
   post?: true;
+  /**
+   * Opens as a new document. What a page may load is decided when it is opened, so a link to one
+   * that may load more, as for the bot check of a sign-in, cannot go through the router.
+   */
+  fresh?: true;
 }
 
 /**
  * The public header (design 7.3): "Games", "For streamers" (or "Dashboard" for a signed-in
- * creator) and "Help", which stays in the same place on every page (WCAG 3.2.6). "Library" joins
- * them with the page it leads to (M2.17): no link here leads nowhere.
+ * creator), "Help", which stays in the same place on every page (WCAG 3.2.6), and "Library", which
+ * asks for the email code of whoever is signed out.
  */
 export function publicNav(viewer: { creator: boolean }): NavItem[] {
   return [
@@ -45,6 +50,7 @@ export function publicNav(viewer: { creator: boolean }): NavItem[] {
       ? { href: '/dashboard', label: 'Dashboard' }
       : { href: '/join', label: 'For streamers' },
     { href: '/help', label: 'Help' },
+    { href: '/library', label: 'Library', fresh: true },
   ];
 }
 
@@ -86,19 +92,42 @@ export const DASHBOARD_TABS = 4;
  * with Games after Releases and Metrics after Messages.
  */
 export const CONSOLE_NAV: readonly NavItem[] = [
-  { href: '/console/queue', label: 'Queue', icon: 'queue' },
-  { href: '/console/leads', label: 'Leads', icon: 'leads' },
-  { href: '/console/creators', label: 'Creators', icon: 'creators' },
-  { href: '/console/releases', label: 'Releases', icon: 'releases' },
+  { href: '/console/queue', label: 'Queue', icon: 'queue', goKey: 'q' },
+  { href: '/console/leads', label: 'Leads', icon: 'leads', goKey: 'l' },
+  { href: '/console/creators', label: 'Creators', icon: 'creators', goKey: 'c' },
+  { href: '/console/releases', label: 'Releases', icon: 'releases', goKey: 'r' },
   { href: '/console/games', label: 'Games', icon: 'games' },
-  { href: '/console/disputes', label: 'Disputes', icon: 'disputes' },
-  { href: '/console/payouts', label: 'Payouts', icon: 'money' },
+  { href: '/console/disputes', label: 'Disputes', icon: 'disputes', goKey: 'd' },
+  { href: '/console/payouts', label: 'Payouts', icon: 'money', goKey: 'p' },
   { href: '/console/reconciliation', label: 'Reconciliation', icon: 'reconciliation' },
-  { href: '/console/messages', label: 'Messages', icon: 'messages' },
+  { href: '/console/messages', label: 'Messages', icon: 'messages', goKey: 'm' },
   { href: '/console/metrics', label: 'Metrics', icon: 'metrics' },
-  { href: '/console/switches', label: 'Kill switches', icon: 'switches' },
+  { href: '/console/switches', label: 'Kill switches', icon: 'switches', goKey: 'k' },
   { href: '/console/settings', label: 'Settings', icon: 'settings' },
-  { href: '/console/audit-log', label: 'Audit log', icon: 'audit' },
+  { href: '/console/audit-log', label: 'Audit log', icon: 'audit', goKey: 'a' },
+];
+
+/**
+ * Every page of the console with an address of its own, for the command palette (design 7.2): the
+ * sections, and what is under one of them. A test compares it with the pages there are.
+ */
+export const CONSOLE_PAGES: readonly NavItem[] = [
+  ...CONSOLE_NAV,
+  { href: '/console/queue/decided', label: 'Decided items', icon: 'queue' },
+  { href: '/console/creators/pages', label: 'Reported pages', icon: 'creators' },
+  { href: '/console/games/copies', label: 'Free copies', icon: 'games' },
+  { href: '/console/games/launches', label: 'Launches', icon: 'games' },
+  { href: '/console/messages/answers', label: 'Answer bank', icon: 'messages' },
+  { href: '/console/messages/terms', label: 'New Creator Terms', icon: 'messages' },
+  { href: '/console/messages/terms/privacy', label: 'New Privacy Policy', icon: 'messages' },
+  {
+    href: '/console/messages/terms/transfer',
+    label: 'A game moves to another company',
+    icon: 'messages',
+  },
+  { href: '/console/metrics/activation', label: 'Days to activation', icon: 'metrics' },
+  { href: '/console/metrics/invites', label: 'Invites', icon: 'metrics' },
+  { href: '/console/account', label: 'Your account and passkeys', icon: 'settings' },
 ];
 
 /**

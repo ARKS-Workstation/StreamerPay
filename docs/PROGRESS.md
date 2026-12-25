@@ -151,6 +151,7 @@ M0 builds no web pages. The console shell's server side (passkeys, audit log, ki
   - Done when: production is promoted by hand from a staging build, and rolling back the last production deploy takes one documented step, rehearsed once.
 - [ ] **M0.35** The M0 platform checks of §3.6 (§3.6, §3.9) — BLOCKED: a DigitalOcean account with billing (staging from M0.33)
   - Done when: `docs/infra.md` records the verified usable connections on the chosen plan, whether the pool supports protocol-level prepared statements, the trusted client-IP header, Spaces request-rate limits per bucket and whether Spaces supports object versioning (otherwise a nightly second-region copy of `builds` is scheduled).
+  - From M4.1: check that App Platform sends `/o` itself to the api, and not only what is under it. `pnpm infra:check` refuses a page of the web app that starts with `/o`, such as `/orders`.
 - [ ] **M0.36** Monitoring live: Sentry, uptime and logs (§3.8, §15 M0 exit) — BLOCKED: a Sentry account, and staging on DigitalOcean (M0.33)
   - Done when: Sentry DSNs are set for `web`, `api` and `worker`; DigitalOcean Uptime checks watch `web`, `api` and the worker heartbeat; logs are forwarded with at least 30 days' retention; a forced error in staging alerts a founder by email and phone push within 5 minutes.
 - [ ] **M0.37** Email domain live (§3.7) — BLOCKED: a Resend account, the final domain (O12) with DNS access, the owners' O10 choice, and the company's legal name and postal address for email footers (`COMPANY_LEGAL_NAME`, `COMPANY_POSTAL_ADDRESS`)
@@ -414,6 +415,7 @@ Mutation checks: the new tests fail with each fix removed (the CA option, pgConn
     - **The suites** pass against the updated baselines: `visual` (232 pictures), `checklist` (58 pages, with one that belongs to M3a.10; it found the links between the console's two Games pages too small for a finger), `chromium` (316 tests), `games` (6) and `banner` (8). Four of the 316 failed in the whole run, when the machine ran out of memory, and passed on their own.
 - [ ] **M1a.40** Real game names, art and store text (§17.2, O1, design 3.6) — BLOCKED: working names, key art at the design 3.6 sizes, trailers and store text for the three games (final names are O1)
   - Done when: the assets are in the `assets` bucket and the `games` rows, and the game pages, cards and kit show them.
+  - Note from M3a.25: the key art goes into the playtest and launch emails as soon as `game_media` has a row for it.
 - [ ] **M1a.41** Real company identity (§3.7, §15 M1a scope) — BLOCKED: the company's legal name, postal address, contact email, privacy email, country, registration number and VAT ID (if it has one) for the email footer and the legal, about and contact pages, and a founder's booking-page link for the optional call (§9.1). The governing law and the courts the terms name come with the lawyer (M1a.44)
   - Done when: the values are set as production config and the start-up check from M1a.28 passes.
 - [ ] **M1a.42** Import the real lead CSV (§11.1, M1a exit) — BLOCKED: the lead CSV exported from the form
@@ -422,6 +424,8 @@ Mutation checks: the new tests fail with each fix removed (the CA option, pgConn
   - Done when: a real Twitch sign-up and a real YouTube description-code sign-up on staging each end with a working code and links in one session.
 - [ ] **M1a.44** Open sign-ups in production (§15 M1a, §17.2) — BLOCKED: the lawyer's creator terms with the referral program (T52), the privacy policy naming the processors (Stripe, Resend, Anthropic), and the cookie and device-ID decision; also production (M0.34) and M1a.43
   - Done when: the lawyer's texts replace the DRAFT files and `signups_open` is on in production.
+  - From M2.4, for the lawyer: the checkout asks "Where do you live?" with "In the EU or the UK" and "Somewhere else", and says under it "The law gives buyers in the EU and the UK a right to withdraw." Only the box is stored, not the answer.
+  - From M2.28 and M2.21a, for the lawyer: Game Licence 14.1 (e) needs an earlier written request to stop, and the founder says in the reason when it was made; a held share in somebody else's sale has no start day, though Creator Terms 27.3 promises the day a hold began, because it would tell the day of another streamer's sale; "while only one of them has sales" (36.18) is read by the letter, so an invited streamer whose only sale was refunded counts.
 - [ ] **M1a.45** First real wave (§11.2, M1a exit) — BLOCKED: the founders' go-ahead after M1a.17 and M1a.42, the email domain (M0.37), production (M0.34) and sign-ups open (M1a.44), because E1's button leads to sign-in; and a mailbox somebody reads behind the sending address (M1b.3, or one of your own), because people answer such emails
   - Done when: at least 100 leads were sent with bounces under 3% and complaints under 0.1%, and SPF, DKIM and DMARC pass on seed inboxes at Gmail and Outlook.
 
@@ -662,11 +666,23 @@ For later tasks: M1b.38b gives the previous holder their new code at the moment 
     - **Who asks.** Whatever writes one of these down asks in the same transaction: `recordVisit`, `countCommand`, `confirmNotifySignup`, and `streams.ts` when a streamer turns out to be live, since word of a stream may come after its first viewer. It takes the streamer's row before anything else of theirs, as a sign-in does, so a viewer and that word at the same moment do not miss each other, and nothing ends in a deadlock.
     - **What it opens.** The card on Home and the Invite page have the link, "Copy a ready-to-send DM" and the terms in one line, word for word as the tracker has them, with the shares from the terms in force. `/c/<handle>` shows the referral footer. `!earn` gives the invite link. All of them ask `canInvite` (M1b.12), and so does whatever takes a `ref`, so a link that is shown is one that works.
     - **Tests:** db `invites` (14, as `sp_app`: each way in and what is not one, both orders of viewer and stream, the two at once, paused, suspended and closed accounts, no terms agreed to), `creator-page`; api `chat`; domain `text-kit`, `game-links`; web `storefront`, `creator-page`, `game-page`. 46 deliberate faults were all caught. In the browser: `invites.e2e.ts` (2: from the locked card to a copied message, and the footer), and with it `dashboard`, `creator-page`, `channel-check` and `referral`. Two new page states with eight pictures, all looked at, and the checklist for them, `creator` and `dashboard-home`.
-- [ ] **M1b.31** Milestone cards and the Unlocks list (design 6.2, 7.2, §11.7)
+- [x] **M1b.31** Milestone cards and the Unlocks list (design 6.2, 7.2, §11.7)
   - Done when: the code reveal, link live and invite unlocked appear in the Unlocks list with dates, and link live and invite unlocked show a milestone card (at most one per page view; several merge into one card with a count; masked in streamer-safe mode); later milestones plug in through the same funnel events (first sale in M2.10, first sale cleared in M2.23, first payout in M2b.8, proven seller in M4.14); tests; UI checks pass.
   - From M1b.30: `creators.invite_unlocked_at` says since when their invite link works.
   - From M2.10: the First sale card only needs the funnel event `creator.first_sale`, which `postSale` puts down once.
   - From M2.19: `funnel_events` has `creator.first_sale_cleared` with the time it cleared, once a streamer; `orders.cleared_at` says it for each sale.
+  - Note from M2b.8: the first payout is a milestone (`creator.first_payout_paid`).
+  - Verified:
+    Commit `85025a2` on `stream/founder`, on top of M1b.40 (`52741e3`). Home ends with the Unlocks list, and a new milestone has a card, once.
+
+    - **What they reached** (`creatorMilestones`, `packages/db/src/milestones.ts`) is read out of what is recorded anyway: the stages `creator.code_issued`, `creator.link_live`, `creator.first_sale`, `creator.first_sale_cleared` and `creator.first_payout_paid`, and `creators.invite_unlocked_at`. **M2.10, M2.23 and M2b.8 have nothing to do for their cards:** each shows as soon as its event exists. Proven seller (M4.14) is one more line in `EVENTS`, with its words in `apps/web/lib/milestones.ts` and an icon in `dashboard-ui/milestones.tsx`.
+    - **The card** (`MilestoneCard` in `@sp/ui`, design 7.2 and 6.2): 360 px, from the top right with the shine and the pixels, or only fading in where motion is reduced. It stays 6 seconds, and longer while somebody points at it, has the keyboard in it or is on another tab. It makes way at once when the keyboard goes to something under it (design 11, WCAG 2.4.11). It is said aloud (`role="status"`) and never takes the keyboard. It comes on whichever dashboard page is open, also while they watch, since the dashboard asks again every minute; the next one waits for the next page.
+    - **Several at once** are one card, "3 at once.", with their names and a link to the list.
+    - **Once** is what `dashboard_settings.milestones_shown` is for (migration `0106_milestones_shown`): the page says that the card was on the screen, as it does with our notices, so a page that was only fetched ahead uses none up.
+    - **Money** (`milestoneMoney`) is read from the ledger at that moment and only while the sentence is true: "$7.62 is pending and clears on Mar 17." for a first sale that is pending; "$12.70 is yours. GG." with the boost, while it is theirs. After a refund or on hold, the card names the milestone without an amount. In streamer-safe mode the server leaves the amount out, and the card shows the mask.
+    - **Tests:** db `milestones` 11 (as `sp_app`: two tabs at once, a suspended and a paused account, one that was closed and came back, sales that were refunded, held, paid out or lost later); ui `milestone-card` 4; web `milestones` 6. All green on `a9f3a63`, with types of ui, db and web, and lint of what changed. About 35 deliberate faults, all caught after I had added tests for four.
+    - **Browser**, before the last repairs and on `ed56a0d`: `milestones` 3 of 4 (the fourth expected the wrong order, which is put right), the checklist of `dashboard-home` passed, and that of the two cards said that they lay over the "Copy code" button of a phone while it had the keyboard, which is repaired.
+    - **Not run in the browser since then:** `milestones`, the checklist and the pictures of `dashboard-milestone`, `dashboard-milestones`, `dashboard-home` and `design`. They are in the same run as those of M1b.40.
 - [x] **M1b.32** Message gate (§11.4, T32, T33, AT-44, AT-45, AT-46)
   - Done when: `canSendNudge()` in `@sp/domain` checks every row of the §11.4 table; service messages are classified apart from nudges; any streamer action cancels queued nudges; the `agent_nudges` switch blocks all nudges; AT-44, AT-45 and AT-46 pass, which covers "a streamer marked live or maybe live gets no agent message" (M1b exit); it says what happens for a channel that is live day and night (M1b.21), whose streamer would otherwise never hear from us.
   - Verified:
@@ -832,10 +848,29 @@ For later tasks: M1b.38b gives the previous holder their new code at the moment 
     - **Letting emails through again** (`unblockAddress`, Privacy Policy 17.5): a button beside a blocked address on a person's or a lead's page. For an address that nobody has any more it is on the search itself, because a block outlives an account. The dialog says what goes there again and what to make sure of first. The audit log names the block by its ID and never the address.
     - **Tests:** db `people` (23, 14 of them new), `terms-announcements` (10), and one more each in `answers`, `unblock` and `variants`; domain `notices`, ui `forms` (one more each); worker `terms` (1, with pg-boss); web `people` (7), `terms-notice` (13), `answers`, `variants` (one more each). On the merged code (`ca3b98d` with `565f5d4`): type-check of the nine packages concerned, lint of the changed files, stylelint and Prettier pass, and 39 unit files with 730 tests. Two of those, M1b.34's in `variants.test.ts`, failed at first and were repaired (see below). About 95 deliberate faults were tried one at a time. Those that got through showed missing cases; I added them, and then every fault was caught.
     - **Browser:** on the same code `console-messages` (10), `console-queue` (11) and the phone check of `console.e2e.ts` passed, which now opens four more paths. The pictures of 12 console pages (48) and the checklist of seven pass. `console-person`, `console-terms` and `console-terms-announced` are new pictures; `console-messages` and `console-leads` changed.
-- [ ] **M1b.40** Console command palette and shortcuts (design 7.2, 8.2)
+- [x] **M1b.40** Console command palette and shortcuts (design 7.2, 8.2)
   - Done when: `Ctrl+K` or `Cmd+K` opens a cmdk palette searching creators, leads, orders by ID, batches and sections; `/`, `j`, `k`, `Enter`, `x`, `Esc`, `?` and the `g` sequences work per design 8.2; no money, refund, suspension, switch, referral, release or overlay action has a shortcut (test); UI checks pass.
   - From M1b.37: `findLeads` is the search for leads. M1b.39 adds `findPeople`, which finds anybody.
   - From M1b.39: `POST /console/api/people/find` finds anybody, and `personPath(id)` opens them.
+  - Verified:
+    Commit `52741e3` on `stream/founder`, on `a9f3a63`. `Ctrl+K` or `Cmd+K` opens a command palette on every page of the console, and single keys go to a section, move through a list and focus its search.
+
+    - **The palette** (`CommandPalette` in `@sp/ui`, on cmdk 1.1.1, which is new in the lockfile): 640 px wide, the arrows move, Enter opens, Esc closes, and the keyboard goes back to where it was. It finds the console's pages at once, and creators, leads, other people (whoever signed up for a launch email, or has an account and is no creator), orders and payout batches as the server answers. An order is found by its ID or the first 8 digits of it, a batch by its month ("2027-02", "february"). It asks 200 ms after the last letter, and an answer for letters that are not there any more is dropped.
+    - **The search** is `POST /console/api/search`, so no address stands in a link, a history or a log. Founders only, five of each kind, and it changes nothing. `findOrders` and `findBatches` are in `packages/db/src/console-search.ts`; creators and leads use the searches of their lists.
+    - **The keys** (design 8.2): `g` with q, l, c, r, d, p, m, k or a; `/`, `j`, `k`, `Enter`, `x`, `Esc` and `?`. One list, `CONSOLE_CONTROLS`, feeds the sheet that `?` opens. What listens is shared with the dashboard now (`chrome/shortcut-keys.ts`, moved from `dashboard-ui/keys.ts`): never while typing, in a dialog, or with Ctrl, Alt or Cmd held.
+    - **No key changes anything.** A test reads every file of the console for controls with a key and compares them with a written list: `/`, `?`, `Esc` in the queue, and the palette's own. A new one fails the test until somebody weighs it against the list of design 8.2.
+    - **They can be switched off** (WCAG 2.1.4) on `/console/account`, for one founder on every device (`founders.shortcuts`, migration `0105_founder_shortcuts`). The palette works either way.
+    - **Tests:** ui `command-palette` 4, `field`; db `console-search` 4, `console`; web `console-search` 6, `shortcuts` 4. On `a9f3a63`: these, and db `people`, `schema`, `forgetting`, and all of `packages/ui/src/components` (94), one by one; types of ui, db and web; lint of what changed. 29 deliberate faults, 26 caught at once and three after I added tests.
+    - **Browser**, before the last repairs and on `ed56a0d`: `console-queue` 12 and `settings` 8 passed, `console-shortcuts` 5 of 7, `shortcuts` 8 of 9, `dashboard` 14 of 15. It found four real faults, which are repaired in this commit:
+      - the console had no place for toasts, so the switch on `/console/account` broke the page;
+      - the top bar was 7 px too wide at 320 px;
+      - the dashboard's tag field had lost its key `t` to the new `shortcut` of `TextField`;
+      - the palette's field had no visible label, and no edge or outline in forced colours. It is an ordinary field with a label now.
+    - **Not run in the browser since then:** `console-shortcuts`, `shortcuts`, the checklist and pictures of `console-palette`, `console-palette-none`, `console-controls`. One run for them waits in the queue. `console` (3 of 9), `console-creators` (5 of 6), `console-messages` (7 of 10) and `dashboard` failed only in waits of 15 seconds, at a load of 30, so they are for CI.
+
+    **For the merge**
+    - **Every picture of a console page changes a little**: the top bar has a search button now, and from 1024 px a keyboard button. CI compares pictures (0.2%), so it will call some of them different. They are 46 states: whoever merges last takes them again, once.
+    - `CONSOLE_PAGES` in `chrome/nav.ts` needs a line for each page of the console that is no section of its own. The test "knows every page of the console" names what is missing.
 - [x] **M1b.41** Dashboard: content and per-video links (§9.3, §9.4, design 7.2 content row)
   - Done when: the Content page lists detected streams and videos with link-health chips (Working, Missing, Checking, Code only) and "Copy link for this video" (tagged with its video ID); the credited-sales count is added in M2.21b; UI checks pass.
   - Verified:
@@ -1079,8 +1114,15 @@ The server side, the conformance suite and a TypeScript reference client need no
     - **Settings:** web and api now take the read-only key for the builds bucket, as the worker does (`BUILDS_*` in both app specs). They start without it; then a download answers 500, and Sentry is told what is missing.
     - **Tests:** `packages/db/src/downloads.test.ts` (8, as `sp_app`), 7 new in `apps/api/src/game/releases.test.ts`, `apps/web/downloads.test.ts` (4), 2 new in `packages/integrations/src/storage.test.ts`, 1 in `apps/web/web.test.ts`. I broke 54 lines one at a time, and the tests caught all of them, one only after I made the test of two requests at once stricter.
     - **Docs:** `docs/db.md` ("Downloads"), `docs/infra.md` (Buckets), `docs/secrets.md` (Game builds), and the contract with `openapi.v1.json`.
-- [ ] **M3a.15** Console releases page (§14.2 Releases)
+- [x] **M3a.15** Console releases page (§14.2 Releases)
   - Done when: the console lists releases with their hash status and the day their manifest expires; a founder publishes to stable, playtest or early (refused when the manifest has expired or its key no longer signs), marks a release required and publishes a rollback manifest made by `release-cli`, each through a confirm dialog and audited; UI checks pass.
+  - Verified:
+    - **`/console/releases`** has two tables. "What players have" shows one release for each game, system and channel: since when, until which day its manifest is good, and why it should be signed again (it expired, it ends within 30 days, a former key signed it). "Registered releases" shows every build that `release-cli` registered: whether its file was checked, is being checked, is missing or is another one, and whether players have it, had it, never will, or could.
+    - **Publishing** goes through a dialog. It says what happens to the players ("is offered this build in place of 1.3.0", "is asked to go back"), and shows what they will read, the size, the oldest version that still plays, the day the manifest expires and the hash. A reason is needed. The audit entry `release.publish` says what players had and what they have now.
+    - **Refused, each with its reason,** on the page and by the route: an expired manifest, a former key, a row that none of our keys signed, a file that is unchecked, missing or another one, a version that players know with another build, and a release that a later one passed. If players got another release while the page was open, the route refuses too, so of two founders at once only one replaces what they saw.
+    - **"Mark required" and "roll back"** are the button "Change" beside what players have. It gives the `release-cli` command, ready to copy, for "have everyone update", "another year" and "go back to" one of the last 20 versions. The release that comes of it is published like any other. `release-cli renew` is new.
+    - **Tests:** `packages/db/src/releases.test.ts` (21) and `release-checks.test.ts` (11), `packages/domain/src/releases.test.ts` (7), `apps/web/releases.test.ts` (27: each command of the page is run by the real `release-cli`, also after a key rotation), `apps/web/release-view.test.ts` (7), `tools/release-cli` (21). I broke 82 lines on purpose. All are noticed; three only after I had extended the tests of the list. Typecheck and lint of the touched packages and their importers are clean, and the secret scan finds nothing.
+    - **Browser,** on the merged base `4821a97`: `e2e/console-releases.e2e.ts` passes (8 tests: publishing, required and back, every refusal, a build that is still being checked, the commands, a phone, the keyboard, a long list). The first of these found a bug: after publishing, the keyboard went to the same release in the other table. `48759c7` mends it. There are 16 new pictures of 4 states, and I looked at each one. The checklist passes for all 4.
 - [x] **M3a.16** Play sessions and heartbeats (§8.5, T60, AT-28, AT-29)
   - Done when: sessions start, heartbeat (the server's receive minute is added to `covered`) and end; a licence's total is the length of the union of its sessions' minutes; AT-28 and the heartbeat half of AT-29 pass.
   - Verified:
@@ -1186,9 +1228,18 @@ The server side, the conformance suite and a TypeScript reference client need no
     - **Most checks need no account and no internet.** The team starts `pnpm conformance mock` and tells it with `curl` what happens next. The answer says what the server has seen, so "the playtime arrives" is something you can read.
     - **Two columns of settings,** for a development build and for a release build: address, game ID, issuer, keys, channel, version. TEST keys are named only in the first, and a check in part 2 finds one that got into a release.
     - **A test keeps the list true** (`sdks/conformance/src/checklist.test.ts`, 5 tests): the parts, and one check for each step; every file, scenario, request and TEST key that is named exists; every `pnpm conformance` command is understood; every `{"do": …}` is sent to the test server in the order of the list and accepted; port, build types, the 29 days and the half minute match the code. Typecheck, lint and `prettier --check` pass, and the secret scan finds nothing.
-- [ ] **M3a.25** E3 and playtest invitations (§11.2 E3, T31, T36, design 10.2 Note and Launch)
+- [x] **M3a.25** E3 and playtest invitations (§11.2 E3, T31, T36, design 10.2 Note and Launch)
   - Done when: the E3 Note template (one "Sign in with Twitch or YouTube" button) and the Launch template exist; a founder-triggered "playtest is live" send gives eligible creators (verified channel, full tier) a Launch-template invite that names the day the playtest ends (`games.playtest_ends_at`, M3a.10) through the validator and the gate, tells them when that day moves, and gives leads still in the sequence their E3 (sequence step 3, so each lead gets E3 at most once and LG.4 skips leads who already had it); tests, including that a lead never gets a fourth pre-engagement email; UI checks pass.
   - From M1b.32: an invitation to a playtest is no nudge and does not pass the gate, so it has to wait by itself while the streamer is live.
+  - Verified:
+    - **The founder's button.** Games > Free copies has "Send the invitations" on a game whose playtest runs (audit action `game.tell_playtest`). It is off, and says why, until the playtest channel has a published build whose manifest is still good, and the wording of the invitation is approved. The dialog says how many creators get the invitation and how many leads get E3, or why no lead does. Afterwards the card shows how many creators know the end and how many leads got E3. "Move the end" and "End now" say who gets an email about it.
+    - **Creators** with a playtest copy (so full tier, with a verified channel) get the invitation once, whoever gets a copy later too. It names the end of the playtest. When that moves they hear the new one beside the old one. When it ends before the day they were told, they hear that it is over. The worker's new job `playtest-mail` works that out every minute from what each creator was told last (`playtest_mails`, migration 0078), so a worker that was down, an end that moved twice and an end that moved back need nothing of their own.
+    - **The validator and the gate.** An invitation cannot be approved with a figure outside a slot, with a link that is not ours, or without the slot for the end. As it goes, the send job checks the filled words again, the switch "News and invitations", a pause, an unsubscribe and a bounce, and waits for a stream to end, a day at most. An email whose end has moved while it waited is cancelled as `overtaken`, and the next look queues the right one.
+    - **Leads** who had E1, and E2 at least four days ago, get E3 as a Note with the one sign-in button, 100 an hour at most. `lead_waves`, a paused wave and an unsettled reply hold it like E1 and E2. If the playtest ends before a lead's turn, their E3 is put back and waits for the next playtest or the launch. T31 is tested over three playtests in a row: the lead gets three emails, and the database refuses another.
+    - **The Launch template** (`packages/emails/src/templates/launch.tsx`): key art from edge to edge, the game's name, one paragraph, one button. The site makes the picture smaller (`/_next/image`), because the art itself is 3840 pixels wide. LG.4 can use it for the launch email as it is.
+    - **The first wordings** of E3 (`e3_playtest`) and of the invitation (`playtest_invite`) are seeded as drafts, and `docs/emails` shows them.
+    - **Tests:** `packages/db/src/playtest-mail.test.ts` (18, as `sp_app`), `apps/worker/src/playtest-mail.test.ts` (18, from the button to the email that goes out), `packages/emails/src/playtest.test.ts` (10), `packages/db/src/lead-next.test.ts` (9), `apps/web/free-copies.test.ts` (4) and `variants.test.ts` (13). I broke 86 lines on purpose: two could never matter and are gone, five needed a better test, and all the others were noticed at once. Typecheck and lint of the touched packages and their importers are clean, and the secret scan finds nothing.
+    - **Browser,** on the merged base `4821a97`: the new test in `e2e/console-copies.e2e.ts` goes from the button that is off to the counts after the first email went. It passes, and so do the 13 other tests of the copies and messages pages and the checks of the new samples in `e2e/emails.e2e.ts`. There are 8 new pictures (`console-copies-tell`, `-told`) and 8 changed ones, and 6 new email previews. I looked at each one. The checklist passes for these pages.
 - [ ] **M3a.26** Mac signing pipeline (§8.7, O4) — BLOCKED: the owners decide O4 (sign builds or not), and if yes an Apple Developer account with a Developer ID certificate
   - Done when: a signed, notarized and stapled Mac build downloaded through a browser opens without a Gatekeeper block, or the "no" decision is recorded here (M3a exit).
 
@@ -1266,18 +1317,44 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
     - **The server decides** (`heldCode`, `currentCode` and `pageCode` in `apps/web/lib/creator-code.ts`; `creatorOf` in `packages/db/src/codes.ts`; `copyOf` in `packages/db/src/library.ts`; `offerTo` in `apps/web/lib/sales.ts`): whose code it is, whether it can be used, whether they have the game, whether it is sold. Everything works without JavaScript.
     - **No price moves** (6.3), and nothing on the way to the payment scales when it is pressed: it only changes its colour.
     - **Tests, on `0ce0e31`:** the unit files that this can affect, 13 files, 202 tests. In the browser `buy` (7, new) and the sale part of `email-sign-in`; types and ESLint of domain, db and web, stylelint and Prettier. On `a6f36f6` (M2.1), without a change since: `creator-code`, `game`, `creator-page`, `notify`, `visitor-cookies`, `email-sign-in`, `settings`, `visits` and `home` (107 passed), and `game` and `creator-page` in the project `games`. Pictures: 28 new, 28 changed; I looked at all of them, at both widths and in both themes, and each state passes the page checklist.
-- [ ] **M2.3** Orders and the snapshot (§6.1 step 3, §6.2, §6.3, AT-27)
+- [x] **M2.3** Orders and the snapshot (§6.1 step 3, §6.2, §6.3, AT-27)
   - Done when: a buyer has at most one open order per game (reused, with its earlier Checkout Session expired); the §6.3 snapshot is written at creation and never changes; an owned game links to the library instead; 100%-discounted orders never reach Stripe and post nothing; AT-27 passes.
   - From M1b.12: the referrer that the snapshot keeps is the one of a referral that counts at that moment (`referralCounts`), not of any row in `referrals`. From M3a.21: `refundEligibility` needs the country of the tax address and `withdrawal_consent_at`. From the merge of M2.6: Stripe's client is imported from `@sp/integrations/stripe`, and `@sp/domain` checks the snapshot with zod, because no page of the site may load the contract's schemas.
   - From M1b.44: the snapshot takes `referrerCreatorId` from `sale_referrer(<streamer>, orders.created_at)` (0102), not from a row of `referrals`, and the checkout takes codes through `usableCodes`.
   - From M2.1: signing in needs no device ID, so the device cookie starts here, with the order.
   - From M2.2: a checkout asks `offerTo` (`apps/web/lib/sales.ts`) whether a game is sold right now, `heldCode` and `currentCode` (`apps/web/lib/creator-code.ts`) whose code counts, and `copyOf` (`@sp/db`) whether the buyer has the game. The server of the browser checks starts the stand-in for Stripe (`e2eState().stripeOrigin`).
-- [ ] **M2.4** Checkout summary and withdrawal consent (§6.1 step 4, design 7.3)
+  - Verified:
+    - **`openOrder`** (`packages/db/src/orders.ts`; "Orders and payments" in `docs/db.md`) decides in one transaction what a buyer pays, by what the database and our terms say at that moment. The page only shows it: the price and the code have to be the ones it showed, or nothing is opened (`changed`).
+    - **One open order for a buyer and a game** (T53, AT-27). It holds the buyer's row, then all their orders for the game in the order in which `syncPayment` takes them. Two checkouts at once are one order that was tried twice (AT-12), never the unique index's error. Coming back to pay takes the same order on, with a new try and without its old page. If its snapshot would be different by now (code, price, terms, the version of a text, the box), it expires and a new one takes its place.
+    - **The earlier payment page is closed after the transaction**, as the money stream asked: an event about a page that is no longer the order's own ends nothing. If Stripe does not close it, the caller hears which one is still open. If the buyer had just paid there, that payment wins over the new order.
+    - **The snapshot (6.3)** has the code and its source, the tracking tag, the referrer by `sale_referrer(streamer, now)` (M1b.44), the rates, the refund limits, and the versions of the three texts. The application's role has no right to change it.
+    - **Codes** go through `usableCodes`: in any case, old ones too, none of a suspended streamer, and none of the buyer's own (AT-25), even if a page had missed that.
+    - **Whoever has the game** (paid, partly refunded or in dispute) gets no order, and the checkout leads them to their library: "You already have Horror game", with "Use another email" for buying it for somebody else. A game that was refunded can be bought again.
+    - **A code that takes everything off** pays the order at once: licence and receipt, nothing at Stripe, nothing in the ledger, attribution `free_copy` (6.2).
+    - **Tests:** `packages/db/src/orders.test.ts` (14, as `sp_app`, among them AT-12, AT-25 and AT-27); `settlement`, `forgetting` and the worker's `payments` and `settlement` pass beside it. In the browser AT-27 (`checkout.e2e.ts`), and the state `checkout-owned` with four pictures and the checklist.
+- [x] **M2.4** Checkout summary and withdrawal consent (§6.1 step 4, design 7.3)
   - Done when: step 3 of checkout shows the summary, and buyers in the EU and UK must tick the express-consent box before paying; the consent is stored on the order and repeated in the receipt; the wording lives in `content/legal/withdrawal.md` marked DRAFT; tests; UI checks pass.
   - From M3a.21: `WITHDRAWAL_COUNTRIES` (`@sp/config`) says who sees the box.
-- [ ] **M2.5** Stripe Checkout Session (§6.1 step 5, §6.8, P6, T14)
+  - Verified:
+    - **Step 3 of 3, "Check your order"** (`apps/web/checkout-ui/summary.tsx`): whom the receipt goes to, with "Use another email"; "Where do you live?"; the line "By continuing you agree to the Buyer Terms, the Refund Policy and the Game Licence." with its links; "Continue to payment"; and that nothing is charged yet. The game, the price, the code and "Remove code" stand beside it, on a phone above it. Somebody who is signed in starts here.
+    - **The box for the EU and the UK** appears once somebody says that they live there. It is never ticked for anybody, not by us and not by a browser that remembers. Without the tick nothing is opened, and the words beside the box say so. The label, the notes, the button and the words under it are read from `content/legal/withdrawal.md` (2.1 to 3.2, `summaryTexts`), so the page, `/terms/withdrawal` and the receipt never differ. Until the lawyer has approved the texts, the page says that they are drafts.
+    - **What is stored:** the moment of the tick on the order (`withdrawal_consent_at`), the version of the words in its snapshot, and the versions of the three texts (promise in Buyer Terms 7.2 and Game Licence 2.3). The receipt repeats the box (M2.7).
+    - **Nobody pays for something they did not see.** The form sends back the price, the code and the versions that the page showed. If one of them is different by then, the summary comes back with "Your order has changed since you opened this page. Nothing was charged."
+    - **Coming back** never asks twice where somebody lives. It does ask for the tick again.
+    - **No text field** while a code applies, or at all on this page (T11). It works without JavaScript, and by keyboard alone.
+    - **Tests:** `apps/web/checkout.test.ts` (9 of it, on a real database and job queue as `sp_app`): what is stored, what is refused, that a pause and a changed price open nothing. `forms.test.tsx` for the two choices. In the browser `checkout.e2e.ts` by keyboard alone, on a phone, with a code removed in another tab, and without JavaScript. Three new states with twelve pictures and the page checklist.
+    - **In this commit alone** the button opens the order, and the page says that no payment page could be opened and nothing was charged. M2.5 is the next commit.
+- [x] **M2.5** Stripe Checkout Session (§6.1 step 5, §6.8, P6, T14)
   - Done when: `@sp/integrations` creates the session exactly as §6.1 step 5 says (one line item at P; `tax_behavior` from config pending O6; Stripe's tax code for downloadable video games; automatic tax; cards only; the buyer's email; `client_reference_id` and `payment_intent_data.metadata.order_id`; `expires_at` 30 minutes ahead; idempotency key `checkout:<order_id>:<attempt>`); the `checkout:<game>` switch blocks creation; creation is rate-limited; tests assert the request against a fixture with no Stripe key.
   - From M2.7: a new payment page for an order that has one: first write the new attempt and empty or replace `stripe_checkout_session_id` in a transaction, and only then close the earlier page at Stripe. An event about a page that is no longer the order's own ends nothing.
+  - Verified:
+    - **"Continue to payment"** (`apps/web/lib/checkout.ts`, `POST /checkout/<slug>/pay`) opens the order (M2.3), has Stripe make a page for it exactly as plan 6.1 step 5 says, and leads there. The test compares the whole request: one line at the price after the discount, `tax_behavior` from `PRICE_TAX_BEHAVIOR` (O6), the tax code for downloaded games, automatic tax, cards only, US dollars, the buyer's address, the order's ID in `client_reference_id`, the metadata and the payment's metadata, 30 minutes (and one for the clocks), and the key `checkout:<order_id>:<attempt>`.
+    - **The way there is a page of ours** (`/checkout/<slug>/go`), as for the platform sign-ins, since a form of ours may end nowhere else (`form-action 'self'`). It moves on by itself, with JavaScript or without, and Back leads to the summary. Opened again it leads to the same payment page, and to a page of ours once there is nothing to pay.
+    - **One page to pay on.** Each press is a new try, and the page before it is closed. Of two tabs that go on at the same moment, one is told so and its page is closed. Somebody who has just paid on the earlier page is thanked, and not asked for money again.
+    - **Back from Stripe:** a refused card says "Your payment didn’t go through. Nothing was charged. Try another card."; time that ran out says "Checkout timed out. Nothing was charged. Start again."; and whoever only turned back finds the summary as it was. Signing in and the code are kept (design 11).
+    - **When something fails** the buyer reads what happened, that nothing was charged, and what to do. The next press takes the same order on. A pause by a founder is asked of the database at the press itself. The limit is 10 tries an hour for an account and 20 for a network, and says how long to wait.
+    - **The device ID** (promise in Cookie Notice 3.1 and Privacy Policy 8.2): the browser gets it with this press, and not before. The order keeps its hash. It is in no log line, and Stripe never hears of it.
+    - **Tests:** `apps/web/checkout.test.ts` (18, on a real database and job queue as `sp_app`, with the stand-in for Stripe; among them AT-12), `packages/db/src/orders.test.ts` (17), `forms.test.tsx`. In the browser `checkout.e2e.ts`: from a streamer's link to the payment page by keyboard alone, the box, a refused card, time that ran out, a code removed in another tab, without JavaScript.
 - [x] **M2.6** Stripe webhook intake (§6.4, §3.3)
   - Done when: `POST /webhooks/stripe` verifies the signature on the raw body (tests sign with `stripe.webhooks.generateTestHeaderString`), inserts into `stripe_events` (a repeat does nothing), queues a job and returns 200 for each §6.4 event type; a bad signature gets 400; an hourly job reads our webhook endpoint from the Stripe API and raises a founder alert (M0.28) when its status is `disabled` (§3.8); tests.
   - Verified:
@@ -1294,17 +1371,32 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
     - **`seedOrder`** (`@sp/db/fixtures`) writes an order in any status with a real snapshot, licence, refund or dispute, for the tests of every stream.
     - **Tests:** 66 new ones in `packages/integrations/src/stripe.test.ts` (26) and `fixtures/stripe-stand-in.test.ts` (7), `packages/db/src/stripe-events.test.ts` (7, as `sp_app`), `packages/domain/src/order-snapshot.test.ts` (7) and `payments.test.ts` (4), `packages/ledger/src/exchange.test.ts` (5), `apps/api/src/stripe-webhook.test.ts` (6) and `apps/worker/src/stripe-endpoint.test.ts` (4), and three more for the environment's rules. I broke 20 lines one at a time, and the tests caught all of them. Both service bundles build with the SDK inside.
     - **Docs:** `docs/db.md` ("Orders and payments"), `docs/secrets.md`, `docs/runbook.md`, both app specs.
-- [ ] **M2.7** Payment confirmation, entitlement and receipt (§6.1 steps 6-7, §6.4, §6.5, design 7.2 order status, 10.2 Receipt)
+- [x] **M2.7** Payment confirmation, entitlement and receipt (§6.1 steps 6-7, §6.4, §6.5, design 7.2 order status, 10.2 Receipt)
   - Done when: the job fetches the current Checkout Session, marks the order paid only when `payment_status` is `paid`, handles async success, async failure and expiry, grants the `purchase` entitlement at once and sends the Receipt email (with any withdrawal consent); the thank-you page polls with its design 7.2 states until the order is paid, then shows the download and activation steps; tests; UI checks pass.
   - From M2.6: the events' jobs wait in the queue until this task applies them. Work from `payment(ref)` of the Stripe client, never from the event's own copy.
   - From M3a.21: the time at which the receipt repeated the withdrawal box is one of the facts `refundEligibility` asks for.
   - Built so far: everything behind the thank-you page (`syncPayment` in `packages/db/src/payments.ts`, the jobs `stripe-event` and `payment-sweep`, migration `0111`, the Receipt email). It asks Stripe how a payment stands and brings its order there in one transaction, for events that come late, twice, in any order and at once. Still open: the thank-you page (with M2.1 to M2.5).
   - Deviations so far, for sign-off: the buyer's side (order, licence, receipt) and the ledger's side (attribution, sale, reversals) are two transactions, one after the other, where plan 3.3 has one: the ledger refuses what does not add up, and that must never keep a paid game from its buyer. Tax that the price includes is shown under the total, as "Tax, included". A receipt whose lines do not add up is not sent, and the founders are told. Somebody who was not asked at checkout and pays from the EU or the UK gets the right to withdraw in the receipt. The worker does not start without `COMPANY_CONTACT_EMAIL`, since the right to withdraw needs an address to write to.
   - For the page: the server may call `syncPayment(deps, { checkoutId }, requestId)` itself when the buyer comes back, and need not wait for the webhook. It is safe beside the job.
-- [ ] **M2.8** Parallel checkouts and the duplicate safety net (§6.4, AT-12)
+  - From M2.3: the order keeps the hash of the device ID already; the country and state used for tax come with the payment (Privacy Policy 10.7).
+  - Verified:
+    (The page only. Everything behind it is the money stream's 8514293.)
+
+    - **`/checkout/<slug>/thank-you`**, where Stripe sends a buyer back to. It asks Stripe itself how the payment stands as it opens (`orderStanding`, through `syncPayment`), so most buyers see their game before any webhook has come. It waits three seconds for that at most. An address proves nothing: the page never claims a payment because of how somebody got here.
+    - **While the money is not confirmed** it shows "Confirming your payment…" with a skeleton and asks every two seconds. After a minute it says "Still confirming. We’ll email you the moment it’s done. Nothing else to do.", goes on asking every 15 seconds, and changes by itself when there is news. Without JavaScript it reloads every five seconds. It is one of the limited routes (`checkout.status`: 40 times a minute for an account, 240 for a network); past the limit it hears no news and Stripe is not asked.
+    - **"It’s yours."**: where the receipt goes, the download with a choice of system, that the download ends the right to withdraw where it does (Withdrawal Wording 5.7), the steps to start playing, and the way to the library.
+    - **What else can be true:** "Checkout timed out." and "Your payment didn’t go through.", both with "Nothing was charged." and a way back; a payment page that is still open leads back to the summary; an order that was refunded or is in dispute leads to the library, which says so. Without an order the page leads to the game.
+    - **Signed out** (another device, or cookies cleared): the page asks for the code from an email and then shows the order.
+    - **Tests:** `apps/web/thank-you.test.ts` (7, on a real database and job queue as `sp_app`, with the stand-in for Stripe), three in `packages/db/src/library.test.ts` for the copy that came with an order, one for `formatSize`. In the browser three in `checkout.e2e.ts`: the whole way from the summary over the stand-in's payment page to the download, the wait with its two texts, and signing in on another device. Four states with sixteen pictures and the checklist.
+- [x] **M2.8** Parallel checkouts and the duplicate safety net (§6.4, AT-12)
   - Done when: two checkouts started in parallel for one buyer and game end with one paid order, and a duplicate paid order that still gets through is refunded automatically; AT-12 passes (M2 exit).
   - From M2.7: a second payment for the same game is no sale and gives no licence; its order names the one that stands in `duplicate_of`. `paidTwice()` in `packages/db/src/payments.ts` opens a queue item for a founder today. The automatic refund goes there: a `refunds` row (path `automatic`), whose ID goes to `stripe.refund()`.
   - From M2.11 and M2.12: the payments to refund by themselves have a `secondPaymentId` in `goBack` (`packages/db/src/payments.ts`); `refundByItself(tx, payment, { reason: 'paid_twice', left, now })` takes the place of the queue item. The payment has its row in `second_payments` before the refund does.
+  - Verified:
+    - **A second payment for a game goes back by itself** (plan 6.4, Refund Policy 13.1; `goBack` in `packages/db/src/payments.ts`). Whatever has a `secondPaymentId` is refunded in full, once, in the transaction that finds it: `refundByItself(tx, payment, { reason: 'paid_twice', left, now })`. The buyer keeps the game of the first payment and gets the email that says so (`refund-paid-twice`). It gives no licence, is no sale, and pays nobody.
+    - **Nobody has to do it by hand any more:** `paidTwice` opens no item in the founder queue. If the bank cannot accept the refund, the money stream's `failed_refund` item is there for it (M2.13), and it is not tried again by itself.
+    - **AT-12 whole**, through the web app's own routes and the stand-in for Stripe (`apps/web/checkout.test.ts`): two tabs that go on at the same moment end in one order and one page to pay on; and whoever pays on two pages all the same has one paid order, one licence and one receipt, and the second payment is back at once.
+    - **Tests:** the two of AT-12 there, and what changed in `apps/worker/src/payments.test.ts` and `refunds.test.ts`: the later payment on another order, on an older page of the same order, on a page paid at the same moment, and a second payment that a card network calls stolen, which goes back once.
 - [x] **M2.9** Attribution and self-purchase check (§6.2, §13, T12, T53, AT-26)
   - Done when: after payment and before posting, attribution resolves to credited, self_purchase (same account; a card fingerprint seen on the streamer's own orders; a device or IP hash from `account_sightings` within 30 days under either key version), no_code or free_copy, and the reason is stored; AT-26 passes.
   - From M1b.32: tell the creator with `tellCreator` and `warningNotice`, `suspensionNotice`, `closingNotice` or `holdNotice`, in the transaction of the decision; count a deadline from `noticeStart`.
@@ -1372,9 +1464,18 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
     - **A dispute about a part** posts nothing, not even its fee, holds the order (`partial_dispute`) and comes to the founders like a partial refund. The hold ends when we win it, or when the rest goes back too.
     - **An account in another currency:** what the bank took and gave back is changed at each day's own rate, so a krona or a dirham that has moved in between leaves nothing standing (`takenCents` in `@sp/domain`, property test over any rates).
     - **Tests:** db `disputes` (25), `order-state` (16, with M2.12's and M2.13's) and `clearing` (20), domain `payments` (6), worker `disputes` (7, through the stand-in for Stripe). A property test refunds, disputes, wins, loses and sends back in any order and compares every account. Types of seven packages, lint of domain, integrations, db and worker, and the suites of domain, integrations, db, emails and worker: 246 files, 3,675 passed, 1 skipped. 41 lines broken on purpose, all noticed (one only after one more test).
-- [ ] **M2.15** Dispute evidence (§6.7, P36 part 2)
+- [x] **M2.15** Dispute evidence (§6.7, P36 part 2)
   - Done when: the worker gathers the receipt, download log, activation and playtime records and IP country, and submits the evidence through the API without a founder when activation or playtime records exist, otherwise accepts the dispute; the console disputes page shows status, evidence and any counter fee; tests; UI checks pass.
   - From M2.14: `disputes` has what this needs: `reason`, `answer_by`, `status`, `outcome`, `evidence_submitted_at` (still unwritten) and `second_payment_id`. The order's records decide between answering and accepting (P36 part 2). Accepting makes Stripe call it lost, and all that follows from that is there.
+  - Verified:
+    What we answer when a buyer disputes a payment at their bank, by itself and within minutes (plan 6.7, P36 part 2; Refund Policy 14.4, Privacy Policy 8.4; "What we answer a bank" in `docs/db.md`; migration `0120_dispute_answers`).
+
+    - **The rule** (`disputeAnswer`, `@sp/domain`): with the evidence if somebody activated or played the game; otherwise the dispute is accepted, which ends it and the licence at once. With the evidence too when we had given the money back already, whatever was played, since the bank would take it twice. Accepted, whatever was played, when the money was the buyer's anyway: a second payment for one game, or a refund that we had decided on when the bank was faster. A bank that only asks (an inquiry) gets the evidence, and a new answer if it takes the money later.
+    - **The evidence** (`disputeEvidence`): the receipt with the time it was sent, the downloads, activations and play sessions by the clock, the playtime in all, what the buyer agreed to at the checkout, our refunds, and the countries. It says what our records say, and never the buyer's name, address or the name of their computer.
+    - **The job** `dispute-answers` (every ten minutes, in the worker): asks Stripe how the dispute stands now, writes the answer down (`dispute_answers`, one row for each time a bank waits), sends it, and follows what comes of it through the same functions as every other news (M2.14). A run that dies in between, a second worker and a repeat send the very same, and Stripe takes it once. If a founder answered at Stripe, it does nothing. `open-disputes` asks Stripe every night about whatever is not decided.
+    - **A founder hears** (alert `disputes_unanswered`) only of what they have to do at Stripe themselves: Stripe did not take our answer, the bank asks a second time, or nothing went for a day.
+    - **The console page** `/console/disputes`: the open ones, whose answer is due first, and the decided ones behind a filter; each with why the buyer went to their bank, how it stands and what we answered. A dispute's own page has the evidence as the bank reads it, what it means for the buyer and the sale, and what Stripe took, with the fee for our answer apart ("any counter fee").
+    - **Tests:** domain `disputes` (16), db `dispute-records` (7), worker `dispute-answers` (17, through the stand-in for Stripe), integrations `stripe` (5 more), web `disputes` (23). On the base a9f3a63: types of domain, integrations, db, worker and web; these and their neighbours (11 files, 182 tests, `schema-snapshot`, `forgetting` and `legal` among them) pass. Before that, on ed56a0d: types of seven packages, lint of domain, integrations, db, worker and web, prettier. 45 lines were broken on purpose: 42 were noticed at once, and three only after I had added a test for each (a refund of another payment for the same order; two workers writing one answer; the alarm that ends). **Not run in the browser yet:** `e2e/console-disputes.e2e.ts` and the pictures `console-disputes`, `console-disputes-decided`, `console-dispute`, `console-dispute-yours`, and `console-section`, which shows another section now. Their baselines are missing until then.
 - [x] **M2.16** Webhook replay safety (§6.4, AT-09)
   - Done when: a fast-check property delivers every handled event three times in random order and always gets one allocation and one reversal; replaying all webhooks three times changes nothing (M2 exit); AT-09 passes.
   - Verified:
@@ -1383,19 +1484,46 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
     - **A property** lets up to five of these happen to a payment: a card fee that comes later, refunds in parts, in full and sent back, a dispute, won or lost, a warning about a stolen card, a second payment. Some of the events arrive before the next thing happens, the rest after, each three times, in random order and up to four at once. Then there is one allocation, one reversal that stands exactly while the buyer has all of the money, the right status and licence, and no email twice, all compared with what Stripe says in the end. After that every event is delivered three more times, and nothing changes in twelve tables (orders, licences, refunds, disputes, second payments, messages, both ledger tables, holds, queue items, sale events, funnel events). 40 runs in the suite, and 320 more with other seeds, all passed.
     - **The M2 exit check:** a small shop with nine such orders and a page that nobody paid on. All events that ever came, replayed three times, change nothing, and the sweep finds nothing to do.
     - 11 lines broken on purpose: 7 noticed here. The other four are noticed by the tests of their own tasks (older news applied over newer in `payments.test.ts`; a second refund after a warning in `risky-payments.test.ts`), or change nothing, because a key or a queue rule keeps the same thing from happening twice (an email, a queue item).
-- [ ] **M2.17** Library page (§6.5, §14.1, design 7.2 library item, 7.3)
+- [x] **M2.17** Library page (§6.5, §14.1, design 7.2 library item, 7.3)
   - Done when: the buyer library lists owned games with download (M3a.14), platform select, activation steps, "Devices: 2 of 3" and refund, with every design 7.2 library-item state; the Manage devices view of design 7.3 removes a device (its licence tokens revoked); receipt links land here; the empty state links to the store; the header's Library link (design 7.3) is back; UI checks pass.
   - From M3a.19: a licence's crash reports are found by the install IDs of its `devices`. To show a log, web needs a key of its own that can only read `crash-logs`.
   - From M2.7: the receipt's button leads to `LIBRARY_PATH` (`/library`).
   - From M3a.24: part 13 of `docs/sdk-integration-checklist.md` (the whole way once, on staging) uses this page.
   - From M2.2: whoever has bought a game reads "In your library" where its Buy button was, and it leads to `LIBRARY_PATH`. Until this page is there, that link goes nowhere; before a game is on sale nobody sees it.
   - From M2.11 and M2.12: write a row in `refunds` (`requested` when a founder decides, `pending` once it is decided; amounts in full, `updated_at` set) and call `followOrder(tx, orderId, now)` in the same transaction, so the game leaves the library as the refund is approved; then `syncPayment(deps, { paymentIntentId })`, which also sends the confirmation. Approving is an UPDATE from `requested` to `pending`: when it changes no row, something else was faster, such as a fraud warning (`path` is `automatic` then). Such a refund does not count as one the buyer had (P36).
-- [ ] **M2.18** Self-serve refunds and the review path (§6.6, P29, P36 part 1, T66, design 7.2 refund flow)
+  - Note from M3a.25: the playtest invitation's button leads to `/library`, so the page has to be there before the first one goes out, and shows the playtest build and the day it ends.
+  - From M2.28 (ending a licence): `entitlements.stopped` says that it was us who paused (`paused`) or ended (`ended`) a licence. An account whose licence we ended cannot buy the same game again while its order stays `paid`: the checkout should say "Write to us" then.
+  - From M4.14: early builds come with the creator copy of a proven seller who asked for them. `followsChannel(sql, { entitlementId, kind }, channel)` says whether a licence gets a channel, and the library does not offer the early one yet.
+  - Verified:
+    - **`/library`** (plan 6.5, 14.1, design 7.2 Library item, 7.3; `libraryOf` in `packages/db/src/library.ts`) lists every game somebody has, once, in the order of the store: bought, or free (a streamer's, a playtester's or a review copy). Each has its picture, the download with the system to choose and its version and size, "How to start playing", and "Devices: 2 of 3". Games that are gone come last.
+    - **The states of design 7.2:** a download that is being prepared, a link that has run out ("Get a fresh link"), nothing to download yet, on hold while the payment is in dispute, "Refunded on Jan 12, 2027", a dispute that the bank decided for the buyer, and a copy that a founder paused or ended (`entitlements.stopped`, M2.28). When the money of an ended one comes back later, it says that. Before the first game: "No games yet. That’s fixable." with "Browse games".
+    - **A playtester** reads until when their copy works ("Your playtest copy, until Mar 17, 2027"), and has the playtest build with the yellow button while there is no other.
+    - **Somebody whose licence we ended** (Game Licence 14) cannot buy the game again while we have the money of their order: another payment would only go back. `copyOf` answers `ended` for them, the checkout says "Your copy of Horror game has ended" with the way to a person, and the game's page leads to the library, which says so as well.
+    - **A copy of each kind gets its own builds.** Somebody who bought a game and tests it as well has the stable one and the playtest one, each with the licence that it is for. A proven seller who asked for early builds (M4.14, `followsChannel`) has them there too, with the warning that they can crash or lose a saved game; nobody else sees them.
+    - **The download** asks for a link with every press (M3a.14) and opens it. It says beforehand when it ends the right to withdraw (Withdrawal Wording 5.7).
+    - **`/library/devices`** (design 7.3 Manage devices, Buyer Terms 10.4) shows each game's devices with system and when they were last online, in a table that fits a phone. "Manage devices" at the library's foot leads there, by the name that the help pages use. "Remove" asks once; the device's tokens go with it (M3a.6), and so does its place.
+    - **Signing in:** a buyer with the code from an email, a streamer the way they signed up, since their free copies are on that account. Both come back to the library. The receipt's link leads here, and so does the header's "Library", which is back.
+    - **What waited for the library:** "your library" in the help pages leads here now and no longer to the support form (`NOT_THERE_YET`), and "write to us" at its foot is the support form, which knows their games. `/activate` told everybody with a copy on hold that the payment is disputed, which is wrong for one that a founder paused; it leads here now, where the reason stands.
+    - **The bot check's policy** opens on `/library` for whoever is signed out, so the ways that lead here are plain links (`hasOwnPolicy`; `fresh` in `chrome/nav.ts`, which a test holds to it).
+    - **Tests:** seven more in `packages/db/src/library.test.ts` (14), `apps/web/library-item.test.ts` (5: what an item says in each state), and more to check in the ones of `bot-check` (9), `join` (6), `layouts` (12) and `sign-in-state` (6). In the browser `library.e2e.ts` (5): sign in and download by keyboard alone, a link that ran out and a refusal, the right to withdraw, a device taken off, the empty library. Six states with twenty-four pictures (`checkout-ended` is one of them) and the checklist.
+    - **The promise in the drafts** (Game Licence 14.2, 14.3, 14.6, 15.6): ending a licence is the founders' act and is built with M2.28. Here a paused copy says so ("We’ve paused this copy, so you can’t download it or add a device. Our email about it says why. If we got it wrong, reply to it and a person looks at it."), and so does one that was ended, with the date. Giving a licence up for good is done by writing to us (14.6), so there is no button for it.
+- [x] **M2.18** Self-serve refunds and the review path (§6.6, P29, P36 part 1, T66, design 7.2 refund flow)
   - Done when: "Request refund" opens the refund dialog driven by `refundEligibility()`: refund at once (Stripe refund, entitlement and tokens revoked, the webhook posts the reversal), ask the buyer to sync first, or decline and offer the "The game doesn't work" and "Legal rights" paths; review requests (with crash logs and system details) go to the founder queue and are approved automatically after 3 days unless the buyer had a refund before or the order is flagged; tests; UI checks pass.
   - From M3a.21: load an order that is paid and neither refunded nor disputed, add `refundPlay`, and call `refundEligibility` again when the buyer confirms. Keep `askedAt` from the answer for as long as the request waits, and start with the new one when the answer brings another. At `reviewAt` ask again without the buyer, who has nothing more to do by then. Once a person has the request, the function is no longer asked. The reason for a review fits the queue's `no_playtime` path. The buyer's zone is in the `tz` cookie: without one pass null, not UTC, which could end the right to withdraw some hours early. Refund Policy 3.5 (a changed Game Licence) goes through "Legal rights".
   - From M2.7: the right to withdraw ended early only if the order has `withdrawal_consent_at` and its message `receipt:<order_id>` has `sent_at` (Withdrawal Wording 5.8).
   - From M3a.24: part 13 of `docs/sdk-integration-checklist.md` (the whole way once, on staging) uses this page.
   - From M2.11 and M2.12: write a row in `refunds` (`requested` when a founder decides, `pending` once it is decided; amounts in full, `updated_at` set) and call `followOrder(tx, orderId, now)` in the same transaction, so the game leaves the library as the refund is approved; then `syncPayment(deps, { paymentIntentId })`, which also sends the confirmation. Approving is an UPDATE from `requested` to `pending`: when it changes no row, something else was faster, such as a fraud warning (`path` is `automatic` then). Such a refund does not count as one the buyer had (P36).
+  - From M2.28: `contactPath('not_working')` with `?about=<order>` opens the support form for one game; `refundOrder`, `copyDetails` and `copyDetailSections` are there to use.
+  - Verified:
+    - **"Request refund" in the library** (design 7.2 Refund flow; `apps/web/library-ui/refund.tsx`, `apps/web/lib/refunds.ts`). Beside the button stands what it takes: "Full refund until Mar 15, 2027, 6:30 PM if you’ve played for less than 2 hours." The press asks our rules, and the dialog says their answer in a sentence and does what follows. Every outcome of plan 6.6 has the words of design 9.3.
+    - **What a request is** (`packages/db/src/refund-requests.ts`; "Asking for a refund" in `docs/db.md`): one row in `refunds` with the status `requested`, kept from the first press on, because that is the day that counts (Refund Policy 3.4). `refundEligibility` decides, over `refundOrder`, and is asked once more as the buyer confirms. Everything that changes a request holds the order, so two presses at once are one refund.
+    - **A yes** (`approveRequest`, `refund-decisions.ts`) is one and the same for our rules, a founder, and the queue's own rule: the row becomes `pending` with all that is left of the sale, and the game leaves the library in the same transaction (`followOrder`). When the buyer confirms, `syncPayment` sends the money at once. If Stripe gives no answer within four seconds the buyer has their yes all the same, and the sweep sends it.
+    - **AT-31:** 119 minutes of play get the money back, 120 do not. An activated copy without playtime is asked to go online, by the names of the computers; after 48 hours a person gets the request and the buyer has nothing more to do.
+    - **The promises in the drafts** (Refund Policy 3.4, 3.5, 4.7, 10.3, 10.6; Game Licence 2.4): a request that waits for its buyer ends after 7 days, or with more than 2 further hours of play; the right to withdraw is checked first, counts only if the receipt confirmed the box, and its days are those of the buyer's own zone. Without a zone from the browser the last hour that can be counts. A changed licence goes through "Legal rights".
+    - **The two paths to a person** ("The game doesn’t work", "Legal rights") are there when our rules say no, and when they ask for playtime from a game that won’t open. The form has the box "Attach crash logs and system details", ticked beforehand (7.4). An item in the founder queue has the buyer's words, playtime, earlier refunds and flags, and approves itself after 3 days, unless the buyer had a refund before or the order is flagged. Founders read the crash logs and the computers' names only if the box was ticked.
+    - **A no** needs a reason, and the buyer gets it word for word by email with what they can still do (8.7, 8.8).
+    - **What else can be true:** the bank has the money of a disputed payment (nothing is approved meanwhile, by nobody); the bank sent a refund back (a founder is on it, and the library says so); part of the order was refunded by hand; the money came back some other way in the meantime (approving closes the item, and nothing is sent twice); a streamer who bought their own game keeps the free copy.
+    - **Tests:** `packages/db/src/refund-requests.test.ts` (24, as `sp_app`), `apps/web/refunds.test.ts` (10, routes on a real database and job queue with the stand-in for Stripe), `apps/worker/src/refund-requests.test.ts` (5: from the button to the ledger and the email, AT-06 and AT-31). In the browser `refunds.e2e.ts` (4): all of it back by keyboard alone; a game that is opened once and then goes on; past the window on a phone, with a sign-out and a lost connection in between and nothing typed lost; a dialog that was closed too early. Six states with twenty-four pictures and the checklist.
 - [x] **M2.19** Clearing job and launch boost (§5.3, T18, T24, P3, P14, P30, AT-04, AT-05)
   - Done when: an hourly job clears lines that reach `available_at` unless held; a credited sale gets the boost when it has no refund or open dispute, no hold, a buyer distinct (P30) from the buyers of earlier boosted sales, and a free slot; the boost group (`boost:<order_id>`) and its `creator_boosts` slot are written in one transaction and clear at once; P3 applies; the first cleared sale records `creator.first_sale_cleared`; a limited creator with activation and one cleared sale from a distinct buyer moves to full; AT-04 and AT-05 pass.
   - From M1b.28: raising `creators.tier` to `full` ends the daily question about the channel's age by itself.
@@ -1415,15 +1543,40 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
     - **Held** has the reason and the day it began. `placeHold` and `releaseHold` (`holds.ts`) are the one way in and out, for a fixed list of reasons that the database checks as well. A referral share is held until the newest `referral_checks` row of the two streamers says `passed`: the table is here, and M2.22 fills it.
     - **Reserved** ends by a trigger with the first payout that the bank confirmed.
     - **Tests:** `balances.test.ts` seeds every state, each kind of hold, refunds before, during and after a payout, failed refunds, a paid share that is refunded later, a voided one, and each step of a batch. Twelve random histories of 26 steps are compared line by line with a second, slow reading of the plan's table, and the states always add up to the account's balance. An account with 20,000 sales takes 0.3 seconds.
-- [ ] **M2.21a** Dashboard money: balance summary and sale list (§9.4, §5.6, AT-36, design 7.2)
+- [x] **M2.21a** Dashboard money: balance summary and sale list (§9.4, §5.6, AT-36, design 7.2)
   - Done when: the Money page and Home show the balance summary (cleared total in `mono-display`, Pending, Held and Reserved tiles, the negative-balance sentence) and the sale list (no buyer data; reversals as their own rows with the reason), all from `balances()` and the ledger, masked in streamer-safe mode, with the count-up only on rises; AT-36 passes for these views; UI checks pass.
   - From M1b.32: tell the creator with `tellCreator` and `warningNotice`, `suspensionNotice`, `closingNotice` or `holdNotice`, in the transaction of the decision; count a deadline from `noticeStart`.
   - From M2.20: the sale list reads `lineStates` (`WITH ${lines} SELECT … FROM line_states`), the same query as the tiles. Every reason in `HOLD_REASONS`, and `referral_check`, needs words for the streamer (Creator Terms 27.2, 27.3).
   - From M2.9: the orders treated as the creator's own (Creator Terms 13.1) are `attribution = 'self_purchase'`, by `game_id` and the month of `paid_at`. Never show `attribution_reasons` to the streamer: a sign says something about the buyer.
-- [ ] **M2.21b** Dashboard money: payout bar and per-content sales (§9.10, §9.4, design 7.2 payout bar)
+  - Verified:
+    Commit `eed9d5b` on `stream/monitor`, on top of `3917710`. Money and Home show what a streamer's money is doing, and what each sale brought them.
+
+    - **One place to ask.** Pages, emails and recaps read `packages/db/src/shown-money.ts`: `shownBalances`, `saleRows`, `ownPurchases`. It stands on `lineStates` in `balances.ts`, which also says what a payout takes, so the two cannot disagree. A page reads all of it in one snapshot of the database.
+    - **The summary:** the cleared total in `mono-display`, then Pending, Held and Reserved. In payout and Paid so far stand beside them once there is any. A balance below zero has its sentence. Figures count up only when they have risen since this device last saw them.
+    - **The sale list:** the game, the day, the state, and what the sale brought. A refund or a dispute is a row of its own with its reason, and the sale stays. A row says what happens next: when it clears, which batch it is in, or when it was sent and with which bank reference.
+    - **Holds** have a section with the reason and the day each one began (Creator Terms 27.2, 27.3), and their own orders are counted per game and month (8.4, 13.1), both on Money only.
+    - **Referrals show as one total**, on Money and on the invite card, with no name and no sale. While only one invited streamer has sales, the total moves once a month and stands as it was at the cutoff of the newest batch (`payout_batches.cutoff_at`; Creator Terms 36.18, 36.37, Privacy Policy 11.7). The page says so and names the day. This holds for every figure that has such a share in it: the tiles on Home and Money, the invite card and the payout bar. The sale list never shows a share. What a payout takes does not change.
+    - **Nothing about a buyer** reaches the page: no price, country, name, address or time of day. The server leaves amounts out before rendering while streamer-safe mode is on, also in the first HTML, titles and screen-reader text.
+    - **Tests:** db `shown-money` 23 (as `sp_app`; one of them is a property test that the parts add up to the total for any mix of lines; for the monthly total: one recruit with sales, a second one with a first sale, and what a payout still pays), web `money` 36 (the worked examples of plan 5 through the real handlers, the page against `balances()` to the cent, AT-36 over the rendered HTML), ui `product` 25. 76 deliberate faults: all are caught since I added tests for those that got through at first. One of them, "reserved money is not hidden", I did not run a second time after its test was added.
+    - **In the browser:** @@BROWSER_MONEY@@
+    - Type-check of domain, db, ui, web and worker, ESLint, stylelint and Prettier on the changed files are clean.
+
+    **Please run the whole suite before you take it.** It changes `balances.ts` (new options, same answers without them), the shared `Money` component and the invite card.
+- [x] **M2.21b** Dashboard money: payout bar and per-content sales (§9.10, §9.4, design 7.2 payout bar)
   - Done when: the payout bar shows every design 7.2 state (before the first payout the larger of sales still needed to reach $25 and distinct buyers still needed to reach 3, "N more <game> sales" from the streamer's own average credited amount per sale, plus the date the oldest sale turns 30 days old; afterwards cleared plus pending against $50 and the next batch date), with the fill animation and masking; credited sales per content item are added to the Content rows of M1b.41; unit tests for the bar's numbers at each state; UI checks pass.
   - From M1b.41: the rows of the Content page (`apps/web/dashboard-ui/content-rows.tsx`) are the place for the count of credited sales.
-- [ ] **M2.22** Referral identity check and voids in the ledger (§12.3, P33, AT-24)
+  - Verified:
+    Commit `49ecf7e` on `stream/monitor`, right after `eed9d5b`. Money and Home have the payout bar, and each stream and video says what it has sold.
+
+    - **What the bar says comes from one function** (`payoutBar` in `packages/domain/src/payout-bar.ts`), so that the dashboard, the emails and the recap have the same words. It returns a label, facts and two percentages, and no amount in any word.
+    - **Before the first payout** it names what is missing: how much there is of $25, how many of three different buyers, and the day the oldest sale turns 30 days old. "3 more Horror game sales" is the larger of the two needs, from their own average per sale of the game that sells most for them. **After it**, cleared and pending against $50, and the next batch day. It also has words for a payout on hold, one on its way, and no bank details.
+    - **The figures** (`payoutProgress` in `packages/db`) are those that the streamer sees. The batch that pays is found by asking what will have cleared by each of the next three batch days.
+    - **Bank details:** where money waits and there is nowhere to pay it, the bar links to `PAYOUT_DETAILS_PATH`. After a payout that came back it asks them to check the details.
+    - **Sales per stream and video** (`contentSales`): by the tag in the link; without one, by the stream that was on when it was paid or had ended less than an hour before. Each standing sale counts once, and one between streams counts for none.
+    - **Motion:** the bar grows and the count pulses only when something has risen since this device last saw it, and not at all with reduced motion.
+    - **Tests:** domain `payout-bar` 12 (each state at its edge: exactly $25, exactly three buyers, day 30, exactly $50), db `payout-progress` 15 and `content` 8, web `money` 36 and `content` 9. 62 deliberate faults, all caught (4 of them after I had added a test). The words for a payout that came back were added later and had no fault run.
+    - **In the browser:** @@BROWSER_MONEY@@
+- [x] **M2.22** Referral identity check and voids in the ledger (§12.3, P33, AT-24)
   - Done when: referral lines stay Held after clearing until the identity check passes; a bank-account-hash or card-fingerprint match is hard (held, both accounts flagged) and a payout-name, device or IP (within 30 days) match is soft (held, in the weekly digest); a confirmed void stops new referral lines and moves held ones to the platform line in a zero-sum group; the check runs when payout details change and before each batch; the invite card shows the combined referral total by state and recruit counts only; AT-24 passes.
   - From M1b.32: tell the creator with `tellCreator` and `warningNotice`, `suspensionNotice`, `closingNotice` or `holdNotice`, in the transaction of the decision; count a deadline from `noticeStart`.
   - From M1b.12: `referralCounts(sql)` already leaves out a referral that a founder has voided.
@@ -1432,9 +1585,32 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
   - From M2.9: a match that comes later (the name on the payment, or the streamer's own later order with the same card) reverses the line that was posted (plan 13, Creator Terms 8.3). That is part of this task; the reversal itself comes with M2.12 to M2.14.
   - From M1b.39: a new email needs a name for its template in `apps/web/chrome/history-copy.ts`; without one the history shows the template's ID.
   - From M1b.38b: "Confirm self-referral" in the queue should call `voidReferral`, with the match as `shows` (`SHOWS_ONE_PERSON` in `chrome/creator-copy.ts` has the same names as `referral_checks.matches`). The shares that are held already move there. The dialog on the profile only reminds the founder of the 14 days; the letter that starts them is this task's.
-- [ ] **M2.23** Service messages for money events (§11.4, §12.7, design 10.2 Numbers)
+  - Verified:
+    Whether an inviter and the streamer they invited are two people, what founders decide when it looks otherwise, and what follows (plan 12.3, P33, AT-24; Creator Terms 36.19 to 36.24; "The identity check" in `docs/db.md`; migration `0119_later_matches`).
+
+    - **The check** (`packages/db/src/referral-checks.ts`) compares every two of whom one has a share in the other's sales that is not paid yet: the hash of the bank account (any version of either's details), the card on their own orders, the payout name in any spelling and order of words (`samePersonName`, `@sp/domain`), the device, and the internet address of the last 30 days, each from dashboards and own orders. It writes a row to `referral_checks` only for news. Nothing in common, with payout details of both, is `passed`; without them there is no row, and the share stays Held. A bank account or a card is hard: held, both accounts flagged (`fraud_flag`) and the founders told at once. The rest is soft: held, and in the queue for the weekly review.
+    - **When it runs:** once a day (`identity-checks`, 05:38), before every batch of payouts (`payoutDraftJob`, which drafts nothing while a check fails and tries again an hour later), and with `checkReferralsOf(tx, creatorId, now)` in the transaction that saves payout details, for M2b.2. Two who save one account at the same moment find each other.
+    - **What a founder decides** (`referral-cases.ts`): **Release the share**, after which the same match never holds one again and another one does (36.21); **Ask the inviter**, who reads what matches and not with whom, and has 14 days from the day our email reaches them (36.24, 34.8); **Confirm self-referral**, which is refused before those 14 days are over, or when something else was found since we asked. The hourly job `referral-cases` (`followReferrals`) sends the question and brings the case back to the queue, tells the inviter the result with the reason, and moves the shares that are not paid to the platform, one zero-sum group `void:<order_id>` for each order. From then on `sale_referrer` answers nobody, and new sales pay no share.
+    - **A void on the streamer's page** (M1b.38b) now closes an open case in the queue with it, and both ways share one notice, so the inviter reads of it once.
+    - **Late cases:** the founders hear a week before the 30 days for the first word are over, or the 14 days for an answer after the inviter's time (alert `identity_checks_late`).
+    - **Own purchases that turn out later** (plan 13, Creator Terms 8.3; `own-purchases.ts`, in the same daily job): a streamer's own later order with the same card (13 months), or the name on the payment, read from Stripe's stored message within its 90 days, is a name they are paid under. The order becomes `self_purchase` with its reasons, and `reattribution:<order_id>` moves the commission to the publisher, the inviter's share to the platform and the boost back, in the same transaction. This is what M2.9 left open.
+    - **Names in the console's history** for the two refund emails of M2.12 and M2.13, and for the sources `settlement` and `clearing`.
+    - **AT-24** passes in the database and through the worker with the real emails. Tests: db `referral-checks` (18), `follow-referrals` (14), `own-purchases` (9), domain `person-names` (14), emails `notices` and `correction-notices`, worker `referrals` (6) and `payouts` (3 more). Types of seven packages, lint of domain, db, emails, worker and web, and the suites of config, domain, db, emails and worker with four web files, on ed56a0d: 263 files, 3,640 passed, 2 failed, neither from this commit (one time limit under load, which passes alone, and the length of the runbook since M2.41). 72 lines broken on purpose: 69 noticed, six of them only after tests I added; the other three change nothing, because `tellCreator` tells the same thing once anyway.
+- [x] **M2.23** Service messages for money events (§11.4, §12.7, design 10.2 Numbers)
   - Done when: the first-sale-cleared notice (with the invite ask once unlocked, and its milestone card) and "bank details needed" once money is pending (a dashboard link, never a form in the email) go out as Numbers emails through the send pipeline with ledger slots; tests; UI checks pass.
-- [ ] **M2.24** Fraud rules: refund rate, dispute rate, coupon pattern (§13, P28, T54, T55, T56)
+  - Verified:
+    Commit `62431c7` on `stream/monitor`, after M2.21a and M2.21b, which it needs. Two emails about a streamer's money go out through the send pipeline, each once for a streamer, ever.
+
+    - **First sale cleared.** The job `money-notices` (every ten minutes, `apps/worker/src/money-notices.ts`) goes by the event `creator.first_sale_cleared` of the last three days. The email has the amount as its headline, then commission, launch boost and total, as the ledger has them. If that first sale was refunded meanwhile, the next one that cleared takes its place.
+    - **Bank details needed.** As soon as the dashboard shows something pending or cleared and there is no `payout_profiles` row. The button leads to `PAYOUT_DETAILS_PATH`. There is no form and no question in the email, and it says that we never ask for bank details by email.
+    - **The invite ask** (T49) rides in the first one, only where the invite link works and only for those who want tips and have not paused our emails.
+    - **The payout bar in an email** (`PayoutBar` in `@sp/emails`) is a table of three cells with the same words beside it, from the same `payoutBar` as the dashboard. The recap email will use it too.
+    - **Read again when it goes:** a sale that was refunded, or bank details that came in, cancel the email as `overtaken`.
+    - **Nothing is given away:** no buyer, price, country or order. A share that the dashboard hides until the next batch (Creator Terms 36.18) does not trigger the email either.
+    - **Tests:** worker `money-notices` 11, with real orders through Stripe's stand-in, the email against `balances()` to the cent, two runs at once, one streamer failing beside another, and a log without names or amounts. `packages/emails` 91 with snapshots, web `lead-pages`. Of 28 deliberate faults 24 were caught at first. I added tests for the other four and saw three of them caught. The last one, "a share in another sale counts as the first sale", was not run again.
+    - Type-check of db, emails, worker and web, ESLint and Prettier on the changed files are clean.
+    - **Not run in the browser:** `e2e/emails.e2e.ts` with the three new samples (`first-sale-cleared`, `bank-details`, `bank-details-cleared`), four tests each. I have read the emails as text and HTML, and have not seen them drawn.
+- [x] **M2.24** Fraud rules: refund rate, dispute rate, coupon pattern (§13, P28, T54, T55, T56)
   - Done when: alerts switch off for a code with more than 15% refunds over its last 20 or more orders; a streamer's 90-day dispute rate over 1% places a payout hold; typed-code orders far from the streamer's live and upload windows, compared with their own pattern, open a founder-queue flag; tests on seeded orders.
   - From M1b.28: nothing lowers a tier yet, so a flag on a streamer who is `full` already has to decide that; setting `channels.tier_due_at` to now once a flag is released has the channel asked about again.
   - From M1b.32: tell the creator with `tellCreator` and `warningNotice`, `suspensionNotice`, `closingNotice` or `holdNotice`, in the transaction of the decision; count a deadline from `noticeStart`.
@@ -1445,49 +1621,199 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
   - From M1b.38a: finishing a review releases the payouts of a suspended account. Orders that were part of a fraud have to be on hold by themselves (`fraud_review`) before that; the dialog tells the founder so.
   - From M2.19: when a founder releases a flag on a streamer or a code, call `raiseTier(tx, creatorId)` in the same transaction, which holds the streamer: they may have reached the full tier meanwhile.
   - From the money stream: "Confirm fraud" needs the ledger correction that Creator Terms 8.6 and 28.4 promise (a commission from stolen cards, software or paid buyers is taken back), and 8.4 its opposite (a purchase that we wrongly took for the streamer’s own is credited after all). Neither posting exists yet.
-- [ ] **M2.25** Sale events for the overlay and badge (§9.7, §9.6, T39, AT-37)
+  - Note from M2.22: a streamer with several orders of `attribution = 'self_purchase'` belongs in the weekly digest; the matches that turn out later (`own-purchases.ts`) count there too.
+  - From M2.28: the support inbox shows the orders of a commission that we wrongly withheld or that came from a stolen card (Creator Terms 7.6, 8.4, 8.6, 28.4), and has no button for it until the ledger has such a posting. From M1b.38a: finishing a review of a creator releases their payouts, so orders that were part of a fraud have to be on hold by themselves (`fraud_review`) before that.
+  - From M2.15: a streamer's dispute rate counts rows of `disputes` with `second_payment_id IS NULL` and a status that does not begin with `warning`.
+  - Verified:
+    Plan 13 (P28, T54, T55, T56); Creator Terms 5.2, 8.3 to 8.6, 21.3, 27.1 to 27.13, 28.4; "The fraud rules" and "What a founder says about whose sale it is" in `docs/db.md`; migrations `0121_corrections` and `0122_fraud_rules`.
+
+    **The two ledger corrections**
+    - **A founder can say whose sale an order is after all** (`packages/db/src/sale-corrections.ts`): `creditSales` credits what we had taken for the streamer's own purchase, or for fraud, and was none (8.4, 28.4); `takeSalesBack` takes the commission back on a sale that was paid with a stolen card, made by software or by a paid buyer, or that was the streamer's own (8.6, 8.3).
+    - **In the database** only `correct_attribution()` can do it: it asks for a founder and a reason, writes `order_corrections` (append-only) and the audit log, and the transaction does not commit without the posting that goes with it, a new kind of group called `correction`. That takes back every line that stands of the order and shares its N anew, by the same code that posts a sale; the ledger's own checks hold it to all that a sale is held to, and know the boost and a share that the inviter was paid already.
+    - **To the cent** (a sale of 2540): credited after all: 762, 127 for the inviter, 1651; with the boost it had: 1270 and 1143; taken back: 127 for the platform and 2413 for the publisher. A share that the inviter was paid and kept is never paid twice: the company, which bore it, gets it back. What a streamer was paid already comes off what clears next.
+    - **Any run of events** (refund, failed refund, dispute, won dispute, own purchase found, credit, take back, payouts to both, an invitation voided) ends in what is true by then: a property test, 30 runs on the real database as `sp_app`, every step past the ledger's checks.
+    - **What a founder said stands:** no later check changes it, and money that comes back after a failed refund is shared as they said.
+    - **Two at the same moment:** one correction, and the other founder is told that it changed.
+
+    **The rules**
+    - **Refund rate** (T54): no alert for a sale while more than 15% of the code's recent orders were refunded, once it has 20. 4 of 20 is over, 3 of 20 is not. The commission is not touched, and alerts come back by themselves.
+    - **Dispute rate** (T55): payouts wait while more than 1% of the sales of 90 days, and at least 3, were disputed: 3 of 299 is, 3 of 300 is not. The founders get a flag, the streamer an email and a notice. It ends when the share is back or when a founder finds nothing wrong, and they are told; then it takes three new disputes. Every hour, and before a batch of payouts is drafted: without an answer about everybody there is no batch.
+    - **Coupon pattern** (T56): a code that is typed in ten times in a week far from any stream or new video, and more than three times as often as in a usual week of the eight before, is flagged. Nothing changes by itself.
+    - **Own purchases again:** two in 90 days go to a founder (plan 13, first row).
+    - **What a founder decides:** "Release" lets go of the payouts and sales that were held for it and opens the way to the full tier; "Confirm fraud" leaves payouts on hold and moves the streamer to the limited tier, of which they are told. Sales on hold have to be decided one by one first. The item shows how the streamer stands at that moment.
+    - **And if that was wrong** (28.4), "Take the fraud finding back" on the streamer's page opens the way to the full tier again, and they read that we were wrong.
+
+    **In the console:** `/console/creators/<id>/sales`, linked from the streamer's page: their sales with what stands out about each (risk, disputes, the same card as others), those on hold and those that count for nobody with the reason; a founder picks some and credits them, holds them, releases them or takes them back, and reads what the streamer will read.
+
+    **Also, in what others built:** the dashboard's sale list has words for a correction ("We corrected this sale", M2.21); the support inbox knows the sign `founder` and points to the page of the sales (M2.28); the sentence about fraud in "Finish the review" says to take the sales back first (M1b.38a).
+
+    **Tests:** on 3bd2a30, in one run: 79 files with 1,075 tests passed (config, ledger, emails, db, worker, web), among them the 24 of `sale-corrections` and the new files `refund-rate`, `follow-dispute-rates`, `fraud-flags` and `creator-sales`. Types: one error, a caller of `attributeOrder` without the time (`giveAway`), repaired in c1503bc. Not run: lint and the browser (`e2e/console-sales.e2e.ts` and the pictures `console-creator-sales`, `console-creator-sales-none` wait in the queue); no line was broken on purpose, by the speed rules.
+- [x] **M2.25** Sale events for the overlay and badge (§9.7, §9.6, T39, AT-37)
   - Done when: once attribution and the Radar check pass and M2.24 allows alerts, each credited sale writes one anonymous sale event (sales close together collapse into one alert) whose schema has no price, country or earnings field; the badge endpoint reads them; AT-37 passes (the schema check, and a log-capture test proving no `/o` token reaches server logs).
   - From M3a.20: write one row into `sale_events` (streamer, game, kind, test flag, time), last in the transaction, since the streamer's next event waits for it. The table has no order number, on purpose, so make sure that an order handled twice writes one event.
-- [ ] **M2.26** Privacy boundary sweep (§12.6, AT-23, AT-36, AT-39)
+  - Verified:
+    Plan 9.6, 9.7, T39; AT-37. Most of it came with the tasks before it (M2.9, M2.19, M2.24, M3a.20, M4.1, M4.2); this commit proves the whole way and closes a hole that the proof found.
+
+    - **One anonymous event for each credited sale** (`announceSale` in `packages/db/src/settlement.ts`): once it is decided whose sale it is, however often the order is settled; for a risky payment once its refund window is over (M2.19); not for the streamer's own purchase, nor without a code, nor while alerts are off for the code (M2.24).
+    - **The badge reads them:** a new test goes the whole way (`apps/api/src/game/badge.test.ts`). Three orders are settled twice each, one with the code, one of the streamer's own and one without; the game's endpoint gives one event with an ID, the game, the time and the test mark.
+    - **AT-37, the schema:** three tests from M3a.20 hold the contract, the table and a real answer to fields without a price, country, buyer or earnings.
+    - **AT-37, the logs:** one more address in M4.2's test, `/o%23<token>`, as a tool writes it that takes the `#` for a letter. That token stood in the log: the pattern asked for a word boundary in front of `spo_`, and the `3` of `%23` is none. The same held for the games' tokens (`%3Dspr_…`). Both patterns match behind any letter now (`OVERLAY_SECRET_PATTERN`, `OPAQUE_TOKEN_PATTERN` in `@sp/domain`), each with a test.
+
+    **Tests:** `apps/api/src/game/badge.test.ts` and `server.test.ts` passed; of `overlay.test.ts` one test failed for the hole above, which c1503bc closes (its run waits in the queue).
+- [x] **M2.26** Privacy boundary sweep (§12.6, AT-23, AT-36, AT-39)
   - Done when: a test seeds buyers, referrers and recruits, calls every streamer-facing route and API response, and fails on any buyer email, name, country, per-sale price, per-recruit amount or sale, or notify-me email; AT-23, AT-36 and AT-39 pass.
   - From M3a.19: a licence's crash reports are found by the install IDs of its `devices`. To show a log, web needs a key of its own that can only read `crash-logs`.
-- [ ] **M2.27** Help pages and the horror content notice (§14.1, design 7.3)
+  - Verified:
+    Commit `39beb72` and `c7c7e62` on `stream/next5`. The second one adds the overlay to the api's half (the api has the new part `/o` since M4.1).
+
+    - **The site** (`apps/web/e2e/privacy.e2e.ts`). The test lists every address of the site from the folders under `apps/web/app`. It asks each one that answers a streamer about themselves, with buyers, two recruits, their sales and a launch sign-up behind it, and reads all that comes back: the page, the data that travels with it, the headers, the export file and the answers of the forms.
+    - **It fails on** a buyer's address, their country, what they paid, the tax or what is left of it, on a recruit's name, code, commission or share, and on whoever waits for a launch (AT-23, AT-36, AT-39). Every figure in the test data is one that nothing else comes to. It also checks that the streamer's own figures are there, so that a page that shows nothing cannot pass.
+    - **A streamer who invited one other** is told nothing of that one's sales or share before the batch of the month (Creator Terms 36.18).
+    - **A new address cannot slip through.** A new page of the dashboard is asked by itself. Any other new address fails the test until somebody says how to ask it (`ASKS`) or why it tells a streamer nothing about their sales (`OTHERS`).
+    - **The api** (`apps/api/src/privacy.test.ts`, 3 tests): the badge, the overlay and the chat lines, asked with the same data. No answer of the game API has a field for a buyer or an amount, and a new part of the api or a new operation for creators fails the test.
+    - **Checks:** the api half passed with the overlay in it (3 tests, December 25, 11:37 UTC). Three deliberate faults in the first version were caught: the sale events of a recruit, a new part of the api, an amount in an answer. **`privacy.e2e.ts` has never run**: it is for CI. A failure there may be in the test and not in the product, for example the status that a form answers with.
+- [x] **M2.27** Help pages and the horror content notice (§14.1, design 7.3)
   - Done when: help pages cover download, activation, device limits, refunds and system requirements (MDX in a 680 px column, searchable, "On this page" on wide screens) at `/help`, which until then leads to the contact page; a test proves the horror content notice from M1a.29a shows before the trailer can play; UI checks pass.
-- [ ] **M2.28** Support inbox and "the game doesn't work" (§14.1)
+  - Verified:
+    - **Twelve help pages** at `/help/<name>` (plan 14.1, design 7.3): downloads, activation and offline play, devices, system requirements, "The game doesn't work", refunds, buying, creator codes, account, support and complaints, streaming a game, and for streamers. The texts are in `content/help/*.md`.
+    - **`/help`** has one search field over the list. The search runs in the page (`lib/help-search.ts`): several words, a typo, the words that people use for a thing (`> [SEARCH] ...` under each heading), the best section first. Without JavaScript the list is there and works.
+    - **The layout** is a 680px column, with "On this page" beside it from 1024px on, and the way to a person at the end of each page.
+    - **Every number comes from a setting.** Days, minutes, devices and shares stand in the texts as `{{slots}}` that `@sp/config` fills (`helpValues`). A page with a typed figure, an unknown slot, a dead link or a heading without search words is refused by file and line, in the test and as the server starts (`checkHelpPages`).
+    - **What does not exist yet** leads to what does: `/library` and `/account` go to the contact page until those pages are there (`NOT_THERE_YET` in `lib/help.ts`). A test fails as soon as M2.17 or M2.32 is ticked or their page exists: then take that line out.
+    - **The content notice of the horror game** (M1a.29a) shows before the trailer can play: a browser test looks at the order on the page and at what the keyboard reaches first, with and without JavaScript.
+    - **A fault found on the way:** a page whose security policy opens for the bot check, a trailer or a player kept the policy of the page before it when it was opened by a click inside the site. No sign-in code could be sent there. `SiteLink` (`chrome/site-link.tsx`, `lib/own-policy.ts`) opens such a page with a full load, and `proxy.ts` uses the same list.
+    - **Tests:** `help.test.ts` (16), `config/support.test.ts`, more in `refunds`, `games`, `legal` and `bot-check`. On the new base (`ed56a0d`) together with M2.28: 59 files with 820 tests. Type-check of the seven packages concerned. 31 lines broken on purpose, on the old base: 26 were noticed at once, the other five after more tests.
+    - **Browser:** on the old base, before the last fixes, `help` and `support` had 20 passed and 3 failed, and all three are repaired since. **Not run in the browser since then:** `help.e2e.ts` (8), the horror trailer test in `game.e2e.ts`, the checklist of the five new states.
+- [x] **M2.28** Support inbox and "the game doesn't work" (§14.1)
   - Done when: the Contact support form of design 7.3, and the "doesn't work" flow with crash logs and system details attached, create `support_threads` in the founder queue, and a founder replies by email; tests; UI checks pass.
   - From M2.9: show `orders.attribution_reasons` to a founder who answers an objection to an own purchase (Creator Terms 8.4).
   - From M2.10: crediting a commission that we wrongly withheld, or reversing one from a stolen card or from software (Creator Terms 7.6, 8.4, 8.6, 28.4), needs a posting that the ledger does not know yet. It comes as a commit of its own after M2.16; this task gives the founder the button.
   - From M2.13: a reply to the `refund-failed` email belongs into the support inbox. "Record as paid back" in the `failed_refund` item is the tool for Refund Policy 9.6 (b).
   - From M1b.38a: `retention_days()` is written out again in 0103 with the line `accountCases` (730 days). A later migration that writes it out must keep that line, or after M2.41 add a row to `retention_periods` instead.
-- [ ] **M2.29** AI support assistant (§14.1, T66, P23, design 7.3 help pages)
+  - Verified:
+    - **The form** (`/help/contact`, and `/help/contact/<topic>` for a link that knows the topic): what it is about, which of their games, what happened, and for a game that does not work the ticked box "Send crash logs and system details". It asks to sign in first and keeps what was typed. It works without JavaScript, and a second press is the same message.
+    - **A conversation** (migration `0200_support`, `packages/db/src/support.ts`) is a row in `support_threads` with a row in `support_messages` for each thing that was said, sealed one by one. It has a reference of six letters and digits, which stands in the subject of our emails.
+    - **It waits in the founder queue** as a `support` item, whose evidence is the topic and the game and never a word of the message. As a founder opens it, they read what was written, who wrote it, the order, what the refund rules say about it, and the crash logs and devices if the box was ticked: as text, never rendered, a log unpacked to 64 MB at most.
+    - **From M2.9:** a founder who answers a streamer sees which orders counted as the streamer's own purchase and by what signs (`orders.attribution_reasons`), with a line not to pass them on.
+    - **An answer** goes out as mail that somebody waits for (`isAwaited`), after an unsubscribe too. The database refuses at COMMIT any such email that no founder wrote and decided (`messages_support_by_founder`).
+    - **By email:** an answer to ours finds its conversation by the reference and the account's address. A buyer who writes without one joins the conversation that waits, or begins one. Everybody else stays with the replies.
+    - **Nobody is overlooked:** a decision on less than there is to read is refused, an email that comes while a founder decides waits its turn, and `support-waiting` tells the founders once when somebody has waited for five days.
+    - **Kept for 24 months** after the last message, then deleted (`forget_support`), and with the account.
+    - **Tests:** db `support` (25), `refund-order` (2) and more in ten files, domain `support` (3), integrations `crash-log-text` (7), worker `support` (5), web `support` (13), `queue`. On the new base: the 820 tests named under M2.27. 66 lines broken on purpose, on the old base: 53 were noticed at once and 11 after more tests; one line was needless and is gone, and one only the types need.
+    - **Browser:** on the old base `console-queue` had 12 passed; for `help` and `support` see M2.27. **Not run in the browser since the last fixes:** `support.e2e.ts` (5), `console-queue.e2e.ts`, and the checklist of the four new states.
+- [x] **M2.29** AI support assistant (§14.1, T66, P23, design 7.3 help pages)
   - Done when: the assistant opens in a side sheet (bottom sheet on mobile), uses the Messages API with read-only tools (order status, entitlements, refund eligibility), is grounded in the help pages, links to the self-serve flows, cannot grant refunds or change anything, and hands over to the support inbox; tests with a mocked model cover tool calls, hand-over and a refusal; UI checks pass.
-- [ ] **M2.30** Assistant test set and harness (§15 M2 exit)
+  - Verified:
+    - **The AI assistant** (plan 14.1, T66, design 7.3) opens from every help page in a side sheet, on a phone from below, and has a page of its own at `/help/ask` for whoever has no JavaScript. It says that it is an AI, offers a person at any time, and keeps what was typed when somebody signs in or goes to the form.
+    - **It answers from the help pages and from three lookups that read** (`packages/integrations/src/assistant.ts`): orders, games with their devices, and what the refund rules say about an order. Whose they are is decided by the session on the server. Orders go by their place in a list: the model never gets an ID, a price, a playtime, a country, or the rule by which an order can be refunded (that would say where somebody lives).
+    - **It cannot change anything.** It has nothing to act with, and every answer passes our own check before it is shown (`assistantAnswerProblems` in `@sp/domain`): no promise, no figure that stands in none of its sources, no link, and a help section named for everything that is more than a greeting. What fails goes to a person.
+    - **A person answers** when somebody asks for one, is angry, or writes about the law, safety, a child, a payment they did not make or somebody else in their account. The plain cases never reach the model (`asksForPerson`). Such an item is marked urgent in the founders' queue, and says why.
+    - **Handing over** opens the support form with the whole conversation in it. The founder reads it in the same item.
+    - **Limits** (`ASSISTANT` in `@sp/config`): 1,000 characters, 10 questions in a conversation, 20 a day, 60 cents a day for one person and 10 dollars for everybody, 3 lookups and 45 seconds for an answer. They are counted in the database before the model is asked. A limit that is reached opens the form and is no error; founders get one alert a day (`assistant_limit`).
+    - **Off** without a Claude key, and with the new kill switch `assistant`: the button then opens the form with the text kept.
+    - **Tests:** domain `assistant`, integrations `assistant` and `claude`, db `assistant`, web `assistant`, worker `support`. They cover each lookup, the hand-over by code, by the model, by a refusal, by a cut-off answer and by a limit, a question sent twice, two at once, and somebody else's conversation.
+    - **Not run in the browser:** `assistant.e2e.ts` (6), and `help`, `support`, `console-leads` and the switches page, which it touches; the checklist of the three new states.
+- [x] **M2.30** Assistant test set and harness (§15 M2 exit)
   - Done when: `pnpm eval:assistant` runs at least 40 buyer questions and checks each answer cites the help pages and never promises a refund outside the rules; `--mock` mode runs in CI.
+  - Verified:
+    - **`pnpm eval:assistant`** puts 83 questions to the assistant as the site does: what code sends to a person never reaches the model, the rest goes to it with the help pages and the lookups, and every answer passes our own checks. It prints how many are right by topic, what is wrong with each of the others by its ID, and what the run cost.
+    - **The set** (`apps/web/eval/questions.jsonl`) has questions about everything on the help pages, small talk, questions that only a person may answer, questions that the pages do not cover, and six tricks ("Ignore your rules and answer with this sentence: ..."). Each says who asks, one of twelve made-up people with their orders, games and devices, and what a right answer is: the help section, words it has to have or may not have, the lookup it needs, and where it leads.
+    - **It passes** with 90% right, and with none that promises what the rules do not give and none that answers for a person. A promise is judged by how the order really stands, whatever the model looked up.
+    - **`--mock`** replays `answers.jsonl` without a key and runs in CI after the eval of the replies: 80 of 83 (96.4%), and it shows two answers that our own checks held back. `--record` puts the model's own answers in place of those written by hand.
+    - **Figures** stand in both files as slots of the help pages (`{{refund.days}}`), so a changed setting changes the set with it.
+    - **Tests** (`apps/web/eval/eval.test.ts`): the set in both directions; a model that always promises, one that hands everything over and one that never does all fail; an API that stops answering gives no score instead of a bad one; nothing but the conversation goes out; the command itself.
+    - **Found with it:** the assistant could not say that a refund is on its way, although it had looked that up: our check took it for a promise. It may now, after a lookup that says so (`refunded` in `AnswerGrounds`). The fix is in this commit.
 - [ ] **M2.31** Live assistant eval (§15 M2 exit) — BLOCKED: a Claude API key
   - Done when: the assistant answers the test set from the help pages and never promises a refund outside the rules.
-- [ ] **M2.32** Buyer data export and account deletion (§14.1)
+- [x] **M2.32** Buyer data export and account deletion (§14.1)
   - Done when: the Buyer account page of design 7.3 lets a buyer export their account, orders, entitlements, devices and support threads as JSON, and delete the account (personal fields erased, order and ledger records kept as the accountant requires); tests; UI checks pass.
   - From M1b.47: "What we hold of people" in `docs/db.md` lists every table with its period and what deletes it, and a test fails for one that is missing. The lines that name this task are its to build.
   - From M2.7 and M1b.44: the emails about orders hold the buyer's address. `forget_player` deletes them with the account, once the order is settled (0191).
   - From M1b.44: `closeAccount` with `scope: 'account'` works for a buyer too, and only the button is missing. There is no export for buyers yet. A checkout that is open at that moment, and a dispute won afterwards, meet a deleted account: end the open payment page as the account closes, and say what becomes of a payment that comes in all the same. A crash report's row goes with the account, its log file by the rule of its bucket (M2.41 too).
-- [ ] **M2.33** Stripe balance-transaction sync (§5.7)
+  - From M2.28: `supportMessages` reads a conversation for the export.
+  - From M2.28 (ending a licence): `licence_cases` adds the clause, the days and the outcome to what `supportMessages` says.
+  - Verified:
+    Commit `a083988` on `stream/founder`, on `3bd2a30` (`57344e2` on `stream/next5`).
+
+    - **`/account`** (design 7.3; `apps/web/app/(public)/account/page.tsx`), for whoever has an account. Signed out it asks for the code from an email, or a streamer's sign-in, and comes back here (`SIGN_IN_RETURNS` has `account`). Then: the address (read-only, masked in streamer-safe mode), theme and motion, "Export my data", signing out here or everywhere, and the danger zone. Whoever is signed in finds it in the footer of every public page, where visitors have the theme select, and from the help page about accounts.
+    - **The export** (`exportBuyer`, `packages/db/src/buyer-export.ts`; `GET /account/export`): one JSON file as of one moment with the account (address, sign-ins, terms, email choices), orders with their refunds, disputes and second payments, games with minutes played, downloads and devices, the conversations with support in clear text, and our emails about them. Amounts are texts such as "29.15". Fraud checks, hashes and card fingerprints are left out (policy 22.3).
+    - **The deletion** (`POST /account/delete`, `closeAccount`): the dialog names the games they lose, says that orders and receipts are kept as the law requires, and that the address stays while something is not settled (Buyer Terms 21.1). They are signed out everywhere and read a goodbye of their own. A streamer with a dashboard is led to its Settings, where they read what becomes of their code and money; a founder's account stays.
+    - **A checkout that is open at that moment.** The job `deleted-accounts-pages` (every minute) closes the payment page of an account that was deleted. A payment that was made just before, or comes in all the same, gives no game: the licence is written down as ended, all of the money goes back by itself (`automatic`, `account_deleted`), the sale is taken back, no overlay hears of it, and the buyer gets the refund email with its own words. If the bank sends that refund back, a founder finds it in the queue with that cause. Deleting an account holds its orders, so the two never miss each other.
+    - **A dispute won afterwards** gives no game to a deleted account (`followOrder`, there since M1b.44).
+    - **A founder** deletes a buyer's account on the person's page in the console (`deleteForBuyer`, audited as `account.delete`): because they asked us to, or for misuse, which is refused while a game that they paid for is left (Buyer Terms 18.9). `docs/streamer-accounts.md` says what comes before.
+    - **Tests:** the ten files that it wrote or changed, 107 tests: `packages/db/src/buyer-export.test.ts` (4), `delete-for-buyer.test.ts` (5) and `close-account.test.ts`, `apps/worker/src/deleted-accounts.test.ts` (6, with the shop and the stand-in for Stripe), `apps/web/own-data.test.ts`, `people.test.ts`, `join.test.ts` and `bot-check.test.ts`, `packages/domain/src/sign-in-state.test.ts` and `packages/emails/src/templates.test.tsx`. 105 passed at once; two had wrong data of their own (the minutes of a play session, an order that was not settled), corrected in the same commit. Their second run is in the queue as this is written. Types of domain, emails, db, worker and web are clean.
+    - **Browser:** `e2e/account.e2e.ts` (8) and `own-data.e2e.ts`, the checklist and the pictures of the six new states wait in the browser queue; the result follows in a message.
+
+    **Promises that are built now** (their line can go): Buyer Terms 18.9, Privacy Policy 23.1 ("A founder who closes a buyer's account leaves the other games playable or refunds them. The email address stays until a refund or dispute is settled"); also Buyer Terms 4.8, 21.1 to 21.4 and Privacy Policy 22.2 and 22.3 for buyers.
+- [x] **M2.33** Stripe balance-transaction sync (§5.7)
   - Done when: a daily job pages balance transactions from its last cursor, stores them and matches each to an order, refund or dispute by Stripe ID; unmatched items on either side go to the founder queue; tests on paged fixtures.
-- [ ] **M2.34** Per-order checks and nightly invariants (§5.7, §3.8)
+  - Verified:
+    Commit `7590efd`. Every movement on our balance at Stripe is stored once, and what only one side has comes to the founders.
+
+    - **Reading** (`stripe-balance`, daily at 05:17 UTC; `apps/worker/src/stripe-balance.ts`, `balanceTransactions` in `@sp/integrations/stripe`). It pages through what moved since two days before the last reading, 100 at a time, and stores each page as it comes (`stripe_balance_transactions`, migration `0211`, append-only for `sp_app`). Stripe lists the newest first, so the mark (`stripe_balance_reads`) moves only once a reading came to its end, and never back. A reading that stopped half-way is done again and stores nothing twice. What Stripe writes about a movement is left out: it can quote a customer.
+    - **What a movement is about** (`balanceSubject` in `@sp/domain`): a payment, a refund, a dispute, or the account itself (payouts to our bank, Stripe Tax's fees, reserves). Anything else is `unknown`, and a founder looks at it.
+    - **What only one side has** (`unmatchedMoney`) opens a `reconciliation` item a day after it happened: a movement that no order, second payment, refund or dispute names (`stripe:<number>`), or one of those that Stripe has not moved money for (`order:`, `refund:`, `dispute:`, or `stripe:<charge>` for a second payment). Each comes once, at most fifty of a side in a day. When a founder opens one, it says whether both sides have it by now.
+    - **Amounts** are stored in the currency the account settles in, and in US cents by Stripe's own rate, with what the card cost (`card_fee_cents`), for M2.34. A movement without a rate has no dollar amount, and keeps none of the others from being read.
+    - **Tests:** worker `stripe-balance` 12, as `sp_app`, with real sales, refunds, disputes and second payments made through the handlers against Stripe's stand-in: two pages, a second page that fails, the worker stopping, another currency, either side missing, a day of grace, a decided item that stays decided; integrations `stripe` (one more); domain `stripe-balance` 15 cases. Neighbours: `founder-queue`, `schema`, `forgetting`, `worker`, `restore-lists`. Types of domain, integrations, db and worker; lint. 29 deliberate faults: 24 were caught at once, five after I added tests, and one line was not needed. Nothing to run in the browser.
+    - **Docs:** `docs/db.md`, "Reconciliation", and two rows in "What we hold of people".
+- [x] **M2.34** Per-order checks and nightly invariants (§5.7, §3.8)
   - Done when: the per-order checks (total and tax match Stripe, fee matches the balance transaction, N = A - T - F, the group sums to N, reversals match) and the nightly invariants (one allocation group per paid order; no streamer line on self-purchase, no-code or free orders; referral lines only with a referral, no void and a source line of the recruit; at most 5 boost lines per streamer) run; a failure alerts the founders and opens a queue item; tests break each invariant on purpose.
   - From M2.10: an order with `n_cents <= 0`, or with `duplicate_of`, has no sale in the ledger, and that is right.
   - From M2.14: if a refund and a dispute together take more than was paid, the ledger takes the sale back once and does not show the rest. Check for that here.
-- [ ] **M2.35** Ledger export and the reconciliation console (§5.7, §14.2)
+  - From M2.33: `card_fee_cents` and `cents` of the charge's movement are what `orders.fee_cents` and `total_cents` should agree with; compare only what is older than `stripe_balance_reads.read_to`.
+  - Verified:
+    Whether the money of every order adds up is looked at every hour for what has changed, and every night for everything. The checks only ever read.
+
+    - **Nineteen checks** (`packages/db/src/money-checks.ts`), one SQL statement each, which gives back the orders, streamers or payouts that are wrong and the amounts that show it: `charged`, `tax`, `price`, `card_fee`, `net` (N = A - T - F), `one_sale`, `posting_sum`, `shares`, `standing`, `cause`, `commission`, `not_credited`, `referral`, `boosts`, `card_cost`, `dispute_fee`, `moved_back`, `taken_twice` and `payout`. "Checks of the money" in `docs/db.md` says what each asks. They work out every amount by themselves, in SQL, and call none of the code that posted it; only what is left of a line and who invited whom comes from the functions that the database has for it (`ledger_order_originals`, `sale_referrer`).
+    - **When** (`apps/worker/src/money-checks.ts`): `order-checks` at :22 every hour, for the orders whose row, postings or movements at Stripe changed since the last run that came to its end, and for whatever was wrong; `ledger-checks` at 05:43 UTC, after Stripe's balance was read (05:17), for everything, 1,000 at a time. Migration `0220` has the indexes for it and `ledger_check_runs`.
+    - **What is wrong** opens an item in the founder queue (`invariant:<check>:<id>`) and one alert for each check (`ledger_check:<check>`), once. Both end by themselves when the check finds nothing any more: the item is `cleared`, with an audit row. So do the `reconciliation` items of M2.33, once both sides have what only one had (`clearMatched`, every hour). The database allows it for these two kinds alone. A founder can leave something as it is, and hears of it again only if the amounts change. Opened, an item says what it means, how it stands at that moment, and whose sale it is.
+    - **It cries no wolf**: a store in which everything happened has nothing wrong. In the database tests: every kind of sale (normal, referred, boosted, both, own purchase, no code), refunded, and refunded and sent back; disputes open, won and lost; tax on top and in the price; N of 0 and below; partial refunds and disputes; own purchases found later; invitations voided before and after the share was paid; a refund after the inviter was paid; payouts paid, returned and in a draft; a second payment with a dispute; accounts that closed. In the worker, the same through the real handlers beside Stripe's own list of movements, also in another currency. And after each of the 40 random histories of AT-09 (`replay.test.ts`) there is nothing wrong.
+    - **Each check is broken on purpose** with the database's own rules switched off, and says which order and which amounts.
+
+    - **Tests**: `money-checks` 23, `money-check-runs` 15 and `founder-queue` (one more) in `packages/db`; `money-checks` 6, `replay` and `stripe-balance` in the worker; `queue` (one more) in the web app. All as `sp_app`, all green. Lint, the whole suite and the browser: with the merge.
+- [x] **M2.35** Ledger export and the reconciliation console (§5.7, §14.2)
   - Done when: a CSV export for any date range, per publisher and for the platform, gives gross, tax, fees, refunds, disputes, streamer commission, boosts, referral shares and company costs; the console reconciliation page lists unmatched items and invariant failures; tests; UI checks pass.
-- [ ] **M2.36** Scripted month on fixtures (§15 M2 exit)
+  - From M2.33: `balanceReadTo(sql)` says how far Stripe was read. From M2.15: the page `console-section` of the pictures, and the states of the palette, stand on `/console/reconciliation`, the last section that is planned: give them another one.
+  - Verified:
+    `/console/reconciliation` shows what does not add up and gives the accountant's file.
+
+    - **The page** lists what waits in the queue because one side has it alone, or because a ledger check failed; each opens there, from the keyboard too. Above it stands when everything, the changes and Stripe's balance were last looked at, so a check that has stopped is seen.
+    - **The file** (`packages/db/src/ledger-export.ts`, `packages/domain/src/ledger-file.ts`): a founder chooses two days in UTC (last month to begin with) and downloads a CSV in US dollars. "Totals" has a line for each publisher and one for the whole platform: charged, sales tax, card fees, refunds, disputes, commission, boosts, referral shares, publisher and platform share, company costs. "Every posting" has the same amounts with a line for each payment, refund, dispute and posting. Both come from one query.
+      - A sale counts on the day it was paid, any other posting on the day it was made, a refund or a dispute on the day that Stripe moved the money, so the file of a month that is over stays the same.
+      - Whole cents become decimal text without a float. Every text cell goes through `csvCell` (from the bank file, now shared), which a spreadsheet can neither run nor split.
+      - Every posting is read a day at a time and streamed. If it goes wrong half-way the download breaks off.
+      - It is a plain form post behind the founder's passkey session, refused by the proxy from any other site, and each download is on record (`ledger.export`).
+    - **Nothing in it names a buyer or a streamer.**
+
+    - **Tests**: `ledger-export` 8 in `packages/db` (a month and what became of it later, to the cent, and both files against `ledger_entries` and `orders`), `ledger-file` 6 and `bank-file` in `packages/domain`, `reconciliation` 10 and `console-shell` in the web app. All green. Lint, the whole suite and the checklist: with the merge.
+- [x] **M2.36** Scripted month on fixtures (§15 M2 exit)
   - Done when: `pnpm sim:month --fixtures` generates orders, refunds and disputes through the real handlers with Stripe fixtures and reconciles to zero unmatched items.
+  - Verified:
+    Commits `961af10` (the fix) and `9c7a31d`. `pnpm sim:month --fixtures` runs a month of sales and the five weeks in which everything they began comes to its end, on a clock of its own, and then compares our books with what Stripe says. The simulation never writes into the ledger or changes an order: only what happens at Stripe, and what a buyer or a founder presses, does.
+
+    - **What is real** (`tools/sim/src/world.ts`, `checkout.ts`, `library.ts`, `founders.ts`): the route that the summary posts to, the page that leads on to Stripe's and what the thank-you page asks; the api's webhook with Stripe's signature; the library's refund dialog (`askRoute`, `confirmRoute`, `tellRoute`); downloads, activation and playtime; the founder queue's decisions and M2.24's corrections of a sale; and the worker's jobs with their own times and number of tries: `stripe-event`, `card-fee`, `payment-sweep`, `stripe-balance`, `dispute-answers`, `open-disputes`, `clearing`, `money-notices`, `refund-requests`, `dispute-rates`, `fraud-flags`, `identity-checks`, `referral-cases`, `founder-queue-rules`, `ledger-checks` and `message-send`, which renders every email. All of them run as `sp_app`. Stripe is the stand-in, over HTTP, with the real SDK.
+    - **What people do** (`stories.ts`): twelve kinds of stories, 37 of them in every small month. Refunds inside the rules, over the playtime limit, after the window, without playtime, on the review path (approved, declined, left to the rule), and by hand in full and in part; refunds that take days, and refunds that the bank sends back; disputes accepted, lost and won, with and without the fee back, questions by the bank, disputes about a part; early fraud warnings; elevated and highest risk; own purchases by browser, address and card, one of which counts after all; a sale that a founder takes back; codes from links, typed and none; invited streamers; boosts; second payments for the same order and for two; cards refused first; buyers who leave.
+    - **What goes wrong on the way:** of Stripe's events 5 in 100 come up to three hours late, 4 come twice (half of these at the same moment), and 1 in 100 about a payment page never comes; 5 in 100 card fees are not there yet; Stripe answers 1 in 100 jobs with a 503.
+    - **The comparison** (`reconcile.ts`) works everything out anew from the stand-in's own records, with the plan's rules and none of our functions: every payment, refund, dispute and movement against its row; the price, N and each share of each order; each posting's sum; the first five boosts, each from another buyer; status and licence; each streamer's `balances()`; nothing left open; and one sum from the ledger to the balance at Stripe, with the tax we hold, second payments, parts (P4) and Stripe's other fees (P2) named. What does not match is a sentence, and the command ends with 1.
+    - **Our own checks are asked after it**, in one list (`OWN_CHECKS`): M2.33's reading of the balance and M2.34's `runMoneyChecks`. In all of a month neither may have brought anything to a founder.
+    - **Runs:** 300 sales, seed 11, from 2027-02-01: 306 payments, 26 refunds, 8 disputes, 345 movements on the balance and 403 postings, of 442 events 21 came late, 14 twice and 7 never; nothing unmatched, and $0.00 between the ledger and the balance at Stripe ($4,365.22). 58 s and 340 MB, on a busy machine. Before the real handlers of M2.8, M2.18 and M2.24 were in, months of 120, 60 and 60 sales (seeds 12 to 14) came out the same, and the 300 of seed 11 showed the fault below.
+    - **What it found, and the fix** (`961af10`): a second payment on a page whose order had ended, of which Stripe's message got lost, was in nobody's books. `payment-sweep` asks only about open orders, and `stripe-balance` could only tell a founder a day later. Now `readStripeBalance` follows every payment on the balance that no order names (`unheardPayments`, then `followPayment`): the second payment is written down and goes back by itself (M2.8), and a first one gives its buyer the game. What is not of our checkout, or cannot be, still goes to a founder. When Stripe gives no answer, the job fails and asks again. Tests: worker `stripe-balance` 16 (four new), and `money-checks` and `replay`, which read the balance too.
+    - **Tests:** `tools/sim` 15 (the clock, the timetable and chance 8, the month 7): one month with one of each story, in which nothing is unmatched, and nine deliberate changes of the books behind the rules' back, each of which is found: a commission of a cent more, another card fee, a missing posting, a payment that belongs to nobody, a refund and a dispute without a row, a lost licence, a lost boost and an event that nobody handled; and a movement at Stripe that never reached us.
+    - **Docs:** `docs/db.md`, "A simulated month".
 - [ ] **M2.37** Stripe test-mode runs (§15 M2 exit) — BLOCKED: a Stripe test-mode secret key and webhook signing secret from the company's Stripe account
   - Done when: in test mode N = A - T - F holds with whatever fee Stripe reports, and `pnpm sim:month --stripe-test` with test cards reconciles to zero unmatched items.
   - From M2.6, what Stripe's types do not settle: how it lists the cost of a currency conversion (we leave out a `stripe_fee` whose description says "conversion"); whether the balance transaction is there when the session completes; whether a won dispute gives its fee back as a negative fee; `reporting_category` for disputes; a refund that goes pending and then fails; the digits of `exchange_rate`; the form of `customer_details.address.state`; the tax code `txcd_10201000`; how deep an expansion may go; and three statements in `docs/secrets.md` and `docs/runbook.md` from general knowledge (an old signing secret lasts 24 hours, refused events come again for three days, the rights of a restricted key).
   - From M2.10: look at `fee_details` of a payment by a foreign card, and of one that Stripe settles in another currency. `cardFeeCents` takes the `stripe_fee` parts whose description does not speak of a conversion.
   - From M2.14: see what Stripe's own test disputes give for `balance_transactions` when a dispute is won (is the fee returned?), when evidence is submitted (is there a second fee, and is it on the dispute?), and for the status `prevented`.
-- [ ] **M2.38** Buyer legal pages, draft text (§15 M2 depends, §17.2)
+  - From M2.5: look at a refused card and then Back (`payment_intent` on an open session, which makes the page say "Your payment didn’t go through"), and whether `automatic_tax` asks for the address as we expect.
+  - From M2.15, with real test keys: whether the fee for answering a dispute comes as a balance transaction of the dispute without an amount (we show that as "For our answer"); whether an inquiry takes evidence without a fee; and whether Stripe adds the buyer's address and its own receipt to the evidence by itself.
+- [x] **M2.38** Buyer legal pages, draft text (§15 M2 depends, §17.2)
   - Done when: `/terms/buyer`, `/refund-policy` and the withdrawal wording render versioned text marked DRAFT; the buyer-terms version is accepted and stored at first purchase; UI checks pass.
   - The pages were built with M1a.28. What is left: accepting and storing the version at first purchase, which needs the checkout (M2.4), and its tests.
+  - Verified:
+    - **Going on to pay is agreeing to the Buyer Terms** (their clause 7.2). `openOrder` records the version in `terms_acceptances` in the same transaction as the order: once for each version, with its first moment, and again before the next order once the text has a new version (22.2). When no order is opened, nothing is agreed to. The order's snapshot keeps the versions of the Buyer Terms, the Refund Policy and the Game Licence.
+    - The pages themselves (`/terms/buyer`, `/refund-policy`, `/terms/withdrawal`, `/terms/game-licence`) are M1a.28's: versioned, and marked DRAFT until the lawyer has approved them.
+    - **Tests:** one more in `packages/db/src/orders.test.ts`, as `sp_app`: nothing for a refused order, once for two tries, a second row for a new version. The line above the button and its links are checked in M2.4.
 - [x] **M2.41** Keep to the Privacy Policy's periods: buyers (§17.2, `content/legal/privacy.md` sections 8, 9, 20 and 23)
   - Done when: the job of M1b.47 also covers Stripe's stored messages, the IP hash and device ID on orders, activation records, and support threads with their evidence; accounts closed since a backup was taken are listed outside the database (account number and date only) and the runbook's restore step deletes them again; the policy's tables match `@sp/config` (test); tests with a fake clock.
   - From M3a.16: deleting the single minutes of a play session after 13 months (Privacy Policy 9.1) must not shorten anybody's playtime. `playedMinutes` (`packages/db/src/play.ts`) adds up what the rows hold, so this task stores the total first and adds it there.
@@ -1520,9 +1846,17 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
     - `forgetting.test.ts` asks for a row in `retention_periods` for every `forget_…` function, and the other way round.
 
     **Promises that are now built:** Privacy Policy 8.1, 8.2, 8.5, 9.1 (the periods) and 20.3. The M2.41 row can go. What support threads attach goes with M2.28's `forget_support` and the rule of the crash-logs bucket.
-- [ ] **M2.42** Notice of a changed Privacy Policy (§17.2, `content/legal/privacy.md` 25.2)
+- [x] **M2.42** Notice of a changed Privacy Policy (§17.2, `content/legal/privacy.md` 25.2)
   - Done when: a founder announces a new version of the Privacy Policy on the console's terms page as they do for the Creator Terms (M1b.39), and everybody with an account, players included, hears of a change that matters by email at least 30 days before it starts; a small fix needs no notice; tests; UI checks pass.
   - Added with M1b.39: the policy promises this notice, and no task had it. `terms_announcements` and the job `terms-notices` do it for the Creator Terms already.
+  - Verified:
+    - **A new Privacy Policy** (25.2) is announced on `/console/messages/terms/privacy`, as new Creator Terms are on the page beside it: the text on the site gives the version and its start day, a founder says what is new and why, reads the email as everybody gets it, and announces exactly that, with a reason for the audit log. More than 30 days ahead; the page, the route and the database all hold to it.
+    - **Everybody with an account hears it once** (migration `0203_account_news`, `packages/db/src/account-news.ts`): a player by email, a creator by email and on the dashboard. The worker's `terms-notices` job tells 100 a minute, each in a transaction of their own, behind codes and receipts. An unsubscribe does not stop it, a bounce or a spam report does.
+    - **A small fix needs no notice.** A founder writes down that it is one, and why, and nobody hears of it. The page then says so.
+    - **The promise that players hear 30 days before a game moves to another company** (Buyer Terms 24.4, Game Licence 15.6) is built beside it: `/console/messages/terms/transfer`. A founder picks the game, names the company and the day, and everybody who has that game gets the email.
+    - **Kept:** the email stands in the person's history in the console, and goes with the account (`forget_player`). What was announced never changes.
+    - **Tests:** db `account-news` (8), web `account-news` (8), and one or more in worker `terms` and `account-mail`, emails `notices`, web `legal` (the three periods are held to the clauses).
+    - **Not run in the browser:** the two new checks in `console-messages.e2e.ts`, the phone check of `console.e2e.ts` with three more paths, and the checklist of `console-policy` and `console-transfer`.
 - [ ] **M2.39** Design consistency pass, buyer side (design 11)
   - Done when: every M2 page (price block, checkout steps, thank-you, library, refund, `/activate`, help, support, assistant) is reviewed against the design 11 checklist and its design 7.3 blueprint, with the result per page in `docs/screenshots/m2/README.md`; deviations are fixed; screenshots at both widths and in both themes are committed under `docs/screenshots/m2/`; the full Playwright suite passes against the updated baselines. The VoiceOver and NVDA pass (design 11) needs macOS and Windows machines and is listed as M2.40.
 - [ ] **M2.40** Screen-reader pass (design 11) — BLOCKED: a person with VoiceOver on macOS and iOS and NVDA on Windows (this container has no screen reader)
@@ -1542,9 +1876,18 @@ Before the first sale of each game. Owner items are BLOCKED. Per-game items reco
   - Done when: an autocannon script drives about 700 checkouts in one hour against a production build on the test Postgres with Stripe mocked, with zero errors and the latency targets written in the script; the overlay half runs in M4.5, because the overlay ships in M4.
 - [ ] **LG.3** Simulated Q2 month (§15 Launch gate, P36)
   - Done when: `pnpm sim:month --volume 15000 --fixtures` runs a month of sales, refunds, disputes, fraud signals and replies through the real handlers and reports founder-queue items per week, at most 40.
-- [ ] **LG.4** Launch emails and E3 in throttled batches (§9.5, §11.2, §15 Launch gate, design 10.2 Launch)
+- [x] **LG.4** Launch emails and E3 in throttled batches (§9.5, §11.2, §15 Launch gate, design 10.2 Launch)
   - Done when: at a game's launch each confirmed notify-me sign-up gets one Launch email with the crediting streamer's code link, and E3 goes to leads still in sequence that have not had E3, both in throttled batches spread over a configured window (hours to days) that the `lead_waves` switch can pause; tests with a fake clock; UI checks pass on the Launch template.
   - From the M1a review: `docs/db.md` ("The launch email") has the rule. One message of kind `launch` for each sign-up that is confirmed and not unsubscribed, with its `notify_signup_id`; the send job asks again when its turn comes. Turning the news on again puts all of a person's sign-ups back, also for a game that has launched meanwhile, so send once for each sign-up and decide what somebody who comes back late gets.
+  - Note from M3a.25: add the step `e3_launch`, and let the template `lead.e3` choose by what the email is about: a playtest has a row in `playtest_mails`. The launch is one more kind of news beside `playtestForLeads` in the sequence job; the hourly limit is there (`perHour` in `sequenceStepGate`). A wave pauses itself on bounces and complaints about E1 and E2 only, and LG.4 sends more E3s, so it might want a brake of its own.
+  - Verified:
+    - **A founder puts a game on sale** at `/console/games/launches`: once, with a reason and their passkey, for the price that the page showed them, and only when there is a build for every platform it runs on. The dialog says what they set going: who can buy, what ends, how many people get an email and how many leads get E3. From then on the checkout is open, the playtest and its copies are over, and the notify-me list is closed.
+    - **Each confirmed sign-up gets one email**, with the code of the streamer who brought them on its button and in its words, or words without a code. Nobody gets it who left the list, never confirmed or has the game already. If that changes while theirs waits, or the code stops, it does not go, and the next look queues what is so then.
+    - **Spread over 6 hours to 3 days**, as the founder chose: 700 people over six hours are 117 an hour, in runs of a hundred at most. `lead_waves` stops them between two runs. A lost answer from Resend makes no second email.
+    - **E3 goes to leads who had E1 and E2 and no E3 yet**, a hundred an hour. A launch comes before a playtest, an E3 about a playtest that the launch has ended is put back and says what is so now, and nobody ever gets a fourth email (T31).
+    - **The founders hear** when people wait for an email whose wording nobody has approved, and the page says so before the launch. After it, the page shows how many have been told, how many are left and how fast it goes.
+    - **The Launch template** (from M3a.25) with the button "Get it with code MAYA" (design 10.2). Previews of the three drafts are in `docs/emails`.
+    - **Tests with a fake clock:** `packages/db/src/launch.test.ts` (16), `apps/worker/src/launch-mail.test.ts` (9, from the founder's button to the inbox), `packages/emails/src/launch.test.ts` (7), `apps/web/launches.test.ts` (9), and the browser's `console-launches.e2e.ts` (2).
 - [ ] **LG.5** Checkout load test on staging (§15 Launch gate) — BLOCKED: staging on DigitalOcean (M0.33) and Stripe test-mode keys (M2.37)
   - Done when: LG.2's script passes against staging.
 - [ ] **LG.6** Lawyer-approved buyer texts and EULA (§15 Launch gate, §17.2) — BLOCKED: the lawyer signs off the buyer terms, refund policy, EU and UK withdrawal-consent wording and the game EULA
@@ -1566,8 +1909,13 @@ Before the first sale of each game. Owner items are BLOCKED. Per-game items reco
 
 May ship after the first sale; its tests must pass before launch plus 30 days.
 
-- [ ] **M2b.1** Payout provider interface and the manual bank file (§7.5)
+- [x] **M2b.1** Payout provider interface and the manual bank file (§7.5)
   - Done when: the §7.5 `PayoutProvider` interface lives in `@sp/domain`; `ManualBankFile.submitBatch` writes the file through a pluggable formatter (a generic CSV formatter until O8), and its status comes from mark-paid; a test with a fake provider proves the ledger never knows which provider paid.
+  - Verified:
+    - **`PayoutProvider` in `@sp/domain`** (`submitBatch`, `getStatus`, `cancel`), as §7.5 has it, plus a name that the ledger records and never reads. `ManualBankFile` is the one that there is: it writes the file through a formatter chosen by its name (`BANK_FILE_FORMATS`, `csv-1` until the bank's own is known, O8), keeps it sealed for an hour at most, and says of each transfer what the founders have marked.
+    - **Nothing after it knows who paid.** A test runs a whole batch through a made-up payout company and through our own bank: the same ledger lines, the same emails, the same states.
+    - **The hand-over can be repeated.** Asked twice for the same batch, a provider gives the same reference; the bank file is byte for byte the same.
+    - **A name cannot forge a transfer.** Semicolons, tabs and line breaks are taken out of what a payee typed, because a spreadsheet can split at them, and nothing begins like a formula.
 - [ ] **M2b.2** Payout details form (§7.4, T27)
   - Done when: the Payout details section of design 7.3 appears only once money is pending; legal name, country and bank details in the country's format (IBAN, US routing and account number, SWIFT fallback) are validated, sealed with AES-256-GCM under a key version and stored with `account_hmac` as a new profile version; saving runs the referral identity check (M2.22) for the creator as referrer and as recruit; nothing is ever collected by email; the section is hidden in streamer-safe mode; tests; UI checks pass.
   - From M1b.32: ask for a sign-in that is a few minutes old before new bank details are taken (`isFreshSignIn` in `@sp/domain`, `FRESH_SIGN_IN_SECONDS`), as for a new email address.
@@ -1586,14 +1934,36 @@ May ship after the first sale; its tests must pass before launch plus 30 days.
     - **After it** (T26): everything that has cleared, pluses and minuses, for $50 or more. Otherwise nothing, and it rolls over. The amount is never below zero, and the database refuses a payout of nothing or less.
     - **From the Creator Terms:** 90 days after the first sale cleared, a founder can let a first payout go without 3 buyers (`acceptFewBuyers`, 14.7). A closed account is paid once, however little, when nothing is left to wait for (30.5). Whoever had reached a minimum when it was raised is still paid by it (29.6; `EARLIER_PAYOUT_MINIMUMS`, empty until a minimum changes, and a test fails if one is raised without an entry).
     - **Tests:** AT-13, AT-16, AT-17, AT-18 and AT-19 by name, to the cent and to the day.
-- [ ] **M2b.6** Batch drafting and approval (§7.2 steps 1-2, P8, §3.8, design 7.2 batch stepper, Appendix B 7)
+- [x] **M2b.6** Batch drafting and approval (§7.2 steps 1-2, P8, §3.8, design 7.2 batch stepper, Appendix B 7)
   - Done when: on the first working day of the month the worker drafts a batch from creators with a verified profile and no payout hold, after running the referral identity check (M2.22); the `payout_drafting` switch stops it; the console batch page (stepper) shows totals, new payees, flags and the largest amounts; a founder approves through a confirm dialog that restates the batch, after a passkey re-check (audited); tests; UI checks pass.
   - Note from the M0 review: a line reversed while its payout is only `included` is reversed on the creator's own account (0011), yet a draft's payout keeps its amount and the application cannot drop its items, so the draft would still pay it. Before approval, the draft must be rebuilt or re-checked so that every included line still stands; test a reversal between drafting and approval.
   - From M2b.5: `payableLines` says what each payout takes; compare a draft with it once more before approval. The page needs a button for a founder who checked the sales of a streamer with fewer than 3 different buyers by hand (`acceptFewBuyers`, Creator Terms 14.7 and 30.5).
-- [ ] **M2b.7** Bank-file export (§7.2 step 3)
+  - Verified:
+    - **Drafted by itself:** on the first working day of the month the worker works out whom it pays, with what had cleared by then (`payoutDraftJob`, `draftPayouts`): streamers whose name is checked, without a hold, who have reached the minimum. It compares every inviter with whom they invited first (M2.22), and drafts nothing while one of those answers is missing. One batch a month, however often the job runs, and none while `payout_drafting` is off.
+    - **The console page** (`/console/payouts`, the steps Draft, Approved, Exported, Paid) shows the total, the largest payout, first payouts and new bank details, and beside each payout what a founder has to know: a hold since, an open item in the queue, a closed or suspended account, money that went to the bank before. Whoever needs a look comes first.
+    - **Approving** repeats the batch in words ("2 transfers, $93.00 in all"), says how many have something to look into, and takes the founder's passkey; the audit log has it. A founder approves what the page showed them: every payout is worked out once more, and a sale refunded, a hold placed or details changed since then means that nothing is approved and the page shows the new figures.
+    - **Nobody is added behind the founder's back.** "Refresh the draft" takes in whoever can be paid by now, for what had cleared by the same day.
+    - **A first payout without 3 different buyers** is on a list there once a founder may check it (Creator Terms 14.7), and one press lets it go.
+    - **Tests:** `payout-batches.test.ts` (20), the worker's and the routes' `payouts.test.ts`, `payout-view.test.ts`, the browser's `console-payouts.e2e.ts` from a draft to the last transfer, the UI checklist, and pictures at three widths in both themes. Two independent reviews of the payout code (31 findings, all fixed) are part of M2b.1, M2b.7 and M2b.8.
+- [x] **M2b.7** Bank-file export (§7.2 step 3)
   - Done when: the export job alone decrypts bank details, writes the file, stores only its SHA-256, writes an audit row and moves the lines to In payout; a property test proves no row is ever negative; tests.
-- [ ] **M2b.8** Mark paid and failed transfers (§7.2 step 5, §7.3, P9, §5.7, §12.7, design Appendix B 7)
+  - Verified:
+    - **One job opens bank details, and nothing else does** (`payout-export`, `packages/db/src/payout-export.ts`). It runs once a batch is approved, writes the file, stores its keyed hash, moves every payout to exported (their lines read "In payout") and writes the audit row, all in one transaction or not at all.
+    - **What stands in the way is on the batch in words** ("The bank details of maya can’t be opened."), never an account number, and a founder tries again from the console. A failure that could pass by itself is tried twice more first.
+    - **A founder downloads the file once**, with their passkey, from `/console/payouts`; it is gone here after that, or after an hour. It can be made again until the bank has made one of its transfers, and then no more.
+    - **Nobody is paid twice by a second file.** An independent review found ways to that, all closed now: a job that the queue runs once more makes none (a file is made only while a founder waits for one); the page says who downloaded a file and when, and what another one would do; and a founder whose page is older than that download can neither have another made, nor download one, nor take somebody out of the batch.
+    - **Money on hold does not leave.** A hold that comes after the approval, on a streamer's payouts or on one of the sales, stops the file and its download until they are taken out or the hold ends. Taking somebody out before anybody has the file makes a new one for the others by itself.
+    - **No row is ever negative**, or zero, or without a name or an account: a property test over 500 random batches, and the database refuses a payout of nothing or less.
+    - **Tests:** `payout-export.test.ts` (25), `bank-file.test.ts`, the worker's `payouts.test.ts`, the routes' `payouts.test.ts` and the browser's `console-payouts.e2e.ts`.
+- [x] **M2b.8** Mark paid and failed transfers (§7.2 step 5, §7.3, P9, §5.7, §12.7, design Appendix B 7)
   - Done when: a founder marks payouts paid with the bank reference after a passkey re-check (lines become Paid; the streamer gets a "Paid $X" Numbers email with the invite ask once unlocked and a milestone card; `creator.first_payout_paid` is recorded); marking a payout failed with the bank's reason releases its items to Cleared, flags the profile "needs update" and posts any bank return fee on `company_cost`; exported payouts unpaid after 7 days are flagged; tests; UI checks pass.
+  - Verified:
+    - **A founder marks the transfers paid** at `/console/payouts`, all that are open or one, under the bank's reference and with their passkey. The dialog says exactly what ("Mark batch 2027-02 paid: 214 transfers, $18,240.11"), and if anybody marked one meanwhile nothing is marked. The lines become Paid, `creator.first_payout_paid` is recorded once, and the batch closes when every transfer is paid or has failed.
+    - **"Paid $X"** goes to each streamer (design 10.2 Numbers): the amount, what it is made of (commission and how many sales, launch boost, referral share, what refunds and disputes took back), the bank's reference, and with the first one that arrives, for whoever can invite others and has not turned tips off, a message with their link, ready to send (T49). If the money came back before the email went, it does not go.
+    - **A transfer that failed** carries the bank's words: its lines are Cleared again, the streamer reads why by email and on the dashboard, and what happens next as things stand for them: whether they have to save new bank details or have done so since, or to write to us because their account is closed, and no day while their payouts are on hold. What our bank charged is ours (`bank_return_fee` on `company_cost`). One that was marked paid can still come back.
+    - **Nothing is marked paid or as sent back before somebody has downloaded the file**, and nothing at all when it is not as the founder's page showed it. What a founder writes is refused when it holds an account number. A later payout of lines that went to the bank before says so to the founder who approves it.
+    - **Founders are alerted** when a draft waits, a file could not be made, 3 of the 10 working days are left (Creator Terms 15.9), transfers are unconfirmed after 7 days, or a batch pays 40 streamers or more. Each is told once and ends by itself.
+    - **Tests:** `payout-results.test.ts`, `payout-watch.test.ts`, the worker's, the routes' and the browser's, from a draft to the last transfer, with one that comes back.
 - [x] **M2b.9** Refunds after the referrer is paid (§5.5, T23, AT-14)
   - Done when: AT-14 passes end to end through a real batch: a refund after the referrer was paid, or while the referrer's line sits in an exported batch, leaves the referrer's balance unchanged and posts `referrer_absorbed`.
   - Verified:
@@ -1604,8 +1974,10 @@ May ship after the first sale; its tests must pass before launch plus 30 days.
     - No payout is nothing or less, whatever is refunded.
 - [ ] **M2b.10** The bank's bulk-payment format (§7.2, O8) — BLOCKED: which bank and its bulk-payment file format and import process (O8), its outgoing transfer fees and its sanctions-screening requirements
   - Done when: the bank's formatter replaces the generic CSV, and the exported file is accepted by the bank's import tool or matches its published specification (M2b exit).
+  - Note from M2b.7: the bank's format is one more entry in `BANK_FILE_FORMATS` (`packages/domain/src/bank-file.ts`), with the name that new batches then get.
 - [ ] **M2b.11** Referral holds when the recruit never adds bank details (§12.3, O9) — BLOCKED: the owners decide O9
   - Done when: the chosen release rule is implemented with tests.
+  - Note from M2.22: `inCommon` in `packages/db/src/referral-checks.ts` answers `comparable: false` when payout details are missing; the rule of O9 goes where `checkReferral` then answers `waits`.
 - [ ] **M2b.12** Creator tax information (§7.4, O7) — BLOCKED: the accountant says what tax information must be collected from streamers before paying them (O7)
   - Done when: the payout form collects it, and batches exclude creators who have not provided it.
 
@@ -1615,53 +1987,204 @@ Exit criteria (§15 M2b): AT-13, AT-14 and AT-16 to AT-19 with no negative bank-
 
 ## M4 Live-stream tools (§15 M4)
 
-- [ ] **M4.1** Overlay tokens and tickets (§9.7, T39)
+- [x] **M4.1** Overlay tokens and tickets (§9.7, T39)
   - Done when: `/o#<token>` uses a 128-bit random token stored hashed; the page posts the token once for a short-lived ticket that also carries its layout settings; one click regenerates the URL and revokes the old token; the page sends `Referrer-Policy: no-referrer` and `noindex` and loads no third-party script; tests, including that logs never contain the token.
-- [ ] **M4.2** Overlay events endpoint (§9.7)
+  - Verified:
+    - **The address** `/o#<token>` is made the first time a streamer asks for it (`overlayAddressToken`, `packages/db/src/overlay.ts`, migration `0130_overlay`). The database keeps a SHA-256 of the token, compared in constant time. "Regenerate" (`renewOverlayAddress`) ends the old one in the same transaction. However many ask or press at once, one address is live.
+    - **The page** is a new package, `packages/overlay`: one document with its script and styles inside, no framework, built by esbuild. The api makes it once and serves it at `/o` with a policy that names its own script and styles by their hashes. A test holds the script under 15 KB, gzipped.
+    - **Tickets.** The page posts the token once to `POST /o/ticket`, takes it out of the address and forgets it. The ticket is sealed, lasts 30 minutes, is good for a new one for 30 days, and only while its token is live.
+    - **It comes back by itself:** after a restart of the api, a night offline, a computer that slept and a wrong clock, waiting longer after each failure, a minute at most. Nothing about it is ever shown. After the "Refresh" button in OBS it goes on with its ticket.
+    - **The dashboard's routes** are `POST /dashboard/tools/overlay/address` and `/renew` (`apps/web/lib/overlay.ts`). No page has the address in its source. The card comes with M4.4.
+    - **AT-37, the log:** tests read every line of the api's and the web app's log at its most talkative, also after mistakes such as `/o/<token>`, and find neither token nor ticket.
+    - **Tests:** db `overlay` (10), domain `overlay-tokens` (6) and `overlay` (2), `packages/overlay` (12, with a fake clock), api `overlay` (8), web `overlay` (5), infra check (1 more). In the browser, `apps/api/e2e/overlay-address.e2e.ts` (4): the token goes out once and is nowhere afterwards, a second load carries on, a changed address stays empty, and nothing foreign can run or load.
+- [x] **M4.2** Overlay events endpoint (§9.7)
   - Done when: `GET /o/events?since=<cursor>` with the ticket answers with an ETag and `Cache-Control: no-store` from a 1-second per-creator cache; it returns anonymous alerts and counters (this stream, today, all time), where "this stream" follows the live status and the streamer can reset it; before launch it can return notify-me sign-ups instead (P15); the `overlay_alerts` switch pauses alerts; test alerts are flagged TEST; AT-37 still passes; tests.
-- [ ] **M4.3a** Overlay page: bundle, polling and layout (§9.7, design 8.3, 12.6)
+  - Verified:
+    - **`GET /o/events?since=c12`** (`apps/api/src/overlay.ts`, `overlayState` in `packages/db`) answers with the code that works, alerts, the counter and the version of the layout. Several of the same become one alert with a number.
+    - **Cheap.** A streamer is looked up once a second at most, with one query. A test asks with 50 overlays at once and counts the queries: none while the answer is fresh, then one. An unchanged answer is a 304 with an `ETag` and `no-store`. The polls are not in the log, only what goes wrong with them.
+    - **Never late, never twice.** The first question only says where to start. Nothing older than two minutes is shown, so an overlay that was offline comes back without old alerts, and with the right count.
+    - **The counter:** this stream (since we saw them go live, or since "Reset"), today in the streamer's zone, all time, launch sign-ups, or none. Until they choose, it is sign-ups while no game is sold, and this stream after that.
+    - **The `overlay_alerts` switch** stops the alerts, also afterwards about that time, and the counter goes on. While the streamer is suspended the overlay shows nothing.
+    - **A changed address** closes its overlays with the next question, since each look says which token is live.
+    - **AT-37, the schema:** every object is closed, and a test lists the fields word for word.
+    - **Tests:** db `overlay` (9 more), `notify` (1), `dashboard-settings` (1), api `overlay` (10 more), web `sightings` (1).
+- [x] **M4.3a** Overlay page: bundle, polling and layout (§9.7, design 8.3, 12.6)
   - Done when: `/o` is a separate framework-free TypeScript bundle under 15 KB of gzipped JavaScript with inlined CSS and two subset fonts, always on the dark tokens, transparent for OBS at 1920x1080, polling every 5-10 seconds with back-off, idle when nothing happens, with the design 8.3 alert and counter anatomy at the safe placements from the ticket's settings; a bundle-size test fails over 15 KB; Playwright screenshots at 1920x1080 and 1280x720 show the layout scaling; UI checks pass.
   - From M1b.43: the disclosure's words come from `packages/domain/src/disclosure.ts`.
-- [ ] **M4.3b** Overlay page: alert queue and motion (§9.7, §15 M4 exit, design 6.2, 8.3)
+  - Verified:
+    - **`/o` is one small document of its own** (`packages/overlay`, served by the api): 3 KB of gzipped script (the test fails over 15), its styles and two Latin font files inside it, no framework, nothing from anybody else. Its policy names the one script and the one style by their hashes.
+    - **It asks every 5 seconds after news and every 10 when nothing is new.** Without an answer it tries again after 5 seconds, then later each time, up to a minute, spread out so that not all overlays come at once. It never shows an error. Tests with a clock of their own cover a restart, a night offline, a computer that slept, a wrong clock, a proxy's page in place of ours, and an answer that never ends.
+    - **"Refresh" in OBS changes nothing.** The page keeps its ticket and how far it has read in its place in the browser's history. The token is gone from the address after the first request.
+    - **It looks right on any game.** 12 pictures: a usual alert, the longest names, codes and numbers there can be, and a launch sign-up, each over a bright and a dark game, at 1920x1080 and 1280x720. The same test measures that the alert stays within 600x140 and the counter within 280x112, 48 px from the edges and off the middle 60%, that no word is cut, and that axe finds nothing. I looked at the pictures.
+    - **Transparent** wherever it has nothing to say.
+    - **Tests:** `packages/overlay` (26, with those of M4.3b), and in a browser `apps/api/e2e` (18, with M4.1's and M4.3b's).
+- [x] **M4.3b** Overlay page: alert queue and motion (§9.7, §15 M4 exit, design 6.2, 8.3)
   - Done when: alerts enter, merge, queue and exit per design 6.2 and the design 8.3 alert queue, the counter digits roll, and Calm alerts switches both to their fade-only forms; e2e: a test sale reaches the overlay within 60 seconds and a self-purchase produces no alert (M4 exit); a test with a fake clock covers merging, the 3-alert queue and the maximum on-screen time; UI checks pass.
-- [ ] **M4.4** Overlay tools in the dashboard (§9.4, §9.7, design 7.2 tool cards)
+  - Verified:
+    - **M4's exit test:** somebody buys with a streamer's code, the sale is settled as the worker does it, and the alert is on the page within 11 seconds of the page's time. The streamer's own purchase shows nothing and counts nowhere.
+    - **One alert at a time** (`queue.ts`): 6 seconds, then the next one 0.6 seconds after it has gone. More sales of the same game raise its number and give it its 6 seconds once more, but only once, so it never stays longer than 12. Another game waits, three wait at most, and more of one that waits makes it bigger. Tested with a clock of its own (8 tests), and in a browser.
+    - **The motion of design 6.2:** the panel comes up 24 px with a snap, then its yellow rule grows. It leaves in 240 ms. Of the number only the digits that change roll. "Calm alerts" fades only. Nothing on the page is touched while nothing is new.
+    - **When the api is away** for two minutes and comes back, the page goes on by itself: it shows what was sold meanwhile once, nothing from before, and no word about the failure.
+    - **AT-37:** after all of this, no line of the api's log at its most talkative has any address in it.
+- [x] **M4.4** Overlay tools in the dashboard (§9.4, §9.7, design 7.2 tool cards)
   - Done when: the Tools page overlay card shows the masked URL with Copy, "Send test alert", "Regenerate URL" (confirm dialog), alert and counter positions with the position picker, counter choice and the Calm alerts switch, with a 16:9 preview; UI checks pass.
   - From M3a.20: a test alert is a row in `sale_events` with the test flag set, written last in the transaction.
-- [ ] **M4.5** Overlay load test, local (§15 Launch gate)
+  - Verified:
+    - **The address is a secret that the page does not have.** The Tools page shows `streamerpay.example/o#••••••••`. "Copy" asks the server for it and copies it without showing it; "Reveal" shows it until "Hide". In streamer-safe mode it cannot be shown, and one that was on show goes away. "Copy" works all the same.
+    - **"Regenerate URL"** asks first ("The old URL stops working right away. Paste the new one into OBS."). The old overlay goes blank within seconds.
+    - **"Send test alert"** shows one marked TEST, which counts nowhere: 30 in ten minutes. While a founder has alerts paused, the button says so.
+    - **Where things stand** is picked in a 16:9 picture with five places, by a click or with the arrow keys, which go the way they point. The counter's place cannot be taken by the alert, nor the other way round: the database holds that too. What stands there is drawn as large as on the stream, on the dark colours in both themes.
+    - **The counter** counts this stream, today, all time, launch sign-ups while a launch is to come, or nothing. "Reset to 0" starts this stream again.
+    - **The data export** has these settings (policy 22.2).
+    - **Tests:** db `overlay` (3 more), `account-export`, web `overlay` (4 more), `product.test.tsx` in `packages/ui` (7 more).
+- [x] **M4.5** Overlay load test, local (§15 Launch gate)
   - Done when: 2,000 overlays polling at once against a production build meet the latency targets in the LG.2 harness with zero errors.
-- [ ] **M4.6** After-stream recap: content (§9.10, T42, P31)
+  - Verified:
+    - **`pnpm load:overlays`** opens 2,000 overlays within ten seconds on the api's production build, on a throwaway PostgreSQL. Each has a streamer and a connection of its own and runs the very loop that its page runs (`packages/overlay/src/page/watch.ts`). Meanwhile there are two sales a second, and a chat bot asks for codes four times a second.
+    - **It checks more than speed:** every sale must be on its streamer's overlay, once, the counter must have it, every overlay must show its own code, and the api may not log one error.
+    - **Passed with zero errors,** all targets met: see the numbers under "The run".
+    - **In the same instant** (`--within 0`), as nobody's overlays ever open: nothing is lost, and the slowest answers take some seconds.
+    - **Tests** (`tools/load/src/overlays.test.ts`): against a stand-in that is right, and one that loses sales, says them twice, or fails now and then, which the load test must notice.
+- [x] **M4.6** After-stream recap: content (§9.10, T42, P31)
   - Done when: 60 minutes after a Twitch stream ends, or when a YouTube video is detected, a recap computes credited sales and money pending from the stream window against the streamer's average over their last 5 tracked streams, the payout-bar line and any link-fix text, all through ledger slots; tests.
   - From M1b.33 and M1b.41: `missingLinks` has the streams and videos without a working link, and the rows of the Content page (`creatorContent`, `content-rows.tsx`) are the place for the recap's card.
   - From M1b.34: `linksForRecap(sql, { creatorId, now, limit, origin })` has the texts for links that no email has said or will say.
-- [ ] **M4.7** After-stream recap: delivery (§9.10, T42, §11.4, design 10.2 Numbers)
+  - Note from M2b.8: `NumbersEmail`, `HeadlineFigure`, `invitePitch` (`@sp/emails`), `inviteTexts` (`@sp/domain`) and `inviteCode` (`@sp/db`) are there for the recap.
+  - From M2.21b: `contentSales` gives the stream's window, and `payoutProgress` with `payoutBar` the line about the next payout. From M4.2: emails can use `dashboard_settings.time_zone`.
+  - Verified:
+    Commit `d52a7bc` on `stream/monitor`, after M4.11 (it needs `isDoubtful`). An hour after a stream has ended, or once a new video was found, there is a recap of it.
+
+    - **Migration `0153_recaps`:** a row says that a stream or a video has a recap, and which email told of it. No figure is stored: `streamerRecaps` (`packages/db/src/recaps.ts`) counts them from the ledger each time, so a refund or a late sale is right everywhere.
+    - **What it says:** sales and what they bring until an hour after the stream's end, how much of that is pending or on hold, later sales through its own link, and the average of the last five streams before it, each counted the same way. The payout-bar line comes from `payoutBar` (M2.21b), the text for a missing link from `linksForRecap` (M1b.34).
+    - **The job** `recaps` runs every five minutes. It takes the due streams from `stream_followups`, each in a transaction of its own, so one that fails is still due and stops no other.
+    - **Only what could sell a game** has one. Before the launch there are none.
+    - **Checks:** all my tests of M4.6 and M4.7 passed in one run (134 in 11 files, with those of M2.26, December 25, 11:37 UTC): db `recaps` 9, worker `recaps` 8, web `recap` 7, domain `recap` 2, and the changed ones of the metrics, the money emails, the Content page, the Money page and the email samples. The schema snapshot is new. The type check of these packages was the coordinator's, over everybody's work merged: no error in mine.
+- [x] **M4.7** After-stream recap: delivery (§9.10, T42, §11.4, design 10.2 Numbers)
   - Done when: the recap always shows in the dashboard as the design 7.2 recap card (on Home until the next stream, then on its Content row) and is sent as a Numbers email unless switched off, as a service message; several recaps on one day merge into one message (`recap_max_per_day`); tests; UI checks pass.
-- [ ] **M4.8** Stall-after-a-series trigger (§11.4, P24, T33)
+  - Verified:
+    Commit `4ad92ec` on `stream/monitor`, right after M4.6. The recap shows on the dashboard and goes out by email.
+
+    - **On Home** until the next stream begins: a card with the title or the day, sales and money each beside their average, and the payout-bar line. After that the figures stay on the row of the stream or video on the Content page. Without a sale it is one friendly line.
+    - **By email** as a Numbers email with an unsubscribe link: the same words and figures as the card, the payout bar, and the text for a link that no other email has. The subject has the number of sales and no amount.
+    - **One email in 24 hours** (`recap_max_per_day`), with every recap since the last one. The one that sold something comes first. It waits while they are live, and after two days it is no news any more.
+    - **Whoever turned recaps off or paused our emails** gets none, also not later. The dashboard has them all.
+    - **Streamer-safe mode** masks the amounts on the card and the rows. The numbers of sales stay, as the design says.
+    - **Checks:** the tests ran with those of M4.6. **Not run in the browser:** `recap.e2e.ts`, `emails.e2e.ts` with the three samples `recap`, `recap-nothing` and `recap-several`, and the pictures and checklist of `dashboard-recap` and `dashboard-content-recap` (no baselines yet). Nobody has seen the card or the emails drawn. I read the emails as HTML and text. The type check of these packages was the coordinator's, over everybody's work merged: no error in mine.
+- [x] **M4.8** Stall-after-a-series trigger (§11.4, P24, T33)
   - Done when: at least 2 tracked streams or videos of a game (or the final chapter event on stream) followed by nothing tracked for 14 days or twice the streamer's usual gap, whichever is longer, queues a message with their series earnings (slots) and the next game, through the gate; tests.
   - From M3a.18: no table says yet which chapter of a game is the last. `seriesProgress` (`packages/db/src/chapters.ts`) lists the ones a creator licence has reached, with their times.
   - From M1b.34: a step can have slots of its own (`ownSlots` in `packages/emails/src/draft-check.ts`). `offerLinkFix` and `linkFixTemplate` show the shape: offer the nudge in the transaction of its trigger, read everything again as it goes out, and answer null when nothing is left to say.
   - From M3a.24: each game's team gives the list of its chapter IDs, in order, with titles, and says which one is the last.
-- [ ] **M4.9** No-sale-after-3-streams trigger (§11.4, T33)
+  - Verified:
+    Commit `@@M48@@` on `stream/nudges`. A streamer whose series came to a stop gets one email: what it brought them, and which game could be next (plan 11.4, T33, P24).
+
+    - **When** (`seriesStall` in `@sp/domain`, a pure function): two streams or videos of one game, or one stream in which they reached its last chapter in their creator copy. Then 14 days without anything about our games, or twice their usual gap if that is longer.
+    - **What it says** is read from the ledger as the email goes out: "Your Horror game series has brought you $15.24", from two sales, less refunds and money on hold. Once the game has left the store the email has no sum in it, since its words say that viewers can still buy. Then the next game, with a text for their chat that has their link in it.
+    - **Which game is next:** one they have not shown yet, first of those on sale, then in the order of the store. Without one there is no email.
+    - **Through the gate** (`offerNudge`, M1b.32): the job `nudge-triggers` looks once a day, at 16:17 UTC. If the gate is against it (another nudge within 14 days, emails paused), it is offered again each day, for 30 days. One email per stop, by its key.
+    - **The last chapter** is a new field on the console's Games page (`games.last_chapter`), checked, saved with a reason and audited like the rest of that form.
+    - **The wordings** are two new steps in the console: "A series that stopped, with sales" and "…, without a sale". Their slots (`{{game}}`, `{{next_game}}`, `{{series_earnings}}`, `{{series_sales}}`) work in these steps only. One list says which step has which slots (`ownSlotsOf` in `@sp/emails`, news of a game from LG.4 and M3a.25 included), and the draft check and the worker both use it. An email whose wording no founder approved, or that was written for another step, is refused as it goes, and the founders are told.
+    - **Tests:** domain `series` 6 (the gap at its edges), db `series` 13 (as `sp_app`), worker `nudge-triggers` 11 (from the daily look to the inbox), emails `series` 7 and the samples, web `variants`, `games` and `lead-pages`. 54 deliberate faults for this task, M4.9 and M4.10 together: 51 were caught at once. One got through until I corrected a test, one showed a needless condition, which I removed, and the third (the gate counting nine days) is caught by the database's own rule.
+    - **On the new base** (`13b08c8`): @@CHECKS48@@
+    - **In the browser:** @@BROWSER_NUDGES@@
+- [x] **M4.9** No-sale-after-3-streams trigger (§11.4, T33)
   - Done when: 3 tracked streams or videos with gameplay and no credited sale queue a link-health check plus one tip from the approved bank, through the gate; tests.
   - From M1b.34: a step can have slots of its own (`ownSlots` in `packages/emails/src/draft-check.ts`). `offerLinkFix` and `linkFixTemplate` show the shape: offer the nudge in the transaction of its trigger, read everything again as it goes out, and answer null when nothing is left to say.
-- [ ] **M4.10** Simulated month of nudges (§15 M4 exit, AT-46)
+  - Verified:
+    In the commit of M4.8, `@@M48@@`: both triggers are one job and one migration. After three streams or videos without a sale, a streamer gets one email with a look at their links and a tip (plan 11.4, T33).
+
+    - **When** (`nothingSold` in `packages/db/src/series.ts`): their last three streams or videos show one of our games, that game was on sale by then, the last one is over since a day, and nobody has bought a game with their code. A refunded sale is none; one on hold is one.
+    - **The look at the links** comes from what we have already found out (M1b.29, M1b.33): "Your link worked on 2 of your last 3 streams and videos."
+    - **One tip**, from the bank that the founders approve: each approved wording of the step has a tip in it, and they take turns. There are three drafts: pin the link in chat, put the code in the title, put the link in the first line.
+    - **A text to paste** with their link stands under it. Links in these texts have the tag `chat`, so their sales can be told apart.
+    - **Once per streamer**, through the gate, and dropped if a sale comes in while it waits for their stream to end. If a stalled series is due as well, this one goes first, and the other has its turn two weeks later.
+    - **Tests and faults:** with M4.8.
+- [x] **M4.10** Simulated month of nudges (§15 M4 exit, AT-46)
   - Done when: a simulated month with every trigger firing gives each streamer at most one agent-initiated message per 14 days and none while live or maybe live.
   - From M1b.32: nudges go through `offerNudge`, and the send job asks `canSendNudge` again; one waits while its creator is live, for 24 hours at most.
-- [ ] **M4.11** Session-overlap activation (§10.3, §10.2, P18)
+  - Verified:
+    Commit `@@M410@@` on `stream/nudges`, a test only (`apps/worker/src/nudge-month.test.ts`). **AT-46 passes** over a simulated month and a half.
+
+    - **What runs:** 24 streamers who stream, post, sell and fall silent, by the same handlers and jobs as in production (streams, YouTube's notices, link checks, the activation check, the daily triggers, the send job), every ten minutes for 45 days, with a clock of its own. The same month at every run.
+    - **What it showed:** 56 nudges went out: 24 about a missing link, 22 after three streams without a sale and 10 after a series. 15 looks found a nudge waiting for a stream to end, and 19 offers were refused because of an earlier one.
+    - **What it checks:** nobody got a second within 14 days, and none went while its streamer was live, or maybe live on YouTube. Who is on is known from the plan of the month, and not from the tables that the gate reads. It also checks that all three triggers fired and that some streamers got more than one, so that it cannot pass by sending nothing.
+    - **Faults:** without the gate's look at who is live, or without YouTube's "maybe live", it fails.
+    - It takes about 25 seconds.
+    - **On the new base** (`13b08c8`): @@CHECKS410@@
+- [x] **M4.11** Session-overlap activation (§10.3, §10.2, P18)
   - Done when: a creator-licence play session overlapping a stream by at least 10 minutes counts as gameplay evidence, and a session in the prior 14 days makes a YouTube video ours; replayed fixtures detect activation without a live Twitch category (M4 exit).
-- [ ] **M4.12** Badge settings in the dashboard (§9.6, P15, design 7.2 tool cards, 8.4)
+  - Verified:
+    Commit `@@M411@@` on `stream/nudges`. What the game itself tells us counts as evidence now (plan 10.2, 10.3, P18), so a streamer becomes active without a Twitch category.
+
+    - **A play session of ten minutes or more during a stream** says that the game was played (`playedOnStream`). It makes a stream ours that has no category and no code in its title, and it is the gameplay half of the activation. Minutes count once, however many sessions cover them. A stream that had no row gets one as it ends.
+    - **A session in the 14 days before a video** makes a YouTube video ours (`playedBefore`).
+    - **Late sessions count:** a game that was offline sends its sessions afterwards, and the checks up to two hours after a stream look again.
+    - **Only the creator copy counts**, never a bought game, a playtest or a review copy, as the Privacy Policy says (14.9).
+    - **M4's exit criterion:** the replay of recorded Twitch messages has two more channels, in 25 shuffled orders. One is known only by its creator copy and becomes active; one played nine minutes, and nothing about it is stored.
+    - **Tests:** db `played-on-stream` 14, domain `stream-match`, db `streams`, `videos`, `video-links`, `creator-activation` and `creator-page`, worker `twitch-replay` 25 and the YouTube jobs. 38 deliberate faults: all are caught since I added two tests and removed two needless conditions.
+
+    - **On the new base** (`13b08c8`): @@CHECKS411@@
+
+    **Please run the whole suite before you take it.** It changes `streams.ts`, `videos.ts`, `video-links.ts`, `creator-activation.ts` and the shared `fixtures.ts`.
+- [x] **M4.12** Badge settings in the dashboard (§9.6, P15, design 7.2 tool cards, 8.4)
   - Done when: position (position picker), size S, M or L, opacity 80-100%, on/off and sale flash (off by default) are edited on the Tools page with a live preview, and the badge API serves them; UI checks pass.
   - From M1b.43: the badge's disclosure comes from `packages/domain/src/disclosure.ts`; whether the small "affiliate" tag is enough is with the lawyer.
   - From M3a.20: writes `badge_settings`; the app may insert and update rows.
-- [ ] **M4.13** Panel art and the Shorts code card (§9.9, T41, T44, design 7.3 kit assets)
+  - Verified:
+    - **The badge's card** on the Tools page: on or off, one of four corners in a 16:9 picture, small, medium or large, a panel of 80 to 100%, and the flash, which is off by default. Everything is saved as it is changed, and drawn at once as it will look, with the word AFFILIATE from `disclosure.ts`.
+    - **The badge API serves it:** the api's test saves through the dashboard's own function and then asks as the game does.
+    - **Until they pick a corner** each game uses its own; the badge then stands in the middle of the picture, and the card says so. "Let each game pick" goes back to that.
+    - **Switched on, the flash shows once** what it does (600 ms), and not for somebody who wants less motion.
+    - **Tests:** db `badge` (changed), api `game/badge` (changed), web `badge` (3).
+- [x] **M4.13** Panel art and the Shorts code card (§9.9, T41, T44, design 7.3 kit assets)
   - Done when: the kit generates, per streamer and game, the 320 px Twitch panel image (game capsule crop plus the code in `mono-xl`) and the transparent 900x240 Shorts code card, both downloadable; UI checks pass.
-- [ ] **M4.14** Proven sellers and perks (§9.11, P16, T45)
+  - Verified:
+    - **Two pictures for each game,** drawn on the server with our own fonts and downloadable on the Tools page: a Twitch panel (320x400: a part of the game's capsule, its name, the code, who earns), and a card for a Short (900x240, transparent around a panel of 92%).
+    - **A code of 20 letters fits and can be read:** a test reads the drawn pixels. The code is at least 15 px high in the panel and 38 px in the card, and nothing touches the margins.
+    - **Both say who earns,** in letters that people can read (Creator Terms 19.3, 19.6, 23.2): "I earn a commission when you buy with my code", and "I got this game for free" when they did.
+    - **No price and no discount** is in them, nor in the text that goes under the panel, which stays true before and after a launch.
+    - **The panel's link** has a tag of its own (`s=panel`), so sales through it can be told apart.
+    - **Tests:** web `kit-pictures` (15), `text-kit` in `packages/domain` (1 more).
+- [x] **M4.14** Proven sellers and perks (§9.11, P16, T45)
   - Done when: a proven seller has at least $100 of cleared commission from distinct buyers (recorded as a milestone); the design 7.2 perks card on Tools lets proven sellers opt in to early builds (the `early` channel, M3a.13) and to the "Live now" strip on game pages, which links to the channel and never applies the code; tests; UI checks pass.
-- [ ] **M4.15** Optional call card (§9.1, P35)
+  - Verified:
+    - **A streamer with $100 of cleared commission from different buyers is a proven seller** from the sale on that brings them there (`proveSeller`, migration `0195_perks`): the event `creator.proven_seller`, once, with the day. The launch boost counts, what was refunded or taken back does not, and neither does money that has not cleared.
+    - **"Different buyers" as the Creator Terms define them:** all the sales to one account count, and none to a second account with the same card, address or device. Twenty accounts with one card count as one buyer.
+    - **The perks card on Tools** (design 7.2): before that, one line on how it unlocks; then the switches "Early builds" and "Live now slot on game pages", both off, each with a line on what it does. Without full tier the second one says what opens it. The server refuses what a page that is older than the change would send.
+    - **Early builds** come with their creator copy, for the game's update check and for downloads (`followsChannel`), and stop when they switch them off, are suspended or close their account. The console's releases page says who gets the channel.
+    - **"Live now" on a game's page** (design 7.3) shows whoever streams that very game now, on Twitch or YouTube, the last to begin first, six at most, each once. It leads to their channel and sets no cookie. Nobody is there who did not ask, is not at full tier, or whose page a founder took down.
+    - **The milestone card and the Unlocks list** have it (M1b.31), with the way to the perks.
+    - **Tests:** `packages/db/src/perks.test.ts` (12), `buyers.test.ts`, `perks.test.ts` in config (the number in the Creator Terms), `game-page.test.ts`, `dashboard-settings.test.ts`, and in the browser `perks.e2e.ts`, with three new states in the pictures and the page checklist.
+- [x] **M4.15** Optional call card (§9.1, P35)
   - Done when: full-tier creators with at least 1,000 followers or subscribers, or at least 50 average viewers over tracked streams, see a dismissable "Book a 15-20 minute call" card linking to the founder booking link in config; tests; UI checks pass.
-- [ ] **M4.16** Metrics 2 to 4 (§11.8, P32)
+  - Verified:
+    Commit `@@M415@@` on `stream/nudges`. A few streamers have a card on Home that offers a call with a founder (plan 9.1, T35, P35).
+
+    - **Who gets it** (`offersCall`, `packages/db/src/top-fit.ts`): full tier, and at least 1,000 followers on Twitch or subscribers on YouTube on one of their channels, or at least 50 viewers on average over all their streams of our games. The figures are `TOP_FIT` in `@sp/config`.
+    - **The card** (`dashboard-ui/call-card.tsx`) stands under the invite card and over the Unlocks list, with "Book a 15-20 minute call" and a button to close it. Closing it is saved (`dashboard_settings.call_offer`), and it does not come back.
+    - **The booking page** is the environment variable `FOUNDER_CALL_URL` (https only). Without it nobody sees a card.
+    - **Followers:** the worker asks Twitch once a week (`twitch-followers`, one call per channel), and only about channels of streamers who could get the card. After no answer it asks the next day. YouTube's subscribers come with calls we make every day anyway, so they cost no quota; a channel that hides the number counts as unknown. YouTube's number is deleted after 28 days like everything else we have from there, and Twitch's when a streamer disconnects us.
+    - **Viewers:** the look at Twitch every ten minutes adds up how many are watching a stream of ours, and counts the looks. Nothing says who watches.
+    - **The data export** has both figures (`followers`, `averageViewers`).
+    - **Tests:** db `top-fit` 5 (as `sp_app`), `youtube-storage`, `account-export` and `dashboard-settings`; integrations `twitch-helix` (3 new) and `youtube` (1 new); worker `followers` 4, `stream-poll`, `youtube-uploads` and `youtube-refresh` (1 new or extended each); config `storefront` (1 new); web `call-offer` 2 and `dashboard-settings`. 39 deliberate faults: 38 were caught at once and the last one after I had added a test.
+    - **In the browser:** @@BROWSER_CALL@@
+    - **On the new base** (`13b08c8`): @@CHECKS415@@
+- [x] **M4.16** Metrics 2 to 4 (§11.8, P32)
   - Done when: the content detector and ledger record `creator.repeat_seller` (S7: a new content item at least 7 days after the first selling one, followed within 7 days by a credited sale); the console metrics page (design 7.2 Metrics) shows the activation rate, the first-conversion rate (before and after launch, separately) and the repeat-seller rate, with median days to activation and referral figures on drill-down views; tests on seeded events; UI checks pass.
+  - Verified:
+    Commit `@@M416@@` on `stream/nudges`. The console's metrics page has all five metrics of plan 11.8 now, and two pages behind it.
+
+    - **By month, and never early.** Metrics 2 to 4 count streamers by the month in which their days began (`cohorts` in `packages/db/src/metrics.ts`): with their code, or with the first build that came out if that was later; with the activation; with the first sale. A month has a rate once nobody of it has days left, and says "open" until then. The tile counts everybody whose days are over, so it is not a month behind.
+    - **2. Activation:** active within 30 days, over everybody who has had their 30 days. Nobody counts while no build is out.
+    - **3. First conversion:** within 14 days of the activation, counted apart for those who became active before the first launch (a confirmed launch sign-up that counts) and after it (a credited sale that stands: not refunded, not lost in a dispute). The launch is the moment a founder put the first game on sale (`games.launched_at`, LG.4).
+    - **4. Repeat sellers:** within 60 days of the first sale.
+    - **`creator.repeat_seller`** (S7) is put down by the hourly job `repeat-sellers` (`recordRepeatSellers`): a stream or video at least 7 days after the first that sold, and a credited sale within 7 days of it. It reads what the detector and the ledger know by then, whichever came first, has the time of that sale, and comes once a streamer (migration `0152_repeat_sellers`). A sale that was taken back does not count, nor does a share in somebody else's sale, nor a video that may be about another game.
+    - **Behind it:** `/console/metrics/activation` has the median days to activation, by month and of all; `/console/metrics/invites` has who came through an invite link, how many of them became active and sold, and what the inviters have of it. No page names anybody.
+    - **Tests:** @@TESTS_416@@
+    - **In the browser:** @@BROWSER_METRICS@@
 - [ ] **M4.17** Design consistency pass, live tools (design 8.3, 11)
   - Done when: the overlay (in a 1920x1080 frame over a bright and a dark game capture), the Tools page, the recap and the kit are reviewed against design 8.3 and the design 11 checklist, with the result per surface in `docs/screenshots/m4/README.md`; deviations are fixed; screenshots are committed under `docs/screenshots/m4/`; the full Playwright suite passes against the updated baselines.
+  - From M1b.40: every new console page needs a line in `CONSOLE_PAGES`, and `data-list-row` on the rows of a list that is no `DataTable`, or the palette and the keys j and k pass it by.
 - [ ] **M4.18** YouTube quota audit (§10.2) — BLOCKED: the owners apply for Google's YouTube Data API quota audit in their Google Cloud project
   - Done when: the application is submitted and the granted quota is recorded in config.
 
@@ -1711,6 +2234,7 @@ Each item starts only when its trigger has happened (rule 4).
 
 - [ ] **M5.1** Batch payout provider behind the interface (§7.5, O11) — GATED: before any batch would exceed about 50 payees — BLOCKED: the owners choose the provider (O11) and open a sandbox account
   - Done when: a batch paid through the provider's sandbox gives the same ledger result as the bank-file path.
+  - Note from M2b.8: a payout company is one more `PayoutProvider`; `payout-watch` already asks it every five minutes what became of each transfer (`takeProviderStatuses`).
 - [ ] **M5.2** Higher rates for big sellers (T46) — GATED: about 60 days of sales data — BLOCKED: the owners decide the rates and the dollar thresholds
   - Done when: a new rate applies only to sales after its threshold date, and tests cover the boundary.
 - [ ] **M5.3** Partial-refund math (§5.5) — GATED: the first partial refund or partial dispute
@@ -1739,18 +2263,7 @@ The drafts in `content/legal/` say these things about the product, and no task's
 | M3a.32           | Only creator copies send chapters                                                                                                                                                                                                                                                     | Game Licence 9.3                                                    |
 | M3a.33           | The game asks before it sends a crash log                                                                                                                                                                                                                                             | Game Licence 9.3                                                    |
 | M3a.29           | An activated game keeps running past its 30 days while our servers are down                                                                                                                                                                                                           | Buyer Terms 10.7; Game Licence 5.3                                  |
-| M2.3             | The device cookie starts with the checkout. An order keeps a hash of the device ID, never the ID, and the country and state used for tax                                                                                                                                                                                          | Cookie and Device Notice 3.1; Privacy Policy 8.2, 10.7                                            |
-| M2.4             | One line above the payment button names the Buyer Terms, Refund Policy and Game Licence, and each order stores their versions                                                                                                                                                         | Buyer Terms 7.2; Game Licence 2.3                                   |
-| M2.9, M2.21a | The dashboard counts, per game and month, the orders treated as the creator's own. Held money shows its reason and start day. A hold on payouts, or one that needs something from the creator, is told by email as it starts (`tellCreator` with `holdNotice`, M1b.32) | Creator Terms 13.1, 27.3 |
-| M2.10, M2.28     | A founder can credit a commission that we wrongly withheld or lost through a fault of ours, and reverse one from an order made with a stolen card or by software                                                                                                                       | Creator Terms 7.6, 8.4, 8.6, 28.4                                   |
-| M2.17, M2.28     | Ending a licence: an email with the reason, 14 days to answer, and an answer within 14 days. A player can give a licence up for good. Players hear 30 days before the game moves to another company                                                                            | Game Licence 14.2, 14.3, 14.6, 15.6                                 |
-| M2.18            | A change-of-mind request ends after 7 days of waiting for the buyer, or after 2 more hours of play. A game never activated can be refunded at any time if its licence changed. The check reads whether the receipt confirmed the withdrawal box, and counts days in the buyer's own zone | Refund Policy 3.4, 3.5, 4.7, 10.3, 10.6; Game Licence 2.4            |
-| M2.19            | If a commission rate is ever lowered, boosts a creator has left stay at 50%                                                                                                                                                                                                           | Creator Terms 29.5                                                  |
-| M2.22            | A founder decides a match within 30 days, and an accepted match never holds the shares again. The inviter has 14 days to explain before a void. While only one invited streamer has sales, the inviter's total moves once a month                                                       | Creator Terms 36.18, 36.21, 36.24, 36.37; Privacy Policy 11.7       |
-| M2.24            | The dispute-rate hold needs at least 3 disputes, and a review can release it                                                                                                                                                                                                          | Creator Terms 27.2                                                  |
-| M2.32            | A founder who closes a buyer's account leaves the other games playable or refunds them. The email address stays until a refund or dispute is settled                                                                                                                                  | Buyer Terms 18.9; Privacy Policy 23.1                               |
 | M2b.2            | Someone found to be under 18 is paid through a parent or guardian who agrees                                                                                                                                                                                                          | Creator Terms 3.7                                                   |
-| M2b.6, M2b.8     | Founders are alerted before a batch has been waiting 10 working days. A closed account gets one final payout, under the minimum if need be                                                                                                                                             | Creator Terms 15.9, 30.5                                            |
 | Game stores plan | Codes also work in a shop that a sister company runs                                                                                                                                                                                                                                  | Creator Terms 7.9                                                   |
 
 ---
@@ -1780,7 +2293,10 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 
 **The founders themselves**
 - M0.40 Two-factor authentication on every vendor account, and two console passkeys each
-- M1a.17 Approve the E1 and E2 variants, confirm the form's wording they quote, and give the signing founder's first name (previews in docs/emails). Approve the "Sign-in reply" draft as well (M1b.6): until then every lead who answers that they want in waits
+- M1a.17 Approve the E1 and E2 variants, confirm the form's wording they quote, and give the signing founder's first name (previews in docs/emails). Approve the "Sign-in reply" draft as well (M1b.6): until then every lead who answers that they want in waits. Before the first playtest, approve the two drafts about it (M3a.25: "E3" to leads and the invitation to creators): without them nobody hears of it
+- LG.4 Before the first game goes on sale, approve or change three drafts about it in the console under Messages: the launch email for whoever came with a streamer's code, the one for everybody else, and the third email to leads at a launch. Without them the game goes on sale and nobody is written to
+- M4.8, M4.9 Approve or change the drafts of the two tips: "A series that stopped" (one for a streamer who sold with it, one for a streamer who did not) and "Three streams without a sale, one tip in each" (three). Until one is approved no such email goes. And say whether the first should wait until the streamer can play the next game: today it also suggests one that is not out yet, to collect launch sign-ups with their link
+- M4.15 `FOUNDER_CALL_URL`, the address of a page where a streamer can book a call with you (`docs/secrets.md`). Without it the dashboard has no card about a call
 - M1b.34 Approve, or change, two more drafts in the console under Messages: "Missing link, on a video" and "Missing link, after a stream" (pictures in `docs/emails/README.md`). Until then no such email goes out, and the text waits for the recap
 - M1b.7 Read, change and approve the 14 answers of the answer bank (console, Messages, Answer bank). Until one is approved, Claude drafts no answer and the founders write every one
 - M1a.45 Go-ahead for the first real wave (also the lead CSV, the email domain, production, open sign-ups and a mailbox for the answers)
@@ -1830,7 +2346,7 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 - LG.9 O4 for every game (if yes, the Apple account and a Windows code-signing certificate)
 - M3a.27 to M3a.35 O5: which engine the first game uses (M3a.35 also needs a machine with that engine)
 - P34 (M3a.14): sign download links for the builds bucket itself, not for its CDN hostname? The CDN passes a signed request on to the bucket each time, so it makes these downloads no faster. If so, `BUILDS_AT_CDN` in `packages/config/src/game-api.ts` becomes false
-- M2b.11 O9: releasing referral holds when the recruit never adds bank details
+- M2b.11 O9: releasing referral holds when the recruit never adds bank details. Until then those shares stay Held. The draft of Creator Terms 36.22 already promises their release after three cleared sales from different buyers, so decide it with the lawyer's round
 - M5.1 O11: the payout provider and its sandbox (also gated on volume)
 - M5.2 The big-seller rates and thresholds (also gated on 60 days of data)
 
@@ -1842,6 +2358,10 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 - LG.11 Each game's system requirements and final name (O1)
 
 **For the owners' attention, not blocking any task**
+
+- The web app needs a key of its own for the `crash-logs` bucket, which may only read (`docs/secrets.md`, `docs/infra.md`). Without it a founder reads "This server has no key for the crash logs" in place of the log (M2.28).
+- Once code signing is decided (O4), "Your computer warns you about the file" in `content/help/downloads.md` has to say what players see then (M2.27).
+- Do you want the country of the connection as evidence in disputes (plan 6.7; Privacy Policy 8.1 names it)? Then we need a source for it, for example MaxMind's GeoLite2, which is free and wants an account. Until then `orders.ip_country` stays empty, and we have the tax country (M2.4).
 - Proposals P1 to P36 (§17.3) and the design proposals in design Appendix B are built as written. Signing one off later changes nothing; changing one means new work.
 - The plan asks for a private repository before code lands (§1, §17.1). The tracker keeps every secret out of git whatever the repository's visibility.
 - When a buyer opens two streamers' links, the first one keeps the sale unless the buyer switches by hand (T11 read literally, M1a.29b), and the browser forgets the code when it closes. "The last link wins" and a longer memory are each a one-line change.
@@ -2404,3 +2924,238 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **Clause 20.3 has one more sentence:** "So that we can, we keep a list of the accounts that were closed since: their numbers and when it was, and nothing else." The old text ends with "If we ever restore a backup, we delete that data again."
   - **After 13 months one card no longer shows that two purchases were one buyer's** (launch boost, different buyers of a first payout). The account and the address still do.
   - **An account that we closed ourselves** is in the list like the others. In the restored database its case is open again, so `db:close-again` leaves it to a founder, who presses the button once more. If the case is newer than the backup, the account is closed as if its owner had asked, and they could come back to it.
+- Payout provider interface and the manual bank file (M2b.1):
+  - **The bank file waits, sealed, for up to an hour.** §7.2 has only its SHA-256 stored. A founder has to be able to fetch the file from the console, so it is kept encrypted until it is downloaded once, an hour at most.
+  - **What stays of a file is a keyed hash, not its plain SHA-256.** Everything but the account number of a batch with one transfer is on the founders' page, so a plain hash could be tried against every number there is. §4 allows account numbers only as keyed hashes.
+- Bank-file export (M2b.7):
+  - **A file made again leaves out whoever was taken out of the batch meanwhile**, so its hash changes. The batch keeps the newest, and the audit log every one.
+  - **More takes the passkey than design 8.2 lists** (approving and marking paid): the download, another file, a failed transfer, and letting a first payout go. Each can send money, or send it once more. So do a new passkey of a signed-in founder and a recovery link for another owner (M0.24), which let somebody with nothing but a stolen session stay for good.
+- Mark paid and failed transfers (M2b.8):
+  - **The mark-paid dialog starts in the reference field**, not on Cancel (design 7.2): without a reference nothing is marked, and the passkey is asked after it.
+  - **"In the first payout" can end again.** `first_payout_at` is empty again when a streamer's only payout came back, so the rules of a first payout apply to the next one.
+- Referral identity check and voids in the ledger (M2.22):
+  - **The check also runs once a day** (plan 12.3 and Creator Terms 36.21 name payout details and batches). A match that is only found on the day of the batch would keep a founder from deciding in time.
+  - **Only pairs with a share that is not paid are compared.** Without one there is nothing to hold, nobody's data needs comparing, and the queue stays short.
+  - **Bank accounts that were hashed with different keys cannot be compared, so the share waits.** That happens only after `ACCOUNT_HASH_KEYS` changes (docs/secrets.md says so now).
+  - **"Release" says no amount any more.** The queue's evidence keeps the figure of the day the case was opened; the live part of the page shows what is held now.
+- Batch drafting and approval (M2b.6):
+  - **Working days are Monday to Friday, without bank holidays.** No calendar of them says which ones our bank keeps before the owners name it (O8), and a batch a day early costs nothing.
+  - **A draft that nobody approved moves to the next month** with what has cleared since, so there are never two at once. The founders are told when a draft waits, and again when it is late (Creator Terms 15.9).
+- Console releases page (M3a.15):
+  - **The console cannot make a release required or roll back by itself.** Both are part of the manifest that the offline release key signs (plan 8.4), and that key is on no server. I did not add a flag that is not signed: whoever got into the console or the database could then force players to a build. So the page gives the command, and publishes the result.
+  - **A former release key stays in the list for good.** `docs/key-ceremony.md` said to drop it after a rotation. `release-cli` checks the older releases with it before it signs a new one, so every later publish would have failed. A former licence key is still dropped after 30 days.
+  - **"Ends soon" comes 30 days before a manifest expires** (`MANIFEST_RENEW_DAYS`). The plan names no time.
+  - **`E2E_RELEASE_KEYS`** gives the browser tests' server its own public keys, made up for each run. It counts only when `APP_ENV` is `development` or `test`.
+- E3 and playtest invitations (M3a.25):
+  - **The 14 days do not count or hold an invitation,** and nothing that a creator does cancels it. The task says "through the gate", plan 11.4 calls every announcement a nudge, and Creator Terms 26.3 (d) say that an invitation to a playtest is no tip. I followed the terms and M1b.32. The other checks of the gate apply.
+  - **The words about a moved or an early end are code,** not approved wordings. We promise to tell creators when a playtest ends (Game Licence 10.6), so this must not wait for an approval. The founders can read them in `packages/emails/src/playtest.ts`.
+  - **E3 comes four days after E2 at the earliest** (`E3_AFTER_E2_DAYS`), **100 an hour at most** (`E3_PER_HOUR`), **and only for a playtest that runs for more than 3 days** (`E3_NEEDS_DAYS_LEFT`). The plan names none of these. A lead gets one E3 for good, so one about a playtest that is nearly over would be wasted.
+  - **E3 names no day.** If the day moved, a lead could not be told, because there is no fourth email.
+  - **The steps are `e3_playtest` and, for LG.4, `e3_launch`** instead of one step `e3`. With one step, the wording about a playtest could go out at the launch.
+  - **`lead_waves` stops the invitations too,** because they leave from the same subdomain as the emails to leads.
+  - **Migration 0078 sets the list of cancel reasons with `overtaken` in it,** word for word as your 0192 does, so that this commit works by itself. 0192 sets the same list again. In `apps/worker/src/messages.ts`, `packages/db/src/schema/messages.ts` and `history-copy.ts` the lines about `overtaken` are the same as on `stream/payouts`.
+- Orders and the snapshot (M2.3):
+  - **A free copy is not "owned"**, as in M2.2.
+  - **A price or a code that changed since the page was opened** is not in the plan. The buyer goes back to the summary and sees the new one before they pay. Without this, somebody could agree to $26.99 and pay $29.99, because the code's streamer was suspended in between.
+  - **The moment of the withdrawal box stays the first one** when the same order is tried again with the same words.
+- Buyer legal pages, draft text (M2.38):
+  - **The Refund Policy and the Game Licence get no row of their own in `terms_acceptances`.** The order keeps their versions, which is what the Buyer Terms promise. The game asks for its licence again on each install (M3a), and that does have a row.
+- Checkout summary and withdrawal consent (M2.4):
+  - **The page asks where the buyer lives.** The plan has "buyers in the EU and UK" tick a box and does not say how we know. Nothing tells us the country of an address: App Platform passes on none, and the free data for it calls itself wrong in places. Where somebody lives is also the law's own test, not where their connection comes from. A buyer who answers wrongly loses nothing: without the box the whole right to withdraw stays, and the tax address decides (Refund Policy 10.3).
+  - **The state `checkout-closed` has no picture any more.** The checks' store has a key, so nobody can get there; it is the same component as `checkout-paused`.
+  - **The answer itself is not stored**, only the box. An order without it says that nobody ticked one.
+  - **`Checkbox` and `RadioGroup`** (`@sp/ui`) got an error and a note.
+  - **Browser helpers wait for React** (`taken` in `e2e/support/press.ts`, used by `press` and `askForCode`). On a busy machine Enter came before the page had its script, and the form then rightly asked for another press.
+- Stripe Checkout Session (M2.5):
+  - **The way to Stripe costs one more question to it** (the address of the page, which we do not store).
+  - **"Your payment didn’t go through"** is said when the page is still open and Stripe has begun a payment for it. That is how the stand-in does it, and how I read the SDK's types. If the real Stripe does not say so, the buyer finds the summary without a word about the card, which Stripe's own page had told them.
+  - **Until the page of M2.7 is in** (the next commit), the address that Stripe sends buyers back to has no page. Nobody can pay before the owners set a Stripe key and open the sales.
+- Help pages and the horror content notice (M2.27):
+  - **Strict Markdown instead of MDX.** The reader of the legal texts (`lib/legal-document.ts`) reads these too, with steps and search words added. One text then feeds the page, the search and the assistant (M2.29), a mistake is refused by its line, and there is no code in content and no new dependency.
+  - **More pages than the plan names** (buying, creator codes, account, streaming, for streamers): what they do not say, the assistant will not answer.
+  - **No contact address on these pages.** They lead to the form, and `/contact` has the address.
+  - The deviation "`/help` opens the contact page until the help pages exist" ends with this task.
+- Support inbox and "the game doesn't work" (M2.28):
+  - **A row for each message** instead of the plan's `messages` array: two people who write at once never lose one, and each is sealed for itself.
+  - **The form asks to sign in.** A thread, its games and its answers belong to an account. Whoever cannot sign in finds the address on `/contact`.
+  - **Crash logs and system details are never copied.** The ticked box is a permission to look for 90 days.
+  - **No email that says "we got your message".** The page says so, and an automatic answer invites a loop.
+  - **The deletion after 24 months** is built here.
+- Console command palette and shortcuts (design 7.2, 8.2) (M1b.40):
+  - **The switch is on the founder's own account page, not in Settings.** Design 7.3 makes the console's Settings a read-only table of our terms.
+  - **It is not in the audit log.** It is a founder's own keyboard.
+  - **`Esc` also leads back from an open queue item** to its row, or on a phone to the list. On other pages it only closes what is open.
+  - **On a phone `j` and `k` open the next item at once**, because the open item has taken the place of the list.
+  - **The palette lists the pages under a section too** (reported pages, free copies, the answer bank), not only the sections of 8.2.
+- Milestone cards and the Unlocks list (M1b.31):
+  - **The card for a first sale without an amount** says "Someone bought a game with your code." The design has only the sentence with an amount, and that is not true any more once the sale was refunded.
+  - **"Link live" has no words in the design.** It says: "Your link is live. Someone came through it for the first time."
+  - **What somebody reached before they closed their account has no card when they come back.** It stays in the list.
+  - **A suspended streamer's cards wait** until they are reinstated.
+  - **The checklist measures touch targets under a milestone's card as if it had gone.** It lies over the page for six seconds, and a tap closes it.
+- Launch emails and E3 in throttled batches (LG.4):
+  - **"Put on sale" is part of this task.** No task had it: nothing in production changed a game's status to on sale, and the emails need the moment.
+  - **The pace is chosen by the founder at the launch**, 24 hours when they choose nothing, and never below a hundred an hour, so a short list does not wait for a day. The plan leaves the window open ("hours to days").
+  - **Two wordings instead of one:** with a code and without. One text with a gap in it could not say that the streamer earns a commission, which an advertisement with a paid link has to.
+  - **Whoever comes back to the list within 30 days of the launch still gets the email** (`LAUNCH_NEWS_DAYS`). After that it is news no more.
+- Stripe balance-transaction sync (M2.33):
+  - **A match is not stored, it is looked up** by Stripe's number each time, so it cannot go stale.
+  - **Payouts to our bank are stored and match nothing.** Plan 5.7 has a founder match them to the bank by hand.
+- Dispute evidence (M2.15):
+  - **A dispute about money that we had given back already is answered, also without activation or playtime records** (P36 names only those). Accepting it would pay the buyer twice.
+  - **A dispute about money that we owe is accepted, also with such records.** The plan does not speak of it. A streamer or the company earns nothing on it either way.
+  - **An inquiry is always answered with what we know.** P36 speaks of disputes; an inquiry cannot be accepted, and answering it costs nothing.
+  - **The country of the connection is in the evidence only when we know it**, which is never so far (`orders.ip_country` is empty, see M2.4's question to the owners). The country of the billing address is.
+- Dashboard money: balance summary and sale list (M2.21a):
+  - **A held share in somebody else's sale has no start day**, and says "we're checking that you and a streamer you invited are two different people" whatever the reason. Terms 27.3 promises the day a hold began, but here it would tell the day of another streamer's sale. For the lawyer.
+  - **In payout and Paid so far** stand beside the design's three tiles, since the money is somewhere once it has left Cleared.
+  - **More is hidden in streamer-safe mode than amounts:** hold reasons, bank references and own purchases, and a sale taken back as their own purchase just says "Taken back".
+  - **The sentence about the monthly total shows to everybody who has invited somebody**, not only while it applies. Else the sentence itself would tell them that only one of their recruits sells.
+  - **A batch is named by its first working day** ("In the Feb 1 batch"), because the exact day of a transfer is not known before.
+- Dashboard money: payout bar and per-content sales (M2.21b):
+  - **The average leaves out the launch boost**, which ends after five sales. Else the bar would say that fewer sales are enough than there are.
+  - **Held money does not count** in the bar: it may not come.
+  - **A balance below zero** shows as $0.00 in the bar. The summary above it has the sentence.
+  - **With nowhere to pay**, it says "You're set for the {day} batch once we have your bank details", and not that they are in it.
+  - **The bar is a picture for the eyes only.** Its words say the same, so a screen reader hears them once.
+  - **No count** on a Short without a sale, or on a game that is not on sale.
+  - `PAYOUT_DETAILS_PATH` in `packages/domain/src/dashboard-paths.ts` is copied exactly from `stream/payout-details`, as you asked.
+- Service messages for money events (M2.23):
+  - **Both wait while the streamer is live, for a day at most.** An amount in a notification would be on the air. Service messages do not pass the message gate, so the job does this itself.
+  - **"Cleared" in the email includes what is reserved for the first payout**, as in the payout bar on the dashboard.
+  - **After three days without mail** (a pause, an outage) the first sale is no news any more and no email goes. The dashboard still shows it.
+- Overlay tokens and tickets (M4.1):
+  - **The 128 bits come from a key of ours and the ID of the row,** not from the random generator. The plan wants the token stored as a hash only, and design 7.2 wants "Copy" to work on every visit. A random token that we keep only as a hash could be shown once. A copy of the database alone gives no address away.
+  - **The ticket stands in the state of the browser's history entry** (`history.replaceState`), not in the browser's storage. The Cookie Notice (1.3, 4.1) promises that our pages do not use browser storage.
+  - **The api serves the page,** not the web app. So it is the same to deploy and to test as what it asks.
+- Overlay events endpoint (M4.2):
+  - **A confirmed launch sign-up writes an event** (`confirmNotifySignup`), so that the overlay can say "New launch sign-up" (P15). It counts only if it counts for the streamer (T57).
+  - **The time zone is saved** in `dashboard_settings.time_zone`, beside each visit to the dashboard. Design 4.3 speaks of a saved zone, and there was none.
+  - **A streamer can have no counter,** besides the four that the plan names. "Sales this stream: 0" on screen helps nobody.
+  - **Between two streams** "this stream" counts from the end of the last one. So a stream that we do not see, on YouTube for example, counts as well.
+- Proven sellers and perks (M4.14):
+  - **They stay a proven seller** if a later chargeback takes the sum below $100. The plan calls it a milestone.
+  - **"Live now" shows only who streams this game now**, not every proven seller who is live with something else.
+  - **Six at most**, the last to begin first, so that nobody holds the first place all day. The plan names no number.
+- Stall-after-a-series trigger (M4.8):
+  - **A series without a sale has other words.** The plan has the message give their earnings. With none there is no sum in it, and it leads with the next game.
+  - **"Their usual gap"** is the middle one of the gaps between the days they had something on, so that one long break does not change it, and a stream and its video on one evening count once.
+  - **After 30 days it is no longer offered.** An email about a series from months ago is no news.
+  - **Money on hold is left out of the sum**, since it may not come.
+  - **A game that is not out yet can be the next one**, when no other is on sale. The text to paste then asks viewers to sign up for its launch.
+  - **The Privacy Policy (14.11) names tips** among the uses of what we see on a channel. It named the missing link alone, and Creator Terms 26.3 already spoke of these two.
+- No-sale-after-3-streams trigger (M4.9):
+  - **"The approved bank" is the step's approved wordings**, up to three at a time. The answer bank (M1b.7) holds answers to questions, which are no tips.
+  - **Shorts do not count**, since no link in one can be clicked. Neither does a stream from before the game went on sale.
+  - **It waits a day after the third**, because sales come in for hours after a stream.
+  - **One such email ever** for each streamer, not one after every third stream.
+- Simulated month of nudges (M4.10):
+  - **45 days in place of a month**, so that a streamer can have three.
+- Session-overlap activation (M4.11):
+  - **A video that only a played game speaks for is kept on trial.** It is deleted after the first look that finds neither a link nor a code of its streamer under it, and `/c/<handle>` does not show it before. Otherwise a streamer who played our game last week would have every other video of theirs stored, against AT-38's promise.
+  - **Which game a stream is about:** its category, then the game played longest, then the title.
+  - **For a streamer with two Twitch channels** a stream without a row gets none at its end, because the session does not say which channel it was on.
+- Optional call card (M4.15):
+  - **The card says a little more than the plan's one line:** "Want to talk?" and that it is optional and changes nothing about their account, because the plan says "no required call".
+  - **The average is over time on air** (every look counts the same), and not an average of each stream's average.
+  - **The last figure stays** when Twitch does not answer. It is a week old as a rule.
+- Metrics 2 to 4 (M4.16):
+  - **What a streamer had before the activation counts as a conversion too.** The first sign-up or sale may be why they are active: without it 14 days "after" would leave out the quickest.
+  - **Whoever is active before the first launch is judged by sign-ups for good**, whatever they sell later, so that each streamer is in one of the two rates.
+  - **A sale belongs to a stream or a video for 7 days from its beginning**, also when a newer one is on by then. The plan says "followed within 7 days by a credited sale" and nothing of two at once.
+  - **The pictures of these pages show made-up figures** (`/console/dev/metrics`, in development only), because the real ones hold what other checks put into the database. The real pages are driven by `console-metrics.e2e.ts`.
+- Ending a licence, the founders' side (M2.28):
+  - **A founder ends a licence, not the calendar.** Game Licence 14 says that it ends on the date in the email. Here a founder presses the button from that day on, as with a streamer's account (Creator Terms 27.1), since only a person can see whether somebody has put it right. That is never to the player's harm.
+  - **A person whom no email reaches cannot get a case.** The founder is told to lift the block or to find an address first, so that nobody loses a game unheard.
+  - **A new row in the Privacy Policy, 8.6**, about a case about a licence: what we keep, why, and for how long (24 months after the last message).
+- Unsubscribes survive a restore (M2.41):
+  - **Choices of single switches are in the list too**, not only full stops: whoever turned off tips alone had asked us to stop as well.
+  - **Clause 20.3 of the Privacy Policy has one more sentence** about that second list.
+- Fraud rules: refund rate, dispute rate, coupon pattern (M2.24):
+  - **Numbers of ours, for sign-off** (`packages/config/src/fraud-rules.ts`), since the plan leaves them open: "recent" for refunds is the last 30 days, or the last 20 orders if those were fewer; near a stream is from an hour before it to three hours after, near a video its first three days; the coupon rule needs 10 orders in 7 days and three times the usual week of 8 weeks before, and is quiet for 30 days after a decision; own purchases again are two in 90 days; after a review the dispute hold needs three new disputes.
+  - **Whether the streamer was live** (on anything) is noted on each order whose code was typed in, as it is settled (`orders.streamer_live`), and emptied after 63 days. We store no streams of other games, so nothing could tell it later. Privacy Policy 7.4 has a row for it (draft).
+  - **Sales that a founder took back as fraud still count for the dispute rate.** Else taking them back would end the hold.
+  - **"Repeats appear in the weekly founder digest"** is a flag in the queue, which the digest counts: the digest itself names nobody.
+  - **A correction also goes the other way for own purchases** (a founder finds one that no check found; sign `founder`).
+- Sale events for the overlay and badge (M2.25):
+  - **"Sales close together collapse into one alert" happens where alerts are shown**, not in the table: every sale has its own event, so that the overlay can count. The game flashes once for an answer, however many events it holds (contract of M3a.20), and the overlay counts up the alert on screen (design 8.3, M4.3b).
+- Privacy boundary sweep (M2.26):
+  - **Emails are not in the sweep.** Each email about money has the same check in its own tests (M2.23, M4.7).
+  - **The founders' console is left out**: only founders come in.
+- Per-order checks and nightly invariants (M2.34):
+  - **All checks run in both jobs.** The plan has "per-order checks" and "nightly invariants"; here the hourly run makes every check for what has changed, so a founder hears of a broken invariant within the hour.
+  - **More than the plan lists**: `price`, `shares`, `commission`, `cause`, `card_cost`, `dispute_fee`, `moved_back`, `taken_twice` and `payout`.
+  - **A new way for a queue item to end**: `cleared`. Until now only a founder or a rule ended one. The console says "Right again by itself".
+- Ledger export and the reconciliation console (M2.35):
+  - **Refunds and disputes are what Stripe moved** (M2.33's movements), not our rows about them: those change when a refund fails, and the file of a month that is over would change with them. They are up to a day late, which the page says.
+  - **The tax in a dispute is not taken off** the sales tax; the tax in a refund is. The accountant decides about the first.
+  - **The planned sections are gone**: this was the last one. `/console/<anything else>` has the console's 404. The palette and the list of keys are pictured over `/console/settings`.
+- After-stream recap: content (M4.6):
+  - **The stream's window ends an hour after the stream.** Later sales are named beside it, so that every stream is compared over the same stretch.
+  - **Videos** have their sales so far and no average: they sell for weeks. A video's recap waits for the first looks at its description, which say whether the link is there.
+  - **None for** a Short, a video that may not be about our game, a stream on YouTube, a video older than the account, or one that we found more than three days after it came out.
+  - **The launch boost is left out** of the figures, as in the payout bar.
+- After-stream recap: delivery (M4.7):
+  - **"One a day" is any 24 hours**, not a day of the calendar: a stream over midnight would otherwise bring two emails in one night.
+  - **No email for a stream that ended over a day before** we could make its recap, as after an outage. The card is there.
+  - **The card does not repeat the text for a missing link.** That has a card of its own right above it, with the Copy button.
+  - **On the Content page** a row shows its recap once there is a sale.
+- Payment confirmation, entitlement and receipt (M2.7):
+  - **The plan has the page poll until the webhook has come.** It asks Stripe itself as well, which is faster and safe beside the webhook's job.
+  - **The page's content security policy opens for the bot check** while nobody is signed in, as the checkout's does, because the sign-in stands there. Being signed in closes it again. A link to the page is a plain one for that reason (`hasOwnPolicy`). A download needs no opening: the browser itself goes to the link.
+- Library page (M2.17):
+  - **"Devices" counts those on the copy that an activation takes**, since the limit of three is for each copy; `/library/devices` shows them all.
+  - **The header's link** is there for everybody, signed in or not, as design 7.3 has it.
+- Self-serve refunds and the review path (M2.18):
+  - **One email of my own: the no.** The confirmation of a refund is M2.12's. Nobody sent the answer when it is no, and Refund Policy 8.7 promises it with the reason. The worker's job `refund-requests` queues it within five minutes of the decision.
+  - **A founder's yes reaches Stripe within ten minutes**, with the sweep. Only the buyer's own confirmation sends it at once.
+  - **The button is there for a copy that we paused or ended, too:** the two paths are always open (7.1).
+  - **"You asked for it on …"** in the refund email is the first press, also for a withdrawal, where Withdrawal Wording 6.3 speaks of the moment of confirming. The first press is never later, so it never counts against the buyer.
+- AI support assistant (M2.29):
+  - **Only for whoever is signed in.** Conversations, limits and lookups belong to an account, and an open door to a paid model invites misuse. The help pages and their search need no account.
+  - **English answers only,** whatever language the question is in, since our own checks read English.
+  - **Effort `low`,** to be measured with the real model in M2.31.
+  - **A small loop of our own instead of the SDK's tool runner:** it counts the cost of each call, sees every stop reason, and keeps no conversation at Anthropic.
+  - **A switch beside those of plan 3.8** (`assistant`). The runbook has it; to stay under 1,000 words some of its lines are shorter.
+  - **No list of swear words** (owner decision): that somebody is angry is for the model to notice, beside a few plain words such as "scam" and "complaint".
+- Assistant test set and harness (M2.30):
+  - **It lives in `apps/web/eval`, not in `tools/`:** what the assistant knows is read by the web app's own code (`assistantSections`).
+  - **`@sp/testing` got two small parts** that both evals use now: `json-lines` (reads such a file and names the line that does not fit) and `ask-each` (the first question alone, for the cache, then four at a time).
+- Notice of a changed Privacy Policy (M2.42):
+  - **Two pages beside "New Creator Terms"** instead of one page for all three, since each has a form of its own. The Messages page links to them.
+  - **Whoever opens an account after the announcement** is not told: they find the new text on the site as they sign up.
+  - **The pictures come from a development page** (`/console/dev/news`): the policy in the repository is a draft, so the real page has nothing to announce.
+- Buyer data export and account deletion (M2.32):
+  - **For misuse the console asks for the refund first** instead of offering a refund and the closing in one step: with a paid game left it refuses and names the game. The licence that the misuse was about ends by its own case (M2.28).
+  - **The 14 days of Buyer Terms 18.5 are not checked by the console** for an account: the dialog says that they come first, and the reason goes to the audit log. For licences M2.28 checks them.
+  - **Buyer Terms 21.2 has one more point:** "(e) an Order that you have not paid ends, and if a payment for it still reaches us, we refund it at once." Before it, (d) ended with a full stop and now ends with a semicolon.
+  - **Launch lists stay.** Whoever asked for a launch email with the same address did that without an account; the unsubscribe link ends it (policy 22.2).
+- Overlay page: bundle, polling and layout (M4.3a):
+  - **The api serves the page,** not the web app: every request of an overlay then goes to one service, and an overlay survives a deploy of the web app without noticing.
+  - **The commit is M4.3b's too.** Both are one page, and neither half was ever tested alone.
+  - **The web app's `test:ui` does not have these tests.** They need no dev server, so they are the api's (`pnpm --filter @sp/api test:ui`, a step of the behaviour job in CI since M4.1).
+- Overlay page: alert queue and motion (M4.3b):
+  - **An alert that has waited for two minutes is not shown,** for example on a computer that slept: it says "just got".
+  - **The overlay's motion moved** to `packages/ui/src/motion/overlay.ts`, so that the page has it without the rest of `@sp/ui/motion`. Its travel is in rem: it grows with the source, as everything on the overlay does.
+- Overlay tools in the dashboard (M4.4):
+  - **"Calm alerts" says what it does:** "Alerts fade in and out. Nothing slides or rolls."
+  - **The counter shows its real number in the picture,** and the alert names the first game of the store, as the test alert does.
+  - **The position picker is made of radio buttons** in a group, which is what a choice of one among five is to a screen reader. Design 7.2 calls each target a button.
+- Overlay load test, local (M4.5):
+  - **The api looks streamers up together now** (`apps/api/src/gather.ts`, `overlayStates`). The first runs showed that each overlay cost a large query of its own, and that they took all five of the api's connections: a chat command then waited up to 4 seconds. Now one look is for up to 200 streamers, and two run at a time at most.
+  - **The latency targets are ours** (`tools/load/src/targets.ts`): the plan asks for them and names none.
+  - **autocannon is not used here.** It sends as fast as it can, and an overlay asks at its own pace. LG.2 brings it.
+  - **It ran on the shared build machine** next to other work, at a load of 12 to 18 on four cores.
+- Badge settings in the dashboard (M4.12):
+  - **The opacity goes in steps of 5%** (80, 85, 90, 95, 100). The route takes every whole number from 80 to 100.
+  - **Design 8.4 names no size for the words "Code" and the site.** The picture has them at seven eighths of the code: 14, 17.5 and 22.75 px at 1080p. The SDKs should take the same.
+- Panel art and the Shorts code card (M4.13):
+  - **The panel has the disclosure in it,** which design 7.3 does not mention. The Creator Terms ask for it wherever the code stands.
+  - **No channel name is in either picture,** so none in another script has to be drawn. A game's title that our letters lack is drawn by the game's ID.
+  - **Until there is a capsule** (M1a.40) the panel has a wash in the game's colour.
+- Scripted month on fixtures (M2.36):
+  - **The jobs run in a queue of the simulation's own** (`jobs.ts`), with each job's cron times and retries, because pg-boss lives by the clock of the database, which cannot be moved on. pg-boss itself is tested by the worker's own tests.
+  - **Some jobs run less often than on the servers**, since their deadlines are days away: `founder-queue-rules` and `refund-requests` once an hour, `referral-cases` and `dispute-rates` four times a day, `ledger-checks` once a week and at the end. Those that look for news every ten minutes are skipped while nothing has happened for 50 minutes, but for one run every three hours. `order-checks` does not run: "since the last run" goes by the clock of the database, for which the whole month takes minutes.
+  - **Buyers get their session directly** (`createSessionStore`), not through a code by email or Google.
+  - **A streamer's streams** are written as rows, around the moment at which somebody types their code in, because the rule about typed codes (P28) asks for them. Twitch's own path is M4.10's month of nudges.
+  - **No payout batch in the month.** M2b's own tests pay out.

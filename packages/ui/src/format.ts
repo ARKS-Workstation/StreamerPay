@@ -62,6 +62,12 @@ export function formatTime(date: Date, context: DateContext): string {
   }).format(date);
 }
 
+/** The size of a download, as systems count it: `5.4 GB`, `820 MB`, never less than `1 MB`. */
+export function formatSize(bytes: number): string {
+  const megabytes = Math.max(1, Math.round(bytes / 1_000_000));
+  return megabytes < 1000 ? `${megabytes} MB` : `${(bytes / 1_000_000_000).toFixed(1)} GB`;
+}
+
 /** An activation user code in two groups of four: `WDJB-MJHT` (design 4.3, plan 8.2). */
 export function formatUserCode(code: string): string {
   const compact = code.replace(/[^A-Za-z]/g, '').toUpperCase();
@@ -88,12 +94,16 @@ export function localeFromAcceptLanguage(header: string | null | undefined): str
   return DEFAULT_LOCALE;
 }
 
-/** The time zone a `tz` cookie names, if it is a real IANA zone; else UTC. */
-export function timeZoneFromCookie(value: string | null | undefined): string {
-  if (!value || value.length > 64 || !/^[A-Za-z0-9_+/-]+$/.test(value)) return DEFAULT_TIME_ZONE;
+/** The time zone a `tz` cookie names, if it is a real IANA zone; else null. */
+export function knownTimeZone(value: string | null | undefined): string | null {
+  if (!value || value.length > 64 || !/^[A-Za-z0-9_+/-]+$/.test(value)) return null;
   try {
     return new Intl.DateTimeFormat('en-US', { timeZone: value }).resolvedOptions().timeZone;
   } catch {
-    return DEFAULT_TIME_ZONE;
+    return null;
   }
 }
+
+/** The same to show dates in, which need some zone: UTC when the cookie names none. */
+export const timeZoneFromCookie = (value: string | null | undefined): string =>
+  knownTimeZone(value) ?? DEFAULT_TIME_ZONE;

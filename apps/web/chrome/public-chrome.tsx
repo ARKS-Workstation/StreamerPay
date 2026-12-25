@@ -1,3 +1,4 @@
+import { ACCOUNT_PATH } from '@sp/domain';
 import { Wordmark } from '@sp/ui/components';
 import { THEME_COOKIE, themeFromCookie } from '@sp/ui/theme';
 import { cookies, headers } from 'next/headers';
@@ -18,7 +19,7 @@ import { ThemeSelect } from './theme-select';
  * The public layout (design 7.3): the 64px header (the wordmark home on the left; Games, For
  * streamers or Dashboard, Help and Library on the right, in a menu below `md`), the status banner
  * under it, the page, and the footer with the links, the company's legal name and postal address
- * and, for visitors who are not signed in, the theme select.
+ * and the theme select, or for whoever is signed in the way to their account, which has it.
  */
 export async function PublicChrome({ children }: { children: ReactNode }) {
   const [viewer, cookieStore] = await Promise.all([
@@ -58,7 +59,12 @@ export async function PublicChrome({ children }: { children: ReactNode }) {
               ))}
             </ul>
           </nav>
-          {viewer.signedIn ? null : (
+          {viewer.signedIn ? (
+            // Opens as a new document: signed out by then, it asks for a sign-in with its bot check.
+            <p className={styles.footerNav}>
+              <a href={ACCOUNT_PATH}>Your account</a>
+            </p>
+          ) : (
             <ThemeSelect current={themeFromCookie(cookieStore.get(THEME_COOKIE)?.value)} />
           )}
           <p className={`t-body-sm ${styles.company}`}>

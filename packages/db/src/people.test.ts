@@ -256,6 +256,8 @@ describe('somebody we write to', () => {
           ...{ id: again, kind: 'signup', name: null, email: 'siri+two@example.com' },
         }),
       ]);
+      const other = await findPeople(app, '@example.com', 1, { others: true });
+      expect(other.map(({ kind }) => kind)).toEqual(['signup']);
       const plays = await account('elis@example.com');
       for (const typed of ['elis@example.com', 'Elis+games@Example.com']) {
         expect(await find(typed)).toEqual([
@@ -456,7 +458,8 @@ describe('somebody we write to', () => {
         },
         { requestId: 'req_people', now: receivedAt },
       );
-      if (stored.status !== 'stored') throw new Error(stored.status);
+      // What a buyer writes goes to support.
+      if (stored.status === 'repeated') throw new Error(stored.status);
       return stored.id;
     };
 
@@ -628,7 +631,7 @@ describe('somebody we write to', () => {
       const asked = await write('It does not start', after(2), { sender: player });
       person = await known(userId);
       expect(brief(await read())).toEqual([
-        ['reply', asked],
+        ['support', asked],
         ['email', bought],
       ]);
     });

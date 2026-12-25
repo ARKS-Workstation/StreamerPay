@@ -1,7 +1,14 @@
 import { terms } from '@sp/config';
 import { describe, expect, it } from 'vitest';
 
-import { freeCopies, gameOnSale, getStoreGame, isPreLaunch, listStoreGames } from './games';
+import {
+  freeCopies,
+  gameOnSale,
+  getStoreGame,
+  isPreLaunch,
+  listGameNeeds,
+  listStoreGames,
+} from './games';
 import { asApp, useMigratedDatabase } from './test-helpers';
 
 /** The store's games (plan 9.1, T6, design 7.2 Game card), read as the app role. */
@@ -39,6 +46,23 @@ describe('store games', () => {
         ),
       ).rejects.toThrow(/check constraint/);
     }
+  });
+
+  it('gives what every game in the store needs, as its own page does', async () => {
+    await asApp(db.sql, async (tx) => {
+      const needs = await listGameNeeds(tx);
+      expect(needs.map((game) => game.slug)).toEqual(['horror', 'cozy', 'szr']);
+      for (const { slug, title, requirements } of needs) {
+        const page = await getStoreGame(tx, slug);
+        expect({ title, requirements }).toEqual({
+          title: page?.title,
+          requirements: page?.requirements,
+        });
+        expect(requirements.length, slug).toBeGreaterThan(0);
+      }
+      await tx`UPDATE games SET status = 'retired' WHERE slug = 'horror'`;
+      expect((await listGameNeeds(tx)).map((game) => game.slug)).toEqual(['cozy', 'szr']);
+    });
   });
 
   it('sells a game from its launch until it leaves the store', async () => {

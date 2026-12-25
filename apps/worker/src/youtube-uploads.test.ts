@@ -117,6 +117,29 @@ describe('the daily look at the uploads (plan 10.2, 10.6)', () => {
     expect(youTube.calls).toEqual([]);
   });
 
+  it('keeps how many are subscribed, unless the channel hides it (P35)', async () => {
+    await watch(1, 2);
+    for (const n of [1, 2]) {
+      await db.sql`
+        INSERT INTO channels (creator_id, platform, platform_channel_id, display_name, verified_via)
+        SELECT creator_id, 'youtube', channel_id, 'Uploads', 'description_code'
+        FROM websub_subscriptions WHERE channel_id = ${channel(n)}
+      `;
+    }
+    youTube.channels.set(channel(1), { subscribers: 1240 });
+    youTube.channels.set(channel(2), { subscribers: null });
+    await poll();
+    const rows = await db.sql`
+      SELECT followers, followers_at AS at FROM channels
+      WHERE platform_channel_id IN (${channel(1)}, ${channel(2)}) ORDER BY platform_channel_id
+    `;
+    expect([...rows]).toEqual([
+      { followers: 1240, at: NOW },
+      { followers: null, at: NOW },
+    ]);
+    await db.sql`DELETE FROM channels WHERE platform_channel_id IN (${channel(1)}, ${channel(2)})`;
+  });
+
   it('looks up only what is new on the days after, or names our games and is not on record', async () => {
     await watch(1);
     host('n1ghtSh1ftA');

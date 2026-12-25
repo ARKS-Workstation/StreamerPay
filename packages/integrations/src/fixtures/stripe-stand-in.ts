@@ -164,6 +164,8 @@ export class StripeStandIn {
   settlement: { currency: string; rate: number } | null = null;
   /** New refunds wait at the bank: `succeedRefund` or `failRefund` ends them. */
   refundsPend = false;
+  /** What Stripe takes for the evidence in a dispute, in some countries; not for an inquiry. */
+  counterFeeCents = 0;
   /** What to ask of a price that already holds its tax, by session. */
   private readonly inclusive = new Set<string>();
   private readonly payLinks = new Map<string, Payment>();
@@ -979,6 +981,9 @@ export class StripeStandIn {
       case 'POST disputes/:id':
         return structuredClone(this.updateDispute(this.disputeNamed(id), params));
       case 'POST disputes/:id/close':
+        if (this.disputeNamed(id).status !== 'needs_response') {
+          throw invalid('This dispute is already closed');
+        }
         this.loseDispute(id);
         return structuredClone(this.disputeNamed(id));
       case 'GET radar/early_fraud_warnings':
@@ -1136,6 +1141,12 @@ export class StripeStandIn {
       throw invalid('This dispute is already closed');
     }
     const evidence = texts(params.evidence);
+    for (const [field, said] of Object.entries(evidence)) {
+      if (!Object.hasOwn(dispute.evidence, field)) {
+        throw invalid(`Received unknown parameter: evidence[${field}]`);
+      }
+      if (said.length > 20_000) throw invalid(`evidence[${field}] is too long`);
+    }
     Object.assign(dispute.evidence, evidence);
     dispute.evidence_details.has_evidence ||= Object.keys(evidence).length > 0;
     Object.assign(dispute.metadata, texts(params.metadata));
@@ -1143,6 +1154,20 @@ export class StripeStandIn {
       dispute.status =
         dispute.status === 'needs_response' ? 'under_review' : 'warning_under_review';
       dispute.evidence_details.submission_count += 1;
+      if (this.counterFeeCents > 0 && dispute.status === 'under_review') {
+        const description = 'Dispute countered fee';
+        const amount = this.settled(this.counterFeeCents);
+        dispute.balance_transactions.push(
+          this.move({
+            ...{ type: 'adjustment', reportingCategory: 'dispute', cents: 0 },
+            ...{
+              fees: [{ type: 'stripe_fee', amount, description }],
+              source: dispute.id,
+              description,
+            },
+          }),
+        );
+      }
       this.emit('charge.dispute.updated', dispute);
     }
     return dispute;

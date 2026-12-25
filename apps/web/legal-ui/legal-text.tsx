@@ -1,8 +1,8 @@
 import { Banner, CopyBlock } from '@sp/ui/components';
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { Fragment } from 'react';
+import { Fragment, type ReactNode } from 'react';
 
+import { SiteLink } from '../chrome/site-link';
 import {
   LEGAL_PLACES,
   legalText,
@@ -17,7 +17,7 @@ import styles from './legal.module.css';
 import { OnThisPage } from './on-this-page';
 import { SectionLinks } from './section-links';
 
-type Fill = (name: string) => SlotValue;
+export type Fill = (name: string) => SlotValue;
 
 /** A text's title and summary for search engines; a draft is kept out of them. */
 export function legalMetadata(name: LegalName): Metadata {
@@ -47,9 +47,9 @@ function Text({ parts, fill }: { parts: readonly Inline[]; fill: Fill }) {
     }
     if (part.kind === 'link') {
       return part.href.startsWith('/') ? (
-        <Link key={key} href={part.href} className={tap}>
+        <SiteLink key={key} href={part.href} className={tap}>
           {part.text}
-        </Link>
+        </SiteLink>
       ) : (
         <a key={key} href={part.href} className={tap}>
           {part.text}
@@ -87,7 +87,19 @@ const words = (parts: readonly Inline[]): string =>
 /** More columns than this do not fit the 680px column: each row is stacked at every width. */
 const TABLE_COLUMNS = 4;
 
-function BlockView({ block, fill }: { block: Block; fill: Fill }) {
+/**
+ * One block of a text. `insets` are what stands in place of a paragraph that is one slot and
+ * nothing else, by the slot's name: the help pages put a table of our own there.
+ */
+export function BlockView({
+  block,
+  fill,
+  insets,
+}: {
+  block: Block;
+  fill: Fill;
+  insets?: Readonly<Record<string, ReactNode>>;
+}) {
   switch (block.kind) {
     case 'heading':
       return (
@@ -97,7 +109,9 @@ function BlockView({ block, fill }: { block: Block; fill: Fill }) {
       );
     case 'paragraph': {
       const [only, ...rest] = block.text;
-      const line = only?.kind === 'slot' && rest.length === 0 ? fill(only.name) : null;
+      const alone = only?.kind === 'slot' && rest.length === 0 ? only.name : null;
+      if (alone && insets && alone in insets) return insets[alone];
+      const line = alone ? fill(alone) : null;
       if (line?.kind === 'paste') return <CopyBlock label={line.label} value={line.value} />;
       return (
         <p>
@@ -129,6 +143,16 @@ function BlockView({ block, fill }: { block: Block; fill: Fill }) {
             </li>
           ))}
         </ul>
+      );
+    case 'steps':
+      return (
+        <ol className={styles.steps}>
+          {block.items.map((item, at) => (
+            <li key={at}>
+              <Text parts={item} fill={fill} />
+            </li>
+          ))}
+        </ol>
       );
     case 'table': {
       const heads = block.head.map(words);

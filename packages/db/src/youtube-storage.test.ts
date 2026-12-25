@@ -183,6 +183,27 @@ describe('what YouTube told us', () => {
     expect(again).toEqual({ creator: next, wanted: true });
   });
 
+  it('loses its number of subscribers once that is too old, however new its name is', async () => {
+    const creatorId = await newCreator();
+    const [stale, fresh] = [await prove(creatorId, days(-30)), await prove(creatorId, days(-30))];
+    const twitch = await prove(creatorId, days(-300), { platform: 'twitch', id: '90213' });
+    await db.sql`
+      UPDATE channels SET followers = 1200, refreshed_at = ${NOW},
+        followers_at = CASE platform_channel_id WHEN ${fresh} THEN ${days(-29)}::timestamptz
+                                                ELSE ${days(-29.1)}::timestamptz END
+      WHERE creator_id = ${creatorId}
+    `;
+    expect(await dropAgedChannels(sql, { before: days(-29), now: NOW, limit: 10 })).toBe(0);
+    const rows = await db.sql<{ id: string; followers: number | null; at: Date | null }[]>`
+      SELECT platform_channel_id AS id, followers, followers_at AS at FROM channels
+      WHERE creator_id = ${creatorId}
+    `;
+    const left = new Map(rows.map(({ id, followers, at }) => [id, [followers, at]]));
+    expect(left.get(stale)).toEqual([null, null]);
+    expect(left.get(fresh)).toEqual([1200, days(-29)]);
+    expect(left.get(twitch)).toEqual([1200, days(-29.1)]);
+  });
+
   it('is missed on their dashboard, for thirty days or until they prove a channel again', async () => {
     const [maya, alex, sam] = [await newCreator(), await newCreator(), await newCreator()];
     for (const creatorId of [maya, alex]) await prove(creatorId, days(-30));

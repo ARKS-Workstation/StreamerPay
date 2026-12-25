@@ -38,6 +38,12 @@ ingress:
         path:
           prefix: /chat
     - component:
+        name: api
+        preserve_path_prefix: true
+      match:
+        path:
+          prefix: /o
+    - component:
         name: web
       match:
         path:
@@ -132,6 +138,16 @@ services:
       - key: BUILDS_SECRET_KEY
         type: SECRET
         scope: RUN_TIME
+      # The crash logs that go with a message to support (plan 14.1). The key can only read.
+      - key: CRASH_LOGS_BUCKET
+        value: streamerpay-staging-crash-logs
+        scope: RUN_TIME
+      - key: CRASH_LOGS_ACCESS_KEY_ID
+        type: SECRET
+        scope: RUN_TIME
+      - key: CRASH_LOGS_SECRET_KEY
+        type: SECRET
+        scope: RUN_TIME
       # Reading the old replies a founder uploads (plan 11.1). Empty: only links are looked for.
       - key: ANTHROPIC_API_KEY
         type: SECRET
@@ -142,6 +158,10 @@ services:
         scope: RUN_TIME
       # The public assets bucket's CDN address (docs/secrets.md); not a secret, set with the bucket.
       - key: ASSETS_ORIGIN
+        type: SECRET
+        scope: RUN_TIME
+      # Where creators book a call with a founder (docs/secrets.md); not a secret. Empty: no offer.
+      - key: FOUNDER_CALL_URL
         type: SECRET
         scope: RUN_TIME
       # Who runs the site (docs/secrets.md "Company settings"): the footer, About, Contact and the

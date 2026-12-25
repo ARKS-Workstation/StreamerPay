@@ -3,6 +3,8 @@ import {
   baseEnvironmentSchema,
   buildsEnvironmentSchema,
   claudeEnvironmentSchema,
+  crashLogsEnvironmentSchema,
+  founderCallEnvironmentSchema,
   googleEnvironmentSchema,
   loadEnvironment,
   ourHosts,
@@ -40,6 +42,10 @@ export function webPublicOrigin(): string {
   return publicOrigin(webEnvironment());
 }
 
+/** Where a creator books a call with a founder (plan 9.1, T35); null while there is no such page. */
+export const founderCallUrl = (): string | null =>
+  loadEnvironment(founderCallEnvironmentSchema).FOUNDER_CALL_URL ?? null;
+
 /** The hosts that are ours: the only ones that a link in an email of ours may lead to (11.5). */
 export function webOurHosts(): string[] {
   return ourHosts(webEnvironment());
@@ -61,7 +67,9 @@ export function checkWebStartup(
   loadEnvironment(assetsEnvironmentSchema, { ...env });
   loadEnvironment(turnstileEnvironmentSchema, { ...env });
   loadEnvironment(buildsEnvironmentSchema, { ...env });
+  loadEnvironment(crashLogsEnvironmentSchema, { ...env });
   loadEnvironment(claudeEnvironmentSchema, { ...env });
+  loadEnvironment(founderCallEnvironmentSchema, { ...env });
   loadEnvironment(stripeEnvironmentSchema, { ...env });
   loadKeyrings(env);
 }

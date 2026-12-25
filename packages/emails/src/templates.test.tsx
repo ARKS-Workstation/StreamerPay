@@ -23,6 +23,13 @@ const TOKEN_COLOURS = new Set(
   ),
 );
 
+/** The samples that show a picture, and how large it is. */
+const PICTURES: Readonly<Record<string, readonly [number, number]>> = {
+  receipt: [96, 128],
+  refund: [96, 128],
+  'playtest-moved': [598, 336],
+};
+
 const rendered = Promise.all(
   emailSamples().map(async (sample) => ({ ...sample, ...(await renderEmail(sample.element)) })),
 );
@@ -76,17 +83,16 @@ describe('email templates (design 10)', () => {
 
   it('needs no image and carries no tracking pixel, script or outside resource', async () => {
     for (const { name, html, text } of await rendered) {
-      // A game's picture over its order is the only one: ours, large enough to see, and said in words.
+      // A game's picture, over its order or above news about it, is the only one: ours, large
+      // enough to see, and said in words.
+      const size = PICTURES[name];
       const pictures = html.match(/<img\b[^>]*>/gi) ?? [];
-      expect({ name, pictures: pictures.length }).toEqual({
-        name,
-        pictures: ['receipt', 'refund'].includes(name) ? 1 : 0,
-      });
+      expect({ name, pictures: pictures.length }).toEqual({ name, pictures: size ? 1 : 0 });
       for (const picture of pictures) {
         expect(picture).toMatch(new RegExp(`src="${SAMPLE_ORIGIN}/`));
         expect(picture).toMatch(/alt="[^"]+"/);
-        expect(picture).toMatch(/width="96"/);
-        expect(picture).toMatch(/height="128"/);
+        expect(picture).toContain(`width="${size?.[0]}"`);
+        expect(picture).toContain(`height="${size?.[1]}"`);
       }
       expect({ name, script: /<script\b/i.test(html) }).toEqual({ name, script: false });
       // The only things a client fetches are our own font files.
@@ -442,6 +448,15 @@ describe('Refund confirmation (design 10.2, Refund Policy 9.7, 11 and 13)', () =
     // Both went back: this payment is not why the game is gone.
     const both = await refund({ cause: 'paid_twice' });
     expect(both.plain).not.toMatch(/library\. |You keep/);
+  });
+
+  it('says that a payment came after they had deleted their account, and leads to no library', async () => {
+    const { plain, html } = await refund({ cause: 'account_deleted' });
+    expect(plain).toContain(
+      'Your payment for Horror came after you had deleted your account, so we refunded it in full.',
+    );
+    expect(plain).not.toMatch(/library|keep the game/i);
+    expect(html).not.toContain('/library');
   });
 
   it('tells somebody whose card looked stolen what to do if it was theirs', async () => {

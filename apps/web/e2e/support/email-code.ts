@@ -4,6 +4,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 import { parseKeyring, signInCode } from '@sp/domain';
 
 import { e2eState, withAdmin } from './db';
+import { taken } from './press';
 import { E2E_IP_HEADER } from './state';
 
 /** Signing in with an email address and the code it is sent (plan 6.1 step 2). */
@@ -40,8 +41,12 @@ export async function onOwnNetwork(context: BrowserContext): Promise<void> {
   );
 }
 
-/** Asks for a code with the keyboard, as far as the field it goes in. */
+/**
+ * Asks for a code with the keyboard, as far as the field it goes in. Before React has the form, Enter
+ * would send it without the bot check, and the page would ask for another press.
+ */
 export async function askForCode(page: Page, email: string): Promise<void> {
+  await taken(emailField(page));
   await emailField(page).fill(email);
   await page.keyboard.press('Enter');
   await emailCodeField(page).waitFor();

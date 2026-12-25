@@ -116,7 +116,7 @@ describe('refreshing what YouTube told us (plan 10.2)', () => {
   const channels = async () => {
     const rows = await db.sql`
       SELECT platform_channel_id AS id, display_name AS name, avatar_url AS picture,
-             refreshed_at AS told
+             refreshed_at AS told, followers
       FROM channels ORDER BY platform_channel_id
     `;
     return [...rows];
@@ -138,7 +138,8 @@ describe('refreshing what YouTube told us (plan 10.2)', () => {
     await prove(2, days(-19));
     for (let n = 1; n <= 51; n += 1) await see(n, days(-20 - n / 100));
     await see(52, days(-19));
-    youTube.channels.set(channel(1), { title: 'Mossy TV', avatarUrl: '//yt3.ggpht.com/new=s240' });
+    const face = { title: 'Mossy TV', avatarUrl: '//yt3.ggpht.com/new=s240', subscribers: 1240 };
+    youTube.channels.set(channel(1), face);
     youTube.videos.set(videoId(3), { channelId: channel(1), title: 'NightShift, the end' });
 
     expect(await refresh()).toEqual({ ...NOTHING, channels: 1, videos: 51 });
@@ -148,10 +149,11 @@ describe('refreshing what YouTube told us (plan 10.2)', () => {
       `videos.list ${videoId(1)}`,
     ]);
     expect(await channels()).toEqual([
-      ...[
-        { id: channel(1), name: 'Mossy TV', picture: 'https://yt3.ggpht.com/new=s240', told: NOW },
-      ],
-      ...[{ id: channel(2), name: 'MossyRook', picture: null, told: null }],
+      {
+        ...{ id: channel(1), name: 'Mossy TV', picture: 'https://yt3.ggpht.com/new=s240' },
+        ...{ told: NOW, followers: 1240 },
+      },
+      { id: channel(2), name: 'MossyRook', picture: null, told: null, followers: null },
     ]);
     const kept = await videos();
     expect(kept).toHaveLength(52);

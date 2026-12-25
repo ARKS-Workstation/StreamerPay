@@ -3,9 +3,13 @@ document: contact
 title: Contact
 version: '0.1.0-draft'
 status: draft
-updated: '2026-12-24'
-summary: How to reach a person at StreamerPay by email or by post.
+updated: '2026-12-25'
+summary: How to reach a person at StreamerPay on this site, by email or by post.
 ---
+
+## On this site
+
+For help with a game, an order or your account, use the [support form](/help/contact). We then know which order it's about, and a person answers you by email. The [help pages](/help) answer most questions right away.
 
 ## By email
 

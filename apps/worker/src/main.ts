@@ -33,7 +33,6 @@ import postgres from 'postgres';
 import { activationCheckJob } from './activation';
 import { weeklyDumpJob } from './backup';
 import { clearingJob } from './clearing';
-import { closedAccountsJob } from './closed-accounts';
 import {
   accountCasesJob,
   founderDigestJob,
@@ -41,6 +40,7 @@ import {
   replyChecksJob,
   urgentQueueJob,
 } from './founder-queue';
+import { disputeRatesJob, fraudFlagsJob } from './fraud-rules';
 import { freeCopiesJob } from './free-copies';
 import { heartbeatJob } from './heartbeat';
 import { enqueue, registerJobs, transactionalQueue } from './jobs';
@@ -54,16 +54,28 @@ import {
   sessionPruneJob,
   signInCodePruneJob,
 } from './maintenance';
+import { manifestEndsJob } from './manifest-ends';
 import { HOLD_RECHECK_SECONDS, messageSendJob } from './messages';
+import { moneyCheckJobs } from './money-checks';
+import { moneyNoticesJob } from './money-notices';
+import { nudgeTriggerJob } from './nudge-triggers';
 import { payoutJobs } from './payouts';
+import { playtestMailJob } from './playtest-mail';
+import { launchMailJob } from './launch-mail';
 import { createBoss, stopGracefully } from './queue';
+import { recapJob } from './recaps';
+import { followReferralsJob, identityChecksJob } from './referrals';
+import { refundRequestsJob } from './refund-requests';
 import { releaseCheckJob } from './release-check';
+import { repeatSellerJob } from './repeat-sellers';
 import { replyActionsJob, replyClassifyJob } from './reply-classify';
 import { replyDraftJob } from './reply-draft';
 import { resendEventJob } from './resend';
+import { restoreListsJob } from './restore-lists';
 import { retentionJob } from './retention';
 import { sequenceTickJob } from './sequence';
 import { stripeJobs } from './stripe';
+import { supportWaitingJob } from './support';
 import { checkTemplates, messageTemplates } from './templates';
 import { termsNoticesJob } from './terms';
 import { twitchJobs } from './twitch';
@@ -196,6 +208,8 @@ await registerJobs(
     sendJob,
     // After the send job, whose queue their messages go to.
     sequenceTickJob({ sql, queue: mailQueue, alerter }),
+    playtestMailJob({ sql, queue: mailQueue, alerter }),
+    launchMailJob({ sql, queue: mailQueue, alerter }),
     termsNoticesJob(sql, mailQueue),
     ...twitchJobs({ env: twitchEnv, origin, sql, boss, alerter, log }),
     ...youTubeJobs({
@@ -207,23 +221,35 @@ await registerJobs(
       queue: transactionalQueue(boss, [sendJob]),
     }),
     clearingJob(sql),
+    ...moneyCheckJobs({ sql, alerter, origin }),
+    moneyNoticesJob({ sql, queue: mailQueue }),
     ...payoutJobs({
       ...{ sql, alerter, queue: mailQueue, origin },
       ...{ sealing: keyrings.sealing, accounts: keyrings.accountHash },
     }),
+    identityChecksJob({ sql, alerter }),
+    followReferralsJob({ sql, queue: mailQueue, origin }),
+    disputeRatesJob({ sql, queue: mailQueue, origin }),
+    fraudFlagsJob({ sql }),
     // Before the jobs that queue it.
     draftJob,
     replyClassifyJob({ ...replyDeps, claude }),
     replyActionsJob(replyDeps),
     activationCheckJob({ sql, queue: mailQueue, origin }),
+    nudgeTriggerJob({ sql, queue: mailQueue, origin }),
+    repeatSellerJob(sql),
+    recapJob({ sql, queue: mailQueue }),
     queueRulesJob(sql),
+    refundRequestsJob({ sql, queue: mailQueue }),
     urgentQueueJob({ sql, alerter, origin }),
+    supportWaitingJob({ sql, alerter, origin }),
     replyChecksJob(sql),
     accountCasesJob(sql),
     variantHarmJob(sql),
     founderDigestJob({ sql, send: founderDigestSender({ mailer, company, origin }) }),
     ...(builds ? [releaseCheckJob(sql, builds)] : []),
-    ...(backupTarget ? [closedAccountsJob(sql, backupTarget)] : []),
+    manifestEndsJob(sql, alerter),
+    ...(backupTarget ? [restoreListsJob(sql, backupTarget)] : []),
     ...(backupEnv.BACKUP_DATABASE_URL && backupTarget
       ? [
           weeklyDumpJob({

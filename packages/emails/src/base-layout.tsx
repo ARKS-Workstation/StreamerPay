@@ -2,7 +2,16 @@ import type { CompanyIdentity } from '@sp/config';
 import { Container, Font, Head, Html, Link, Preview, Section, Text } from '@react-email/components';
 import type { ReactNode } from 'react';
 
-import { cls, EMAIL_FONT_FILES, emailFontUrl, headCss, light, SANS, type } from './styles';
+import {
+  cls,
+  EMAIL_FONT_FILES,
+  emailFontUrl,
+  FRAMED_CSS,
+  headCss,
+  light,
+  SANS,
+  type,
+} from './styles';
 
 export interface BaseLayoutProps {
   /** The subject line, also the document's title (webmail and screen readers read it). */
@@ -21,8 +30,16 @@ export interface BaseLayoutProps {
    * without it), and left out of a receipt or a sign-in code.
    */
   unsubscribeUrl?: string | null;
+  /** A picture that fills the top of the card, from edge to edge (design 10.2 Launch). */
+  above?: ReactNode;
   children: ReactNode;
 }
+
+const CARD = {
+  border: `1px solid ${light.border}`,
+  borderRadius: '12px',
+  backgroundColor: light['surface-1'],
+} as const;
 
 /**
  * The frame every email shares (design 10.1, plan 3.7): a 600px single column on the outer
@@ -37,6 +54,7 @@ export function BaseLayout({
   company,
   origin,
   unsubscribeUrl,
+  above,
   children,
 }: BaseLayoutProps) {
   return (
@@ -71,7 +89,7 @@ export function BaseLayout({
               }
             : {})}
         />
-        <style>{headCss(origin)}</style>
+        <style>{above ? headCss(origin) + FRAMED_CSS : headCss(origin)}</style>
       </Head>
       <Preview>{preheader}</Preview>
       {/*
@@ -129,17 +147,18 @@ export function BaseLayout({
                 </tbody>
               </table>
             </Section>
-            <Section
-              className={cls.card}
-              style={{
-                padding: '32px',
-                border: `1px solid ${light.border}`,
-                borderRadius: '12px',
-                backgroundColor: light['surface-1'],
-              }}
-            >
-              {children}
-            </Section>
+            {above ? (
+              <Section className={`${cls.card} ${cls.framed}`} style={CARD}>
+                {above}
+                <Section className={cls.beneath} style={{ padding: '24px 32px 32px' }}>
+                  {children}
+                </Section>
+              </Section>
+            ) : (
+              <Section className={cls.card} style={{ padding: '32px', ...CARD }}>
+                {children}
+              </Section>
+            )}
             <Section style={{ padding: '24px' }}>
               <Text
                 className={cls.footer}

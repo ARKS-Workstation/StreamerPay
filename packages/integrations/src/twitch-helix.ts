@@ -49,6 +49,8 @@ export interface HelixStream {
   gameId: string | null;
   title: string;
   startedAt: Date;
+  /** How many are watching, as of a minute or two ago; null when Twitch does not say. */
+  viewers: number | null;
 }
 
 /** A category on Twitch, which for a game comes from its entry on IGDB. */
@@ -108,6 +110,11 @@ export interface TwitchHelix {
    * none does not mean that the channel was not live.
    */
   latestVideoAt(userId: string, options?: CallOptions): Promise<Date | null>;
+  /**
+   * How many follow a channel. Twitch gives the number to anybody and says who they are only to the
+   * channel's own moderators: we ask for the number, and read nothing else.
+   */
+  followers(userId: string, options?: CallOptions): Promise<number>;
   /** Which of these channels are live now. */
   streamsByUser(userIds: readonly string[], options?: CallOptions): Promise<HelixStream[]>;
   /**
@@ -207,6 +214,10 @@ function readUser(entry: unknown): HelixUser | null {
   };
 }
 
+/** A number of people; null for anything else. */
+const people = (value: unknown): number | null =>
+  Number.isSafeInteger(value) && Number(value) >= 0 ? Number(value) : null;
+
 function readStream(entry: unknown): HelixStream | null {
   const stream = fields(entry);
   const id = text(stream.id);
@@ -219,6 +230,7 @@ function readStream(entry: unknown): HelixStream | null {
     gameId: text(stream.game_id),
     title: typeof stream.title === 'string' ? stream.title : '',
     startedAt,
+    viewers: people(stream.viewer_count),
   };
 }
 
@@ -392,6 +404,15 @@ export function twitchHelix(
       // The newest comes first.
       const [latest] = entries(what, answer, (entry) => time(fields(entry).created_at));
       return latest ?? null;
+    },
+
+    async followers(userId, options = {}) {
+      const what = 'Twitch did not say how many follow a channel';
+      const query = new URLSearchParams([...list('broadcaster_id', ids([userId])), ['first', '1']]);
+      const answer = await get(what, 'channels/followers', query, options);
+      const total = people(fields(answer.body).total);
+      if (total === null) throw new TwitchApiError(`${what}: the answer has no number`, 200);
+      return total;
     },
 
     async streamsByUser(userIds, options = {}) {

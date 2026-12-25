@@ -269,7 +269,8 @@ describe('closing an account because its owner asks (M1b.44)', () => {
         ...{ ...creator, platform: 'youtube', platform_video_id: 'v1', title: 'Maya finishes it' },
         ...{ evidence: {}, platform_channel_id: tube },
       });
-      await insert('overlay_tokens', { ...creator, token_hash: 'cd'.repeat(32) });
+      await insert('overlay_tokens', { ...creator, token_hash: 'cd'.repeat(32), key_version: 1 });
+      await insert('overlay_settings', creator);
       await insert('account_sightings', {
         user_id: userId,
         kind: 'device',
@@ -339,7 +340,9 @@ describe('closing an account because its owner asks (M1b.44)', () => {
         ...{ provider: 'resend', event_id: 'ev-1', type: 'email.delivered', processed_at: NOW },
         payload: { data: { to: [email] } },
       });
-      await insert('support_threads', { buyer_user_id: userId });
+      await insert('support_threads', {
+        ...{ buyer_user_id: userId, reference: 'K7Q2MD', topic: 'other', began: 'form' },
+      });
       // They turned our emails off once: that is a promise of its own, and it outlives them.
       await unsubscribeAddress(app, email, { source: 'one_click', now: NOW });
 
@@ -446,7 +449,7 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       const { userId, creatorId } = await streamer('boss');
       await db.sql`INSERT INTO founders (user_id) VALUES (${userId})`;
       expect(await closingChoice(app, userId, NOW)).toEqual({
-        ...{ account: false, creator: true, games: false, waits: false },
+        ...{ account: false, creator: true, games: false, titles: [], waits: false },
       });
       expect(await close(userId)).toBe('founder');
       expect(await state(creatorId)).toMatchObject({ status: 'active', gone: false });
@@ -467,6 +470,7 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       const { copy, installId } = await played(userId);
       expect(await closingChoice(app, userId, NOW)).toEqual({
         ...{ account: true, creator: true, games: true, waits: false },
+        titles: ['Horror game'],
       });
       const sessions = createSessionStore(app, { clock: () => NOW });
       const { token } = await sessions.signIn({ userId, method: 'twitch' });
@@ -513,7 +517,7 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       const { userId, creatorId } = await streamer('only_streams');
       await giveFreeCopies(app, NOW, userId);
       expect(await closingChoice(app, userId, NOW)).toEqual({
-        ...{ account: true, creator: false, games: false, waits: false },
+        ...{ account: true, creator: false, games: false, titles: [], waits: false },
       });
       expect(await close(userId, 'creator')).toBe('account');
       expect(await state(creatorId)).toEqual({ ...GONE, user_id: userId });
@@ -583,12 +587,13 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       });
       const { installId } = await played(buyer, bought);
       await insert('support_threads', {
-        buyer_user_id: buyer,
-        order_id: f.orderId,
+        ...{ buyer_user_id: buyer, order_id: f.orderId, reference: 'K7Q2MF' },
+        ...{ topic: 'refunds', began: 'form' },
       });
       await db.sql`UPDATE orders SET status = 'disputed' WHERE id = ${f.orderId}`;
       expect(await closingChoice(app, buyer, NOW)).toEqual({
         ...{ account: true, creator: true, games: true, waits: true },
+        titles: ['Horror game'],
       });
       expect(await close(buyer)).toBe('account');
       expect(await addressAfter(buyer, 1)).toBe('buys@buyer.test');

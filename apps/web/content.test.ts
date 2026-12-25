@@ -19,15 +19,15 @@ const OF: RowsOf = {
   code: 'MAYA',
   handle: 'maya',
   games: [
-    { slug: 'horror', title: 'The Long Dark Hall', capsule: CAPSULE },
-    { slug: 'cozy', title: 'Tiny Lanterns', capsule: null },
+    { slug: 'horror', title: 'The Long Dark Hall', capsule: CAPSULE, onSale: true },
+    { slug: 'cozy', title: 'Tiny Lanterns', capsule: null, onSale: false },
   ],
   hasPage: true,
 };
 const HORROR = { slug: 'horror', title: 'The Long Dark Hall' };
 const VIDEO: ContentItem = {
   ...{ platform: 'youtube', id: 'dQw4w9WgXcQ', title: 'Night one', game: HORROR },
-  ...{ at: new Date('2027-01-12T20:00:00Z'), live: false, link: 'working' },
+  ...{ at: new Date('2027-01-12T20:00:00Z'), live: false, link: 'working', sales: 3 },
 };
 const STREAM: ContentItem = { ...VIDEO, platform: 'twitch', id: '4711471147' };
 
@@ -35,13 +35,14 @@ describe('a row of the content list', () => {
   it('has the link that says which stream or video it was opened from (9.3)', () => {
     expect(contentRow(VIDEO, OF)).toEqual({
       ...{ platform: 'youtube', id: 'dQw4w9WgXcQ', title: 'Night one', at: VIDEO.at, live: false },
-      ...{ game: 'The Long Dark Hall', link: 'working', art: null },
+      ...{ game: 'The Long Dark Hall', link: 'working', art: null, sales: 3 },
       url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
       picture: '/dashboard/content/videos/dQw4w9WgXcQ',
       copy: {
         what: 'link',
         value: 'https://streamerpay.example/games/horror?code=MAYA&s=dQw4w9WgXcQ',
       },
+      recap: null,
     });
     // A stream has the game's picture, and nowhere to watch it once it is over.
     expect(contentRow(STREAM, OF)).toMatchObject({
@@ -61,6 +62,26 @@ describe('a row of the content list', () => {
     const off = { ...OF, hasPage: false };
     expect(contentRow({ ...VIDEO, game: null }, off).copy).toBeNull();
     expect(contentRow(VIDEO, off).copy).toMatchObject({ what: 'link' });
+  });
+
+  it('counts its sales once there can be any (9.4)', () => {
+    const none = { ...VIDEO, sales: 0 };
+    const cozy = { slug: 'cozy', title: 'Tiny Lanterns' };
+    const gone = { slug: 'gone', title: 'Not here' };
+    expect(contentRow(none, OF).sales).toBe(0);
+    // Its game is not out yet, or has no page any more; or none is.
+    expect(contentRow({ ...none, game: cozy }, OF).sales).toBeNull();
+    expect(contentRow({ ...none, game: gone }, OF).sales).toBeNull();
+    expect(contentRow({ ...none, game: null }, OF).sales).toBe(0);
+    const early = { ...OF, games: OF.games.map((game) => ({ ...game, onSale: false })) };
+    expect(contentRow({ ...none, game: null }, early).sales).toBeNull();
+    // Nobody can open a link in a Short.
+    expect(contentRow({ ...none, link: 'code_only' }, OF).sales).toBeNull();
+    // What was sold is said in any case.
+    for (const game of [cozy, gone]) {
+      expect(contentRow({ ...VIDEO, game }, OF).sales).toBe(3);
+    }
+    expect(contentRow({ ...VIDEO, link: 'code_only' }, early).sales).toBe(3);
   });
 
   it('has the code for a Short, where nobody can open a link (10.5)', () => {
@@ -96,22 +117,22 @@ describe('the list', () => {
 
   it('says of each what it was, when, and how its link is', () => {
     expect(said(render(VIDEO))).toEqual([
-      ...['Night one', 'The Long Dark Hall', 'Jan 12', 'Link: ', 'Working'],
+      ...['Night one', 'The Long Dark Hall', 'Jan 12', '3 sales', 'Link: ', 'Working'],
       'Copy link for this video',
     ]);
-    expect(said(render({ ...STREAM, live: true, link: 'checking' }))).toEqual([
-      ...['Night one', 'The Long Dark Hall', 'Live now', 'Link: ', 'Checking'],
+    expect(said(render({ ...STREAM, live: true, link: 'checking', sales: 1 }))).toEqual([
+      ...['Night one', 'The Long Dark Hall', 'Live now', '1 sale', 'Link: ', 'Checking'],
       'Copy link for this stream',
     ]);
-    const bare = { title: '\u202e', game: null, at: null };
+    const bare = { title: '\u202e', game: null, at: null, sales: 0 };
     expect(said(render({ ...VIDEO, ...bare }, { ...STREAM, ...bare }))).toEqual([
-      ...['Untitled video', 'Link: ', 'Working', 'Copy link for this video'],
-      ...['Untitled stream', 'Link: ', 'Working', 'Copy link for this stream'],
+      ...['Untitled video', 'No sales yet', 'Link: ', 'Working', 'Copy link for this video'],
+      ...['Untitled stream', 'No sales yet', 'Link: ', 'Working', 'Copy link for this stream'],
     ]);
   });
 
   it('says what to do where a link is missing, or is of no use', () => {
-    const advice = (item: ContentItem) => said(render(item)).slice(3, -1);
+    const advice = (item: ContentItem) => said(render(item)).slice(4, -1);
     expect(advice({ ...VIDEO, link: 'missing' })).toEqual([
       'Paste your link at the top of its description. We’ll re-check automatically.',
       ...['Link: ', 'Missing'],
@@ -121,7 +142,7 @@ describe('the list', () => {
       ...['Link: ', 'Missing'],
     ]);
     const short = said(render({ ...VIDEO, link: 'code_only' }));
-    expect(short.slice(3)).toEqual([
+    expect(short.slice(4)).toEqual([
       'Links in Shorts can’t be opened. Say your code or show it.',
       ...['Link: ', 'Code only', 'Copy your code'],
     ]);

@@ -2,12 +2,15 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, type Locator, type Page } from '@playwright/test';
 import { decideQueueItem, issueConsoleInvite, openQueueItem, type QueueEvidence } from '@sp/db';
+import { seedRefundRequest } from '@sp/db/fixtures';
 
 import { expectNoAxeViolations } from './support/axe';
-import { withAdmin } from './support/db';
+import { signedIn, withAdmin } from './support/db';
 import { founderTest as test } from './support/fixtures';
+import { press } from './support/press';
 import { askDraft, endDraft, openReplyItem, storeLeadReply } from './support/replies';
 import { JOIN_LEADS } from './support/state';
+import { supportBuyer, writeAgain } from './support/support';
 
 /**
  * The founder queue in the console (plan 14.2, P36; design 7.2 Queue split view): a founder reads
@@ -33,11 +36,12 @@ function openRefund(
 ): Promise<string> {
   opened += 1;
   return withAdmin(async (sql) => {
+    const { orderId, refundId } = await seedRefundRequest(sql);
     const { id } = await openQueueItem(sql, {
       kind: 'review_refund',
-      subject: `refund:${randomUUID()}`,
+      subject: `refund:${refundId}`,
       evidence: {
-        order_id: randomUUID(),
+        order_id: orderId,
         game,
         amount_cents: 2699,
         paid_at: '2026-10-30T20:15:00Z',
@@ -121,6 +125,9 @@ test('decides an item from the keyboard alone, and the audit log shows who and w
   await expect(decline).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(dialog.getByLabel('Reason')).toBeFocused();
+  await expect(dialog.getByLabel('Reason')).toHaveAccessibleDescription(
+    /^The buyer reads this, word for word\./,
+  );
   await expectNoAxeViolations(page);
   await tabTo(page, dialog.getByRole('button', { name: 'Decline refund' }));
   await page.keyboard.press('Enter');
@@ -506,6 +513,120 @@ test('two founders deciding at once: the second is told who was first', async ({
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByText(new RegExp(`^Refund approved by ${other} on `))).toBeVisible();
   await expect(page.getByRole('button', { name: 'Decline refund' })).toHaveCount(0);
+});
+
+test('a buyer writes to support, a founder answers, and whatever comes after is read first', async ({
+  page,
+  browser,
+}) => {
+  // The buyer, on the site: with the form, and with nothing but the browser's own.
+  const buyer = await supportBuyer(`support.${process.pid}@example.test`);
+  const context = await signedIn(browser, buyer.userId, 'email_code', { viewport: PHONE });
+  const theirs = await context.newPage();
+  await theirs.goto('/help/contact/not-working');
+  await theirs
+    .getByRole('textbox', { name: 'What goes wrong?' })
+    .fill('It stops at the menu.\n<img src=x onerror=alert(1)>');
+  await press(theirs.getByRole('button', { name: 'Send' }));
+  await expect(theirs.getByRole('heading', { level: 1 })).toHaveText('Sent. We’ll reply by email.');
+  const reference = /#([0-9A-Z]{6})/.exec(await theirs.getByRole('main').innerText())?.[1] ?? '';
+  expect(reference).not.toBe('');
+  await context.close();
+
+  // The founder: what they wrote as text, who it is, the order, and what went along.
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/console/queue');
+  await row(page, 'The game doesn’t work, Horror game').click();
+  const detail = page.locator('[data-queue-item]');
+  await expect(detail.locator('details').first()).toContainText('<img src=x onerror=alert(1)>');
+  await expect(detail.locator('img')).toHaveCount(0);
+  await expect(detail).toContainText(buyer.orderId);
+  await expect(detail).toContainText('Attic PC, Windows');
+  await expect(detail.locator('details').filter({ hasText: 'Crash log 1 of 1' })).toContainText(
+    'The game sent no log with it.',
+  );
+  await expectNoAxeViolations(page);
+  const id = new URL(page.url()).pathname.split('/').at(-1) ?? '';
+
+  // While they write an answer, the buyer writes again: nothing is sent past that.
+  const answer = page.getByRole('textbox', { name: 'Answer' });
+  await answer.fill('Please install the newest graphics driver.');
+  await page.getByLabel('Signed by').fill('Åsa');
+  await writeAgain(reference, 'And now the sound is gone too.');
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  await expect(page.locator('main [role="alert"]')).toContainText(
+    'They’ve written again since you opened this.',
+  );
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // The page has it now, and what the founder wrote is still there.
+  await expect(detail).toContainText('And now the sound is gone too.', OPENS);
+  await expect(answer).toHaveValue('Please install the newest graphics driver.');
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Send answer?' });
+  await expect(dialog).toContainText(buyer.email);
+  await expect(dialog).toContainText(`The game doesn’t work (#${reference})`);
+  await expectNoAxeViolations(page);
+  await dialog.getByRole('button', { name: 'Send answer' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Answer sent.' })).toBeVisible(OPENS);
+  const [mail] = await withAdmin(
+    (sql) => sql`
+      SELECT m.recipient, s.signature, t.status, t.answered_by
+      FROM messages m JOIN support_messages s ON s.id = m.support_message_id
+      JOIN support_threads t ON t.id = s.thread_id WHERE s.queue_item_id = ${id}
+    `,
+  );
+  expect(mail).toEqual({
+    ...{ recipient: buyer.email, signature: 'Åsa', status: 'answered', answered_by: 'founder' },
+  });
+  await page.goto(`/console/queue/${id}`);
+  await expect(page.locator('main details').filter({ hasText: 'What we answered' })).toContainText(
+    'Please install the newest graphics driver.',
+  );
+
+  // The history of the person has both sides of it.
+  await page.goto(`/console/messages/people/${buyer.userId}`);
+  await expect(page.locator('[data-history="support"]')).toHaveCount(2);
+  await expect(page.locator('[data-history="email"]')).toContainText('Our answer from support');
+  await expectNoAxeViolations(page);
+});
+
+test('j and k move through the items, Enter opens one, and Esc goes back to it', async ({
+  page,
+}) => {
+  await openRefund('First Night');
+  const second = await openRefund('Second Night');
+  const third = await openRefund('Third Night');
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/console/queue');
+  // The first is open beside the list already, so the next one is the second.
+  await expect(async () => {
+    await page.keyboard.press('j');
+    await expect(row(page, 'Second Night')).toBeFocused({ timeout: 500 });
+  }).toPass();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(`/console/queue/${second}`, OPENS);
+  const heading = page.getByRole('heading', { level: 2, name: title('Second Night') });
+  await expect(heading).toBeFocused();
+  await page.keyboard.press('j');
+  await expect(row(page, 'Third Night')).toBeFocused();
+  await page.keyboard.press('k');
+  await page.keyboard.press('k');
+  await page.keyboard.press('k');
+  await expect(row(page, 'First Night')).toBeFocused();
+  // Somewhere in the item: Esc leads back to its row.
+  await heading.click();
+  await page.keyboard.press('Escape');
+  await expect(row(page, 'Second Night')).toBeFocused();
+  await expect(page).toHaveURL(`/console/queue/${second}`);
+
+  // On a narrow screen the item has taken the place of the list.
+  await page.setViewportSize(PHONE);
+  await expect(row(page, 'Second Night')).toBeHidden();
+  await page.keyboard.press('j');
+  await expect(page).toHaveURL(`/console/queue/${third}`, OPENS);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL('/console/queue', OPENS);
+  await expect(row(page, 'Third Night')).toBeVisible();
 });
 
 test('says the queue is clear once the last item is decided', async ({ page }) => {

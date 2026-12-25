@@ -15,13 +15,16 @@ import {
 } from './release-tokens';
 import {
   currentRelease,
+  findRelease,
   listReleases,
+  liveReleases,
   mayFollow,
   publishRelease,
+  registeredReleases,
   registerRelease,
   type NewRelease,
 } from './releases';
-import { asApp, unsignedRelease as release, useMigratedDatabase } from './test-helpers';
+import { asApp, atOnce, unsignedRelease as release, useMigratedDatabase } from './test-helpers';
 
 const NOW = new Date('2027-05-03T09:00:00Z');
 const minutes = (count: number, from = NOW) => new Date(from.getTime() + count * 60_000);
@@ -406,12 +409,170 @@ describe('what the players of a channel get (plan 8.2)', () => {
     expect(await now({ channel: 'early' })).toBeNull();
   });
 
-  it('is `stable` for every licence, `playtest` for playtesters, and `early` for nobody yet', () => {
+  it('is `stable` for every licence, `playtest` for playtesters, and `early` for creator copies', () => {
     const kinds = ['purchase', 'creator', 'playtest', 'review'] as const;
     const followers = (channel: NewRelease['channel']) =>
       kinds.filter((kind) => mayFollow(kind, channel));
     expect(followers('stable')).toEqual(kinds);
     expect(followers('playtest')).toEqual(['playtest']);
-    expect(followers('early')).toEqual([]);
+    expect(followers('early')).toEqual(['creator']);
+  });
+});
+
+describe('the releases on the console’s page (plan 14.2)', () => {
+  const db = useMigratedDatabase();
+  let sql: postgres.Sql;
+  beforeAll(() => {
+    sql = postgres(db.url, {
+      max: 4,
+      connection: { options: '-c role=sp_app' },
+      onnotice: () => undefined,
+    });
+  }, DATABASE_HOOK_TIMEOUT_MS);
+  afterAll(() => sql.end());
+
+  const founderId = randomUUID();
+  const add = async (change: Partial<NewRelease>, { verified = true } = {}) => {
+    const added = release({ sha256: randomBytes(32).toString('hex'), ...change });
+    const by = { founderId, releaseTokenId: randomUUID(), now: NOW };
+    const result = await registerRelease(sql, added, by);
+    if (result.status !== 'registered') throw new Error(result.status);
+    if (verified) {
+      await db.sql`UPDATE releases SET hash_verified_at = ${NOW} WHERE id = ${result.id}`;
+    }
+    return { ...added, id: result.id };
+  };
+  const publish = (releaseId: string, replaces?: string | null) =>
+    publishRelease(sql, {
+      releaseId,
+      founderId,
+      reason: 'Patch day',
+      now: minutes(5),
+      ...(replaces === undefined ? {} : { replaces }),
+    });
+
+  it('come one by one, with their game and what players have now', async () => {
+    expect(await findRelease(sql, randomUUID())).toBeNull();
+    const first = await add({ version: '1.0.0', required: true });
+    expect(await findRelease(sql, first.id)).toEqual({
+      ...{ id: first.id, game: 'horror', title: expect.any(String) as string },
+      ...{ platform: 'windows', channel: 'stable', version: '1.0.0', manifestSeq: 1 },
+      ...{ required: true, sha256: first.sha256, objectKey: first.objectKey },
+      ...{ manifest: first.manifest, signature: first.signature, keyId: first.keyId },
+      ...{ registeredAt: NOW, verifiedAt: NOW, failure: null, publishedAt: null },
+      ...{ live: null, versionTaken: false },
+    });
+    await publish(first.id);
+    const live = { id: first.id, version: '1.0.0', manifestSeq: 1, required: true };
+    expect(await findRelease(sql, first.id)).toMatchObject({ publishedAt: minutes(5), live });
+    const second = await add({ version: '1.1.0', manifestSeq: 2 });
+    expect(await findRelease(sql, second.id)).toMatchObject({ publishedAt: null, live });
+    // Another build under a version that players know.
+    const same = await add({ version: '1.1.0', manifestSeq: 1, channel: 'playtest' });
+    await publish(second.id);
+    expect(await findRelease(sql, same.id)).toMatchObject({ live: null, versionTaken: true });
+    expect(await findRelease(sql, second.id)).toMatchObject({ versionTaken: false });
+  });
+
+  it('are listed as they came, the newest first, a page at a time', async () => {
+    const [one, two, three] = [
+      await add({ game: 'cozy', version: '3.0.0' }),
+      await add({ game: 'szr', version: '3.0.0' }, { verified: false }),
+      await add({ game: 'cozy', platform: 'macos', version: '3.0.0' }),
+    ];
+    const ids = async (page: Parameters<typeof registeredReleases>[1]) =>
+      (await registeredReleases(sql, page)).map(({ id }) => id);
+    expect(await ids({ limit: 3 })).toEqual([three.id, two.id, one.id]);
+    expect(await ids({ limit: 1, before: three.id })).toEqual([two.id]);
+    expect((await ids({ limit: 100, before: two.id }))[0]).toBe(one.id);
+    // Before all of them.
+    const oldest = '00000000-0000-7000-8000-000000000000';
+    expect(await ids({ limit: 100, before: oldest })).toEqual([]);
+  });
+
+  it('say for each channel what its players have, and what they had before', async () => {
+    const put = async (change: Partial<NewRelease>) => {
+      const added = await add(change);
+      expect(await publish(added.id)).toMatchObject({ status: 'published', repeated: false });
+      return added;
+    };
+    const target = { game: 'szr', platform: 'windows', channel: 'playtest' } as const;
+    const first = await put({ ...target, version: '0.1.0', manifestSeq: 1 });
+    await put({ ...target, version: '0.2.0', manifestSeq: 2 });
+    // The same build, signed again: not one to go back to.
+    const { sha256, objectKey } = await put({ ...target, version: '0.3.0', manifestSeq: 3 });
+    await put({ ...target, version: '0.3.0', sha256, objectKey, manifestSeq: 4 });
+    // Never published, so players never had it.
+    await add({ ...target, version: '0.4.0', manifestSeq: 5 });
+    // The other channels have their own.
+    await put({ ...target, channel: 'early', version: '0.5.0' });
+    await put({ ...target, channel: 'stable', version: '0.6.0', manifestSeq: 2 });
+    const mac = await put({ game: 'szr', platform: 'macos', version: '0.3.0' });
+    const cozy = await put({ game: 'cozy', platform: 'macos', manifestSeq: 9, version: '1.0.0' });
+
+    const live = await liveReleases(sql);
+    expect(
+      live.map((one) => [one.game, one.platform, one.channel, one.version, one.earlier]),
+    ).toEqual([
+      ['horror', 'windows', 'stable', '1.1.0', ['1.0.0']],
+      ['cozy', 'macos', 'stable', '1.0.0', []],
+      ['szr', 'windows', 'stable', '0.6.0', []],
+      ['szr', 'windows', 'playtest', '0.3.0', ['0.2.0', '0.1.0']],
+      ['szr', 'windows', 'early', '0.5.0', []],
+      ['szr', 'macos', 'stable', '0.3.0', []],
+    ]);
+    expect(live.map(({ id }) => id)).toEqual(expect.arrayContaining([mac.id, cozy.id]));
+    expect(live.every((one) => one.live?.id === one.id)).toBe(true);
+
+    // Back to the first: then the ones after it are what they had before.
+    await put({ ...target, version: '0.1.0', manifestSeq: 6, sha256: first.sha256 });
+    const back = (await liveReleases(sql)).find(({ channel }) => channel === 'playtest');
+    expect([back?.version, back?.earlier]).toEqual(['0.1.0', ['0.3.0', '0.2.0']]);
+
+    // After a long life, the last twenty.
+    for (let minor = 0; minor <= 21; minor += 1) {
+      await put({ game: 'cozy', version: `2.${minor}.0`, manifestSeq: minor + 2 });
+    }
+    const long = (await liveReleases(sql)).find(({ version }) => version === '2.21.0');
+    expect(long?.earlier).toEqual(Array.from({ length: 20 }, (_, i) => `2.${20 - i}.0`));
+  });
+
+  it('are published only in place of the one that the founder saw', async () => {
+    const target = { game: 'cozy', channel: 'early' } as const;
+    const first = await add({ ...target, version: '7.0.0', manifestSeq: 1 });
+    expect(await publish(first.id, randomUUID())).toEqual({ status: 'replaces_another' });
+    expect(await publish(first.id, null)).toMatchObject({ status: 'published', repeated: false });
+    const second = await add({ ...target, version: '7.1.0', manifestSeq: 2 });
+    const third = await add({ ...target, version: '7.2.0', manifestSeq: 3 });
+    // Nothing was there when the page was opened, or something else.
+    for (const stale of [null, second.id]) {
+      expect(await publish(third.id, stale)).toEqual({ status: 'replaces_another' });
+    }
+    // Two founders at once, each in place of the first.
+    const answers = await atOnce(
+      db.sql,
+      (tx) => tx`
+        SELECT pg_advisory_xact_lock(hashtextextended(
+          'release_publish:' || id::text || ':windows', 0)) FROM games WHERE slug = 'cozy'
+      `,
+      [() => publish(second.id, first.id), () => publish(third.id, first.id)],
+    );
+    expect(answers.filter(({ status }) => status === 'published')).toHaveLength(1);
+    const [refused] = answers.filter(({ status }) => status !== 'published');
+    expect(refused?.status).toMatch(/^(?:replaces_another|superseded)$/);
+    // Whoever publishes it again hears that it is out, whatever they saw.
+    expect(await publish(first.id, null)).toMatchObject({ status: 'published', repeated: true });
+
+    const audits = await db.sql<{ before: unknown; after: unknown }[]>`
+      SELECT before, after FROM audit_log
+      WHERE action = 'release.publish' AND entity = ANY (${[second, third].map(
+        ({ id }) => `release:${id}`,
+      )})
+    `;
+    expect(audits).toHaveLength(1);
+    expect(audits[0]?.before).toEqual({
+      publishedAt: null,
+      players: { version: '7.0.0', manifestSeq: 1, required: false },
+    });
   });
 });

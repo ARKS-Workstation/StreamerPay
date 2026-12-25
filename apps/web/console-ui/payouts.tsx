@@ -598,12 +598,14 @@ export function PayoutTable({ batch }: { batch: BatchView }) {
               <span className={styles.buttonRow}>
                 {row.status === 'exported' && row.left ? (
                   <Button size="sm" onClick={() => setAsked({ row, about: 'paid' })}>
-                    Mark paid<span className="sp-visually-hidden">: {row.handle}</span>
+                    Mark paid<span className="sp-visually-hidden">for {row.handle}</span>
                   </Button>
                 ) : null}
                 <Button size="sm" onClick={() => setAsked({ row, about: 'failed' })}>
                   {row.left ? 'Failed' : 'Take out'}
-                  <span className="sp-visually-hidden">: {row.handle}</span>
+                  <span className="sp-visually-hidden">
+                    {row.left ? `for ${row.handle}` : row.handle}
+                  </span>
                 </Button>
               </span>
             ),
@@ -707,7 +709,7 @@ export function FirstPayouts({ rows }: { rows: readonly FirstPayoutRow[] }) {
       header: 'Action',
       render: (row) => (
         <Button size="sm" onClick={() => setAsked(row)}>
-          Let it go<span className="sp-visually-hidden">: {row.handle}</span>
+          Let it go<span className="sp-visually-hidden">for {row.handle}</span>
         </Button>
       ),
     },

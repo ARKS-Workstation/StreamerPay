@@ -1,8 +1,10 @@
 import { recordJoinClick } from '@sp/db';
 import {
+  ACCOUNT_PATH,
   ACTIVATE_PATH,
   fromOwnPage,
   JOIN_PATH,
+  LIBRARY_PATH,
   loadKeyrings,
   NEW_ADDRESS_PATH,
   readCreatorCode,
@@ -18,6 +20,7 @@ import { webSql } from './db';
 import { webPublicOrigin } from './env';
 import { errorResponse, readFormBody } from './http';
 import { requestLogger } from './log';
+import { ASK_PATH, CONTACT_PATH } from './paths';
 import type { HeaderSource } from './session';
 
 /**
@@ -49,8 +52,12 @@ export const DASHBOARD_PATH = '/dashboard';
 
 /** The pages that ask for a sign-in of their own, and where each of them is. */
 export const RETURN_PATH: Record<SignInReturn, string> = {
+  account: ACCOUNT_PATH,
   activate: ACTIVATE_PATH,
+  library: LIBRARY_PATH,
   new_address: NEW_ADDRESS_PATH,
+  support: CONTACT_PATH,
+  ask: ASK_PATH,
 };
 
 /** What a press of a sign-in button carries to the platform and back. */

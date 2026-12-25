@@ -33,12 +33,14 @@ import {
   reportError,
   startSentry,
 } from '@sp/integrations';
+import { overlayPage } from '@sp/overlay/page';
 import postgres from 'postgres';
 import { z } from 'zod';
 
 import { chatCommands } from './chat';
 import { gameApi } from './game';
 import { currentEula } from './game/eula';
+import { overlayRoutes } from './overlay';
 import { startJobQueue } from './queue';
 import { resendWebhook } from './resend-webhook';
 import { buildServer } from './server';
@@ -125,6 +127,7 @@ const app = buildServer({
   },
   publicOrigin: publicOrigin(env),
   chat: chatCommands({ sql, publicOrigin: publicOrigin(env) }),
+  overlay: overlayRoutes({ sql, sealing: keyrings.sealing, page: overlayPage }),
   ...(licenceKeys
     ? {
         game: gameApi({

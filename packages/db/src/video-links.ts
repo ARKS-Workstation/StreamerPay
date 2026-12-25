@@ -10,6 +10,7 @@ import type postgres from 'postgres';
 import { recordActivation } from './creator-activation';
 import type { OnMissing } from './missing-links';
 import { cancelQueuedNudge } from './nudges';
+import { isDoubtful } from './videos';
 
 /**
  * Whether the links under our videos sell for their streamers (plan 10.2, 10.4, 10.5, migration
@@ -55,8 +56,10 @@ export async function dueLinkChecks(
  * is known of its links now. A video of ours with a link that sells for its streamer makes them
  * active (10.3), and one that is there again ends the nudge that waits for them; `onMissing` hears
  * of one that is still missing after the quick looks (10.4), unless the video is older than the
- * streamer's account, and so than their link. Null, with nothing written, when a later edit made it
- * due again, when another look was quicker, or when the video is gone.
+ * streamer's account, and so than their link. A video that only their playing speaks for, and that
+ * has no link or code of theirs, goes: it may be about any game, and of those we keep nothing
+ * (10.6). Null, with nothing written, when a later edit made it due again, when another look was
+ * quicker, or when the video is gone.
  */
 export function recordLinkLook(
   sql: postgres.Sql,
@@ -85,6 +88,10 @@ export function recordLinkLook(
       WHERE id = ${contentId}
       RETURNING link_status_at AS since
     `;
+    if (after.status === 'missing' || (after.isShort && !after.codeInText)) {
+      const doubtful = await tx`DELETE FROM videos WHERE id = ${contentId} AND ${isDoubtful(tx)}`;
+      if (doubtful.count > 0) return after;
+    }
     if (look.found === 'link') await recordActivation(tx, { creatorId, at, source: 'link_check' });
     if (after.status === 'fixed' && known.status !== 'fixed') {
       await cancelQueuedNudge(tx, creatorId, at);

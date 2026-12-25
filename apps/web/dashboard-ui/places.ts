@@ -5,3 +5,5 @@ export const gameKey = (at: number): string | undefined => (at < 3 ? String(at +
 export const TAGGED_LINK_ID = 'tagged-link';
 export const SHORTCUTS_ID = 'shortcuts';
 export const CLOSE_ACCOUNT_ID = 'close-account';
+export const UNLOCKS_ID = 'unlocks';
+export const PERKS_ID = 'perks';

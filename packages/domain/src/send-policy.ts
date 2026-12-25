@@ -34,6 +34,11 @@ export const MESSAGE_KINDS = {
    * it has no switch. `sendPolicy` still stops it for whoever has asked us to stop since.
    */
   answer: { category: null, stream: 'transactional', pausable: false },
+  /**
+   * A founder's answer to somebody who wrote to support about what they have here (plan 14.1). It
+   * is about their own purchase or account, so an unsubscribe does not stop it, as with a receipt.
+   */
+  support: { category: null, stream: 'transactional', pausable: false },
   /** The notify-me launch email (plan 9.5). */
   launch: { category: 'lead_mail', stream: 'lead', pausable: false },
   /** Playtest builds for eligible creators (T36). */
@@ -76,6 +81,7 @@ const AWAITED: ReadonlySet<MessageKind> = new Set([
   'receipt',
   'lead_reply',
   'answer',
+  'support',
   'security_notice',
 ]);
 export const isAwaited = (kind: MessageKind): boolean => AWAITED.has(kind);
@@ -95,6 +101,7 @@ export const STORED_MESSAGE_KIND = {
   lead: 'sequence',
   lead_reply: 'reply',
   answer: 'reply',
+  support: 'service',
   launch: 'launch',
   playtest_invite: 'service',
   nudge: 'nudge',

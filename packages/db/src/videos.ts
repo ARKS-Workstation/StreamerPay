@@ -1,15 +1,18 @@
 import { matchVideo, type BroadcastFacts, type VideoSignal, type VideoWords } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { playedBefore } from './played-on-stream';
 import { jsonbSafe } from './provider-events';
 import { holdingYouTube } from './websub';
 import { broadcastOver, followBroadcast } from './youtube-live';
 
 /**
  * The videos about our games on our streamers' YouTube channels (plan 10.2, 10.6). What YouTube
- * says of a video when it is looked up decides. A public one that names a game of ours, or that its
- * streamer registered, gets a row; any other loses the row it had, and leaves nothing behind once
- * it is not live (`followBroadcast`).
+ * says of a video when it is looked up decides. A public one that names a game of ours, that its
+ * streamer registered, or that came out within 14 days of them playing one on their creator copy,
+ * gets a row; any other loses the row it had, and leaves nothing behind once it is not live
+ * (`followBroadcast`). One that only their playing speaks for may be about anything, so it stays
+ * only if the first look at its links finds one of theirs (`recordLinkLook`).
  *
  * Two look-ups of one video may be written in either order, so a row keeps the time of its own
  * (`refreshed_at`), and an earlier one changes nothing. Whatever is written about a channel is
@@ -45,7 +48,7 @@ export interface VideoFacts extends VideoWords, BroadcastFacts {
 
 /** Why a video counts as ours, the game that points at, and since when. */
 interface Reason {
-  by: VideoSignal | 'registered';
+  by: VideoSignal | 'registered' | 'played';
   game: string | null;
   at: string;
 }
@@ -58,6 +61,19 @@ interface VideoEvidence {
 /** What a video's own words say holds for as long as they do; any other reason stays. */
 const fromWords = ({ by }: Reason): boolean =>
   by === 'title' || by === 'description' || by === 'tags';
+
+/**
+ * SQL that is true for a video (a row of `videos`, under that name) that may be about any game: all
+ * that says it is about one of ours is that its streamer had played that one, and no link or code of
+ * theirs is under it.
+ */
+export const isDoubtful = (sql: Sql) => sql`(
+  videos.link_status NOT IN ('ok', 'fixed') AND videos.code_in_text IS NOT TRUE
+  AND (
+    SELECT bool_and(reason->>'by' = 'played')
+    FROM jsonb_array_elements(videos.evidence->'seen') AS reason
+  ) IS TRUE
+)`;
 
 /**
  * Which of these videos of a channel we have on record, as ours or because they are live or
@@ -148,6 +164,9 @@ async function write(
     SELECT slug, stream_names AS "streamNames" FROM games ORDER BY slug
   `;
   const match = matchVideo(video, games);
+  // A stream was made while it was on, and any other video before it came out.
+  const madeBy = video.startedAt ? (video.endedAt ?? at) : (video.publishedAt ?? at);
+  const played = await playedBefore(tx, { creatorId, at: madeBy });
   const known = row?.evidence.seen ?? [];
   /** With the time it was first seen, if it has been. */
   const since = ({ by, game }: Pick<Reason, 'by' | 'game'>): Reason => ({
@@ -155,18 +174,27 @@ async function write(
     at: known.find((one) => one.by === by && one.game === game)?.at ?? at.toISOString(),
   });
   const others = known.filter((one) => !fromWords(one) && one.by !== registered?.by);
-  const seen = [...others, ...(registered ? [registered] : []), ...(match?.reasons ?? [])].map(
-    since,
+  const news = played.filter(
+    (game) => !others.some((one) => one.by === 'played' && one.game === game),
   );
+  const seen = [
+    ...others,
+    ...(registered ? [registered] : []),
+    ...(match?.reasons ?? []),
+    ...news.map((game) => ({ by: 'played' as const, game })),
+  ].map(since);
   if (!video.isPublic || seen.length === 0) {
     if (row) await tx`DELETE FROM videos WHERE platform_video_id = ${video.id}`;
     return 'other';
   }
 
   // Its title says best which game it is, and then its streamer, whose word is seen first: a
-  // description or a tag may only mention one.
+  // description or a tag may only mention one. What they played says it only while that is one game.
   const titled = match?.reasons.find(({ by }) => by === 'title')?.game;
-  const game = titled ?? seen.find((one) => one.game !== null)?.game ?? row?.game ?? null;
+  const said = seen.find(({ by, game }) => by !== 'played' && game !== null)?.game;
+  const [only, ...more] = seen.filter(({ by }) => by === 'played');
+  const guess = only && more.length === 0 ? only.game : null;
+  const game = titled ?? said ?? guess ?? row?.game ?? null;
   // Its length says whether it can be a Short, so its links are looked at once that is known, too.
   const anew = tx`(${edited} OR v.duration_seconds IS DISTINCT FROM EXCLUDED.duration_seconds)`;
   await tx`

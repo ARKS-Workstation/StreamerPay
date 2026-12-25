@@ -47,6 +47,7 @@ describe('switching Twitch monitoring on (plan 10.1)', () => {
       'twitch-channel-refresh',
       'twitch-event',
       'twitch-event-prune',
+      'twitch-followers',
       'twitch-tier',
     ]);
     expect(lines).toBe('');

@@ -39,18 +39,30 @@ interface LetterRefusal extends RouteError {
   problems?: readonly { field: keyof TypedLetter; says: string }[];
 }
 
+/** Whether a decision was refused because the item has changed since the page was opened. */
+export const hasChanged = (code: string | null): boolean =>
+  code === 'already_decided' || code === 'more_to_read';
+
 /** Asks the server for the email as it would go out. Sends nothing. */
 export async function showLetter(
   id: string,
   decision: string,
   typed: TypedLetter,
+  /** How far the page had got (`QueueItemView.read`). */
+  read: string | null,
 ): Promise<
   | { ok: true; letter: ShownLetter }
-  | { ok: false; errors: LetterErrors; message: string; decided: boolean }
+  | {
+      ok: false;
+      errors: LetterErrors;
+      message: string;
+      /** The item is not as the page shows it any more. */
+      changed: boolean;
+    }
 > {
   const answer = await consoleRequest<ShownLetter, LetterRefusal>(
     `/console/api/queue/${id}/letter`,
-    { decision, ...typed },
+    { decision, ...typed, read },
     LOST_QUESTION,
   );
   if (answer.ok) return { ok: true, letter: answer.value };
@@ -59,7 +71,7 @@ export async function showLetter(
     errors[field] = errors[field] ? `${errors[field]}. ${says}` : says;
   }
   const { code, message } = answer;
-  return { ok: false, errors, message, decided: code === 'already_decided' };
+  return { ok: false, errors, message, changed: hasChanged(code) };
 }
 
 /** Seconds between looks at whether the draft has come, and how often it is looked for. */

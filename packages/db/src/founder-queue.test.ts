@@ -11,6 +11,7 @@ import { withAudit } from './audit';
 import { issueConsoleInvite } from './console';
 import {
   applyQueueRules,
+  clearQueueItem,
   decidedQueueItems,
   decideQueueItem,
   digestWeek,
@@ -86,7 +87,7 @@ const SAMPLES: { [K in FounderQueueKind]: { subject: string; evidence: QueueEvid
   },
   support: {
     subject: `support_thread:${ORDER}`,
-    evidence: { summary: 'Cannot find the download', order_id: ORDER, facts: [] },
+    evidence: { topic: 'not_working', game: 'Horror game', again: false, flag: null },
   },
   failed_refund: {
     subject: `refund:${ORDER}`,
@@ -122,6 +123,10 @@ const SAMPLES: { [K in FounderQueueKind]: { subject: string; evidence: QueueEvid
   account_case: {
     subject: `account_case:${ORDER}`,
     evidence: { page: '@maya', waits: 'fix_over' },
+  },
+  licence_case: {
+    subject: `licence_case:${ORDER}`,
+    evidence: { game: 'Horror game', breach: 'copies' },
   },
   alert: {
     subject: 'alert:sending_domain',
@@ -232,8 +237,9 @@ describe('the founder queue (plan 14.2, P36)', () => {
         });
         const definition = QUEUE_KINDS[kind];
         expect(definition.title(item?.evidence).length, kind).toBeGreaterThan(5);
+        // What it is about is on the page: from the evidence, or read as the item opens.
         const sections = definition.show(item?.evidence);
-        expect(sections.length, kind).toBeGreaterThan(0);
+        expect(sections.length > 0 || definition.detail !== null, kind).toBe(true);
         expect(Object.keys(definition.decisions).length, kind).toBeGreaterThan(0);
         for (const decision of Object.values(definition.decisions)) {
           expect(decision.says(item?.evidence, FORMAT), kind).toMatch(/^[A-Z].*\.$/s);
@@ -298,10 +304,10 @@ describe('the founder queue (plan 14.2, P36)', () => {
       // Evidence stored before a schema changed still has its line in the list.
       await db.sql`
         INSERT INTO founder_queue_items (kind, subject, evidence)
-        VALUES ('support', 'support_thread:old', '{"from_before": true}')
+        VALUES ('invariant', 'invariant:old', '{"from_before": true}')
       `;
       const old = (await openQueueItems(app)).items.find((i) => i.subject.endsWith(':old'));
-      expect(old && queueItemTitle(old)).toBe('Support');
+      expect(old && queueItemTitle(old)).toBe('Ledger check');
     });
 
     it('names a task that is still open for each kind whose decisions only record', async () => {
@@ -375,6 +381,7 @@ describe('the founder queue (plan 14.2, P36)', () => {
     it('marks legal and press replies urgent, and no other replies', async () => {
       const opened: string[] = [];
       for (const topics of [['legal'], ['press', 'tax'], ['money_dispute'], []]) {
+        later(1);
         const { id } = await open('reply', { subject: fresh('reply'), evidence: { topics } });
         opened.push(id);
       }
@@ -687,7 +694,13 @@ describe('the founder queue (plan 14.2, P36)', () => {
           actor: 'system:founder_queue',
           action: 'founder_queue.default',
           before: { status: 'open' },
-          after: { status: 'defaulted', kind: 'review_refund', subject, decision: 'approve' },
+          after: {
+            status: 'defaulted',
+            kind: 'review_refund',
+            subject,
+            decision: 'approve',
+            refunded_cents: 2699,
+          },
           reason: `No founder decided by ${deadline.toISOString()}`,
         },
       ]);
@@ -928,6 +941,35 @@ describe('the founder queue (plan 14.2, P36)', () => {
       ).rejects.toThrow(/changed without an audit row/);
     });
 
+    it('lets what was found by comparing the books close by itself, audited, and nothing else', async () => {
+      const { id } = await open('invariant', { subject: fresh('invariant') });
+      const other = await open('support', { subject: fresh('support') });
+      const close = (item: string, resolution = 'cleared') =>
+        app`UPDATE founder_queue_items SET status = 'cleared', resolution = ${resolution},
+              resolved_at = ${now()} WHERE id = ${item}`;
+      await expect(close(id)).rejects.toThrow(/changed without an audit row/);
+      await expect(close(id, 'resolve')).rejects.toThrow(/only what was found by comparing/);
+      await expect(close(other.id)).rejects.toThrow(/only what was found by comparing/);
+      const by = { actor: 'system:ledger-checks', reason: 'Right again', now: now() };
+      expect(await clearQueueItem(app, id, by)).toBe(true);
+      expect((await getQueueItem(app, id))?.outcome).toEqual({
+        ...{ by: 'itself', founderEmail: null, decision: 'cleared', choice: null, at: now() },
+      });
+      expect(await audits(id)).toMatchObject([
+        {
+          ...{ action: 'founder_queue.clear', actor: 'system:ledger-checks' },
+          ...{ reason: 'Right again', before: { status: 'open' } },
+        },
+      ]);
+      // It is over like any other: nobody decides it, or closes it, once more.
+      expect(await clearQueueItem(app, id, by)).toBe(false);
+      const late = { founderId: ada, decision: 'resolve', reason: 'x', now: now() };
+      expect(await refusal(decideQueueItem(app, id, late))).toMatchObject({
+        ...{ code: 'already_decided', outcome: { by: 'itself' } },
+      });
+      expect((await decidedQueueItems(app, { limit: 1 })).map((item) => item.id)).toEqual([id]);
+    });
+
     it('lets the application open and decide items, and nothing else', async () => {
       const refused = [
         app`INSERT INTO founder_queue_items (kind, subject, status, resolution, resolved_at)
@@ -970,20 +1012,27 @@ describe('the founder queue (plan 14.2, P36)', () => {
     });
 
     it('counts what waits, what the rules decide next and what they decided', async () => {
-      // Everything opened so far is decided, so the counts are this test's own.
+      // Everything opened so far is decided, so the counts are this test's own. Most refund requests
+      // in this file are made up, and there is no money behind them to give back.
+      const { review_refund: refund } = QUEUE_KINDS;
+      const { approve } = refund.decisions;
+      if (!approve) throw new Error('a refund can be approved');
+      const onPaper = { ...refund, decisions: { approve: { ...approve, apply: undefined } } };
+      const kinds: QueueKinds = { ...QUEUE_KINDS, review_refund: onPaper };
       for (const item of (await openQueueItems(app, { limit: 1000 })).items) {
         const offered = Object.entries(QUEUE_KINDS[item.kind].decisions).filter(
-          ([, { letter }]) => !letter,
+          ([, { letter, elsewhere }]) => !letter && !elsewhere,
         );
         // One that only closes the item, where there is one: not every subject here is real.
         const [name = '', decision] = offered.find(([, { apply }]) => !apply) ?? offered[0] ?? [];
-        await decideQueueItem(app, item.id, {
+        const clear = {
           founderId: ada,
           decision: name,
           choice: decision?.choice?.options[0]?.value ?? null,
           reason: 'Clearing up',
           now: now(),
-        });
+        };
+        await decideQueueItem(app, item.id, clear, kinds);
       }
       const since = later(1000);
       const empty = await queueDigest(app, since);

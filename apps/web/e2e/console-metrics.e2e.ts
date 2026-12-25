@@ -49,12 +49,39 @@ test('shows who engaged by week and who posted by month, with open windows as op
     expect((await cells(months, 3)).slice(1)).toEqual(['0', '0', '—']);
     expect((await cells(months, 4)).slice(1)).toEqual(['4', '0', '0.00']);
 
+    // Long ago, so that nobody else of these checks is in the last month of either table.
+    const lastOf = async (name: string) => {
+      const table = page.getByRole('table', { name });
+      return (await cells(table, (await table.getByRole('row').count()) - 1)).slice(1);
+    };
+    expect(await lastOf('Conversion before the launch by month')).toEqual(['5', '3', '60.0%']);
+    expect(await lastOf('Repeat sellers by month')).toEqual(['4', '1', '25.0%']);
+    await expect(page.getByRole('list', { name: 'Repeat sellers in short' })).toContainText(
+      'sold again within 60 days: ',
+    );
+
     // Row by row with the keyboard, also when the table is wider than a phone.
     await weeks.getByRole('row').nth(1).focus();
     await page.keyboard.press('j');
     await expect(weeks.getByRole('row').nth(2)).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await expectNoAxeViolations(page);
+
+    // The two views behind it, and the way back.
+    for (const [link, title] of [
+      ['How long activation takes', 'Days to activation'],
+      ['What came of the invite links', 'Invites'],
+    ] as const) {
+      await page.getByRole('link', { name: link }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+      await expectNoAxeViolations(page);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      await page
+        .locator('main')
+        .getByRole('link', { name: /activation rate|all metrics/ })
+        .click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Metrics');
+    }
     await context.close();
   }
 });

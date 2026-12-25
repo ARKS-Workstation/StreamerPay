@@ -228,7 +228,7 @@ describe('a payment becomes a game (plan 6.1 steps 6 and 7, 6.4, 6.5)', () => {
     expect(await standing(order)).toEqual(PAID);
   });
 
-  it('writes also to somebody who deleted their account while paying, as long as it can', async () => {
+  it('sends the money back to who deleted their account while paying, and tells them if it can', async () => {
     const [deleted, emptied] = [await shop.order(), await shop.order()];
     await shop.sql`UPDATE users SET deleted_at = now() WHERE id = ${deleted.buyerUserId}`;
     await shop.sql`
@@ -237,9 +237,11 @@ describe('a payment becomes a game (plan 6.1 steps 6 and 7, 6.4, 6.5)', () => {
     `;
     for (const { checkoutId } of [deleted, emptied]) shop.standIn.pay(checkoutId);
     await shop.hearAll();
-    const paid = { status: 'paid', licences: ['active'] };
-    expect(await standing(deleted)).toEqual({ ...paid, mails: ['receipt'] });
-    expect(await standing(emptied)).toEqual({ ...paid, mails: [] });
+    // And what Stripe says of the refunds (the rest is in deleted-accounts.test.ts).
+    await shop.hearAll();
+    const back = { status: 'refunded', licences: ['revoked'] };
+    expect(await standing(deleted)).toEqual({ ...back, mails: ['refund'] });
+    expect(await standing(emptied)).toEqual({ ...back, mails: [] });
   });
 
   it('knows its own payments: a page made by hand, whoever it names, changes no order', async () => {
@@ -294,8 +296,9 @@ describe('a second payment for the same game (plan 6.4, Refund Policy 13.1)', ()
     const second = await shop.order({ buyer: { userId: first.buyerUserId } });
     return [first, second] as const;
   };
+  const refundsAsked = () => shop.standIn.calls.filter(({ call }) => call === 'POST /v1/refunds');
 
-  it('is no sale and gives no licence, and a founder hears of it once', async () => {
+  it('AT-12 is no sale, gives no licence, and goes back in full by itself, once', async () => {
     const [first, second] = await two();
     shop.standIn.pay(second.checkoutId);
     const charge = shop.standIn.pay(first.checkoutId, { taxCents: 100 });
@@ -305,8 +308,15 @@ describe('a second payment for the same game (plan 6.4, Refund Policy 13.1)', ()
     expect(await shop.hear(again)).toMatchObject({
       orderId: first.orderId,
       changes: ['paid_twice'],
+      refundWaits: null,
     });
+    expect(refundsAsked()).toMatchObject([
+      { params: { payment_intent: charge.payment_intent, reason: 'duplicate' } },
+    ]);
+    // The same event again, and those of the refund itself, find everything done.
     expect(await shop.hear({ ...again, id: 'evt_twice_again' })).toMatchObject({ changes: [] });
+    for (const outcome of await shop.hearAll()) expect(outcome).toMatchObject({ changes: [] });
+    expect(refundsAsked()).toHaveLength(1);
 
     expect(await shop.row(first.orderId)).toMatchObject({
       status: 'expired',
@@ -318,17 +328,23 @@ describe('a second payment for the same game (plan 6.4, Refund Policy 13.1)', ()
       stripe_payment_intent_id: charge.payment_intent,
       stripe_charge_id: charge.id,
     });
-    expect(await shop.licences(first.orderId)).toEqual([]);
-    expect(await shop.mails(first.orderId)).toEqual([]);
-    expect(await shop.licences(second.orderId)).toHaveLength(1);
-    expect(await shop.queueItems()).toMatchObject([
+    expect(await shop.refunds(first.orderId)).toMatchObject([
       {
-        kind: 'reconciliation',
-        subject: `stripe:${String(charge.payment_intent)}`,
-        status: 'open',
-        evidence: { side: 'stripe', summary: expect.stringContaining('Refund this payment') },
+        path: 'automatic',
+        reason: 'paid_twice',
+        status: 'succeeded',
+        amount: '3099',
+        tax: '100',
+        second_payment_id: charge.payment_intent,
       },
     ]);
+    expect(await shop.licences(first.orderId)).toEqual([]);
+    // No receipt, but word of the refund.
+    expect(await shop.mails(first.orderId)).toMatchObject([{ template_id: 'refund' }]);
+    expect(await shop.licences(second.orderId)).toMatchObject([{ status: 'active' }]);
+    expect(await shop.refunds(second.orderId)).toEqual([]);
+    // No founder has anything to do.
+    expect(await shop.queueItems()).toEqual([]);
   });
 
   it('is known whichever of the two is looked at first, and when both are at once', async () => {
@@ -347,6 +363,9 @@ describe('a second payment for the same game (plan 6.4, Refund Policy 13.1)', ()
       const [stands] = rows.filter(({ status }) => status === 'paid');
       const [other] = rows.filter(({ status }) => status !== 'paid');
       expect(other).toMatchObject({ status: 'expired', duplicate_of: stands?.id });
+      await shop.hearAll();
+      expect(await shop.refunds(String(other?.id))).toMatchObject([{ status: 'succeeded' }]);
+      expect(await shop.refunds(String(stands?.id))).toEqual([]);
       expect([
         ...(await shop.licences(first.orderId)),
         ...(await shop.licences(second.orderId)),
@@ -382,7 +401,6 @@ describe('a second payment for the same game (plan 6.4, Refund Policy 13.1)', ()
     const later = await shop.page(order, 2);
     const paid = shop.standIn.pay(later);
     const again = shop.standIn.pay(order.checkoutId, { taxCents: 77 });
-    const before = (await shop.queueItems()).length;
     expect(await shop.hearAll()).toMatchObject([
       { changes: ['paid'] },
       { changes: ['paid_twice'] },
@@ -394,9 +412,11 @@ describe('a second payment for the same game (plan 6.4, Refund Policy 13.1)', ()
       stripe_payment_intent_id: paid.payment_intent,
       stripe_checkout_session_id: later,
     });
-    const items = (await shop.queueItems()).slice(before);
-    expect(items).toMatchObject([{ subject: `stripe:${String(again.payment_intent)}` }]);
-    expect(await shop.licences(order.orderId)).toHaveLength(1);
+    await shop.hearAll();
+    expect(await shop.refunds(order.orderId)).toMatchObject([
+      { status: 'succeeded', amount: '3076', second_payment_id: again.payment_intent },
+    ]);
+    expect(await shop.licences(order.orderId)).toMatchObject([{ status: 'active' }]);
   });
 
   it('waits for an order that is being opened at that moment, and stands before it', async () => {
@@ -432,21 +452,16 @@ describe('a second payment for the same game (plan 6.4, Refund Policy 13.1)', ()
     shop.standIn.pay(second.checkoutId);
     const paid = shop.standIn.pay(first.checkoutId);
     shop.standIn.pay(third);
-    const before = (await shop.queueItems()).length;
     await shop.hearAll();
     // Each of its payments goes back, and it keeps the IDs of the first.
     expect(await shop.row(first.orderId)).toMatchObject({
       duplicate_of: second.orderId,
       stripe_payment_intent_id: paid.payment_intent,
     });
-    const items = (await shop.queueItems()).slice(before);
-    expect(items).toHaveLength(2);
-    for (const { evidence } of items) {
-      expect(evidence.facts).toContainEqual({
-        label: 'The order that stands',
-        value: { code: second.orderId },
-      });
-    }
+    await shop.hearAll();
+    const refunds = await shop.refunds(first.orderId);
+    expect(refunds).toMatchObject([{ status: 'succeeded' }, { status: 'succeeded' }]);
+    expect(new Set(refunds.map((refund) => refund.second_payment_id)).size).toBe(2);
   });
 
   it('counts only while the first stands: a game that was given back can be bought again', async () => {

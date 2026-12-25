@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { type BuyerTraits, differentBuyers, sameBuyer } from './buyers';
+import { type BuyerTraits, differentBuyers, salesToDifferentBuyers, sameBuyer } from './buyers';
 
 /** A buyer who has nothing in common with anybody, unless said. */
 let next = 0;
@@ -83,5 +83,22 @@ describe('different buyers (P30)', () => {
     expect(differentBuyers(many, 3)).toBe(3);
     expect(differentBuyers(farm, 3)).toBe(1);
     expect(performance.now() - started).toBeLessThan(5_000);
+  });
+});
+
+describe('the sales to different buyers (P16)', () => {
+  it('are all those of an account, and none of a second one of the same person', () => {
+    const maya = buyer();
+    const again = buyer({ accountId: maya.accountId });
+    const herCard = buyer({ cardFingerprint: maya.cardFingerprint });
+    const herPhone = buyer({ deviceHash: again.deviceHash });
+    const noa = buyer();
+    expect(salesToDifferentBuyers([maya, again, herCard, herPhone, noa])).toEqual([
+      maya,
+      again,
+      noa,
+    ]);
+    // Whoever came first counts, whichever account that was.
+    expect(salesToDifferentBuyers([herCard, maya, again, noa])).toEqual([herCard, again, noa]);
   });
 });

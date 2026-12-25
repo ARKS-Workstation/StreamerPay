@@ -248,7 +248,10 @@ test('leads on in a sign-up that is not finished, and says when a copy is on hol
   await typeCode(other, (await startGame('PC')).code);
   await press(other, 'Approve this device');
   await onStep(other, 'Your copy is on hold');
-  await expect(other.getByRole('link', { name: 'Contact us' })).toHaveAttribute('href', '/contact');
+  await expect(other.getByRole('link', { name: 'Go to your library' })).toHaveAttribute(
+    'href',
+    '/library',
+  );
   await expectNoAxeViolations(other);
   await other.context().close();
 });

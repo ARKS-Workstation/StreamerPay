@@ -1,6 +1,13 @@
 import { METRICS, terms } from '@sp/config';
-import type { EngagementWeek, PostingMonth } from '@sp/db';
-import { formatDate, type DateContext } from '@sp/ui/format';
+import type {
+  ActivationPace,
+  Cohort,
+  EngagementWeek,
+  InvitedMonth,
+  PostingMonth,
+  ReferralFigures,
+} from '@sp/db';
+import { formatDate, formatMoney, type DateContext } from '@sp/ui/format';
 
 /**
  * What the console says of the funnel's metrics (plan 11.8, design 7.2): a tile for each number,
@@ -71,6 +78,148 @@ const percent = (count: number, of: number) => `${((count / of) * 100).toFixed(1
 
 const dayOf = (at: Date) => at.toISOString().slice(0, 10);
 
+/** The first day of the month after the one that begins at `from`, in UTC. */
+const nextMonth = (from: Date): Date => monthStart(from, -1);
+
+/** "February", and "December 2026" for a month of another year. */
+const monthName = (from: Date, now: Date, { locale }: Pick<DateContext, 'locale'>): string =>
+  new Intl.DateTimeFormat(locale, {
+    month: 'long',
+    ...(from.getUTCFullYear() === now.getUTCFullYear() ? {} : { year: 'numeric' }),
+    timeZone: 'UTC',
+  }).format(from);
+
+export interface CohortRow {
+  id: string;
+  month: string;
+  /** Streamers whose days began in it, and those of them who made it so far. */
+  streamers: number;
+  made: number;
+  rate: string | null;
+}
+
+export interface CohortView {
+  tiles: MetricTile[];
+  rows: CohortRow[];
+}
+
+/**
+ * Metrics 2, 3 and 4: the streamers of each month, and how many of them took the next step within
+ * their days. The tile counts everybody whose days are over, so it is not a month behind.
+ */
+export function cohortView(
+  months: readonly Cohort[],
+  { label, over }: { label: string; over: string },
+  now: Date,
+  dates: DateContext,
+): CohortView {
+  if (months.length === 0) return { tiles: [], rows: [] };
+  /** When a month's rate is final: somebody else may join until it is over. */
+  const closes = ({ from, closes: last }: Cohort) => Math.max(+nextMonth(from), +last);
+  const closed = months.reduce((sum, month) => sum + month.closed, 0);
+  const made = months.reduce((sum, month) => sum + month.closedMade, 0);
+  const first = new Date(Math.min(...months.map(closes)));
+  return {
+    tiles: [
+      closed > 0
+        ? { label, value: percent(made, closed), over: `${over}: ${made} of ${closed} streamers` }
+        : {
+            label,
+            value: null,
+            over: `${over}: the first month closes ${formatDate(first, dates)}`,
+          },
+    ],
+    rows: months.map((month) => ({
+      id: dayOf(month.from).slice(0, 7),
+      month: monthName(month.from, now, dates),
+      streamers: month.streamers,
+      made: month.made,
+      rate: now.getTime() < closes(month) ? null : percent(month.made, month.streamers),
+    })),
+  };
+}
+
+export interface PaceRow {
+  id: string;
+  month: string;
+  streamers: number;
+  active: number;
+  /** Half took fewer days, and half more. */
+  median: string;
+}
+
+/** How long it took streamers to become active (11.8, the view behind metric 2). */
+export function paceView(
+  { all, months }: { all: ActivationPace; months: readonly ActivationPace[] },
+  now: Date,
+  dates: DateContext,
+): { tiles: MetricTile[]; rows: PaceRow[] } {
+  const days = ({ medianDays }: ActivationPace) => medianDays?.toFixed(1) ?? '—';
+  return {
+    tiles:
+      all.active === 0
+        ? []
+        : [
+            {
+              label: 'Median days to activation',
+              value: days(all),
+              over: `of the ${all.active} who are active, of ${all.streamers} streamers`,
+            },
+          ],
+    rows: months.flatMap((month) =>
+      month.from
+        ? {
+            id: dayOf(month.from).slice(0, 7),
+            month: monthName(month.from, now, dates),
+            streamers: month.streamers,
+            active: month.active,
+            median: days(month),
+          }
+        : [],
+    ),
+  };
+}
+
+export interface InvitedRow {
+  id: string;
+  month: string;
+  joined: number;
+  invited: number;
+  active: number;
+  sold: number;
+}
+
+/** The referral program in figures (11.8, plan 12). */
+export function invitesView(
+  figures: ReferralFigures,
+  now: Date,
+  dates: DateContext,
+): { tiles: MetricTile[]; rows: InvitedRow[] } {
+  const { months, inviters, withActive, sales, shareCents } = figures;
+  const row = ({ from, ...counts }: InvitedMonth): InvitedRow => ({
+    ...{ id: dayOf(from).slice(0, 7), month: monthName(from, now, dates) },
+    ...counts,
+  });
+  return {
+    tiles:
+      inviters === 0
+        ? []
+        : [
+            {
+              label: 'Streamers who invited somebody',
+              value: String(inviters),
+              over: `${withActive} of them invited somebody who is active now`,
+            },
+            {
+              label: 'Referral shares',
+              value: formatMoney(shareCents),
+              over: `from ${sales} ${sales === 1 ? 'sale' : 'sales'} of streamers who were invited, less what was taken back`,
+            },
+          ],
+    rows: months.map(row),
+  };
+}
+
 /** Metric 1: the leads of each week who engaged after their first email. */
 export function engagementView(
   weeks: readonly EngagementWeek[],
@@ -127,16 +276,10 @@ export function engagementView(
 export function postingView(
   months: readonly PostingMonth[],
   now: Date,
-  { locale }: DateContext,
+  dates: DateContext,
 ): PostingView {
   const oldest = months.at(-1);
   if (!oldest) return { tiles: [], sold: false, rows: [] };
-  const name = (from: Date) =>
-    new Intl.DateTimeFormat(locale, {
-      month: 'long',
-      ...(from.getUTCFullYear() === now.getUTCFullYear() ? {} : { year: 'numeric' }),
-      timeZone: 'UTC',
-    }).format(from);
   const found = new Map(months.map((month) => [month.from.getTime(), month]));
   const rows: PostingRow[] = [];
   // A month in which nobody posted is a result too.
@@ -146,7 +289,7 @@ export function postingView(
     const open = back === 0;
     rows.push({
       id: dayOf(from).slice(0, 7),
-      month: name(from),
+      month: monthName(from, now, dates),
       open,
       streamers,
       sales,

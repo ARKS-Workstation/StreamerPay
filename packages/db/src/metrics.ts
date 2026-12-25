@@ -1,6 +1,9 @@
 import { METRICS, terms } from '@sp/config';
 import type postgres from 'postgres';
 
+import { isShare } from './balances';
+import { referralCounts } from './referrals';
+
 /**
  * The funnel's metrics (plan 11.8, P32), counted from what has happened each time they are asked
  * for: nothing here is kept. A week begins on Monday and a month on its first day, both in UTC.
@@ -80,4 +83,229 @@ export async function postingByMonth(sql: postgres.Sql, since: Date): Promise<Po
     FROM counted GROUP BY 1 ORDER BY 1 DESC
   `;
   return [...rows];
+}
+
+/** Streamers who came to a step in one month, and how many of them took the next one in time. */
+export interface Cohort {
+  /** The first day of the month. */
+  from: Date;
+  streamers: number;
+  /** Those who took it within their window, so far. */
+  made: number;
+  /** Those whose window is over, and how many of these made it. */
+  closed: number;
+  closedMade: number;
+  /** When the last window is over, if nobody else joins. */
+  closes: Date;
+}
+
+type Fragment = postgres.PendingQuery<postgres.Row[]>;
+
+/**
+ * The months from `since` on in which somebody's window began, the latest first. `people` is a query
+ * with a row for each streamer: `began`, and `made`, when they took the step, or null.
+ */
+async function cohorts(
+  sql: postgres.Sql,
+  { people, days, since, now }: { people: Fragment; days: number; since: Date; now: Date },
+): Promise<Cohort[]> {
+  const window = sql`make_interval(hours => ${24 * days})`;
+  const rows = await sql<Cohort[]>`
+    WITH people AS (${people}), judged AS (
+      SELECT began, began + ${window} <= ${now} AS closed,
+             coalesce(made < began + ${window}, false) AS in_time
+      FROM people WHERE began >= ${since} AND began <= ${now}
+    )
+    SELECT date_trunc('month', began, 'UTC') AS "from", count(*)::int AS streamers,
+           count(*) FILTER (WHERE in_time)::int AS made,
+           count(*) FILTER (WHERE closed)::int AS closed,
+           count(*) FILTER (WHERE closed AND in_time)::int AS "closedMade",
+           max(began) + ${window} AS closes
+    FROM judged GROUP BY 1 ORDER BY 1 DESC
+  `;
+  return [...rows];
+}
+
+/** When something first happened to each streamer, by its name in `funnel_events`. */
+const firstTime = (sql: postgres.Sql, event: string): Fragment => sql`
+  SELECT subject_id AS id, min(occurred_at) AS at FROM funnel_events
+  WHERE event = ${event} GROUP BY subject_id
+`;
+
+/**
+ * Every streamer with a code, from when they could have played a game of ours: `began` is when they
+ * got the code, or when the first build came out if that was later, and `made` when they became
+ * active. None while no build is out.
+ */
+const couldPlay = (sql: postgres.Sql): Fragment => sql`
+  SELECT code.id, greatest(code.at, build.at) AS began, active.at AS made
+  FROM (${firstTime(sql, 'creator.code_issued')}) AS code
+  JOIN (SELECT min(published_at) AS at FROM releases) AS build ON build.at IS NOT NULL
+  LEFT JOIN (${firstTime(sql, 'creator.activated')}) AS active ON active.id = code.id
+`;
+
+/** What the monthly metrics are asked for: the months from `since` on, as of `now`. */
+export interface MetricSpan {
+  since: Date;
+  now: Date;
+}
+
+/** Metric 2: who became active in time, by the month in which they could first have played. */
+export const activationByMonth = (sql: postgres.Sql, span: MetricSpan): Promise<Cohort[]> =>
+  cohorts(sql, { ...span, people: couldPlay(sql), days: METRICS.activationDays });
+
+/** Metric 3, counted apart for those who became active before there was a game to buy, and after. */
+export interface ConversionByMonth {
+  /** A viewer of theirs confirmed that they want to hear of a launch. */
+  beforeLaunch: Cohort[];
+  /** A credited sale that still stands: not refunded, and not lost in a dispute. */
+  afterLaunch: Cohort[];
+}
+
+/**
+ * Metric 3: whose viewers did something within two weeks of the activation, by its month. What they
+ * did before counts as well, since the first of them may be why a streamer is active.
+ */
+export async function conversionByMonth(
+  sql: postgres.Sql,
+  span: MetricSpan,
+): Promise<ConversionByMonth> {
+  // When a founder put the first game on sale, whether it is still there or not.
+  const launched = sql`(SELECT min(launched_at) AS at FROM games)`;
+  const active = firstTime(sql, 'creator.activated');
+  const signUps = sql`
+    SELECT own.creator_id AS id, min(s.confirmed_at) AS at
+    FROM notify_signups s JOIN creator_codes own ON own.id = s.creator_code_id
+    WHERE s.confirmed_at IS NOT NULL AND s.uncounted IS NULL GROUP BY 1
+  `;
+  const sales = sql`
+    SELECT own.creator_id AS id, min(o.paid_at) AS at
+    FROM orders o JOIN creator_codes own ON own.id = o.creator_code_id
+    WHERE o.attribution = 'credited' AND o.paid_at IS NOT NULL
+      AND o.status NOT IN ('refunded', 'dispute_lost')
+    GROUP BY 1
+  `;
+  const people = (converted: Fragment, when: Fragment): Fragment => sql`
+    SELECT active.at AS began, converted.at AS made
+    FROM (${active}) AS active CROSS JOIN ${launched} AS launch
+    LEFT JOIN (${converted}) AS converted ON converted.id = active.id
+    WHERE ${when}
+  `;
+  const days = METRICS.conversionDays;
+  const [beforeLaunch, afterLaunch] = await Promise.all([
+    cohorts(sql, {
+      ...{ ...span, days },
+      people: people(signUps, sql`launch.at IS NULL OR active.at < launch.at`),
+    }),
+    cohorts(sql, { ...span, days, people: people(sales, sql`active.at >= launch.at`) }),
+  ]);
+  return { beforeLaunch, afterLaunch };
+}
+
+/** Metric 4: who sold again in time (`recordRepeatSellers`), by the month of their first sale. */
+export const repeatByMonth = (sql: postgres.Sql, span: MetricSpan): Promise<Cohort[]> =>
+  cohorts(sql, {
+    ...{ ...span, days: METRICS.repeatDays },
+    people: sql`
+      SELECT first.at AS began, again.at AS made
+      FROM (${firstTime(sql, 'creator.first_sale')}) AS first
+      LEFT JOIN (${firstTime(sql, 'creator.repeat_seller')}) AS again ON again.id = first.id
+    `,
+  });
+
+/** How long the streamers of one month took to become active; of all of them, for `from` null. */
+export interface ActivationPace {
+  from: Date | null;
+  streamers: number;
+  /** Those who have become active, whenever that was. */
+  active: number;
+  /** Half of these took fewer days, and half more. Null while there is none. */
+  medianDays: number | null;
+}
+
+/** The pace of each month from `since` on, the latest first, and of all of them together. */
+export async function activationPace(
+  sql: postgres.Sql,
+  { since, now }: MetricSpan,
+): Promise<{ all: ActivationPace; months: ActivationPace[] }> {
+  const rows = await sql<ActivationPace[]>`
+    WITH people AS (${couldPlay(sql)})
+    SELECT date_trunc('month', began, 'UTC') AS "from", count(*)::int AS streamers,
+           count(made)::int AS active,
+           -- Whoever was active before there was a build of ours took no time.
+           percentile_cont(0.5) WITHIN GROUP (
+             ORDER BY extract(epoch FROM greatest(made - began, interval '0')) / 86400
+           ) FILTER (WHERE made IS NOT NULL) AS "medianDays"
+    FROM people WHERE began >= ${since} AND began <= ${now}
+    GROUP BY GROUPING SETS ((date_trunc('month', began, 'UTC')), ()) ORDER BY 1 DESC NULLS LAST
+  `;
+  const months = rows.filter(({ from }) => from !== null);
+  const all = rows.find(({ from }) => from === null);
+  return { all: all ?? { from: null, streamers: 0, active: 0, medianDays: null }, months };
+}
+
+/** What came of the invitations to the streamers who signed up in one month (plan 12). */
+export interface InvitedMonth {
+  from: Date;
+  /** Everybody who got a code in it, and those of them who came through an invite link. */
+  joined: number;
+  invited: number;
+  /** Of the invited ones, those who have become active, and those who have sold, by now. */
+  active: number;
+  sold: number;
+}
+
+/** The referral program in figures. */
+export interface ReferralFigures {
+  /** The latest month first. */
+  months: InvitedMonth[];
+  /** Streamers whose link somebody has come through, and those of them with a recruit who is active. */
+  inviters: number;
+  withActive: number;
+  /** Sales that brought an inviter their share, and what they have of these. */
+  sales: number;
+  shareCents: bigint;
+}
+
+/** The figures of the referral program, by the month in which a streamer got their code (12, P32). */
+export async function referralFigures(
+  sql: postgres.Sql,
+  { since, now }: MetricSpan,
+): Promise<ReferralFigures> {
+  const months = await sql<InvitedMonth[]>`
+    SELECT date_trunc('month', code.at, 'UTC') AS "from", count(*)::int AS joined,
+           count(*) FILTER (WHERE came.invited)::int AS invited,
+           count(*) FILTER (WHERE came.invited AND active.at IS NOT NULL)::int AS active,
+           count(*) FILTER (WHERE came.invited AND first.at IS NOT NULL)::int AS sold
+    FROM (${firstTime(sql, 'creator.code_issued')}) AS code
+    CROSS JOIN LATERAL (
+      SELECT EXISTS (
+        SELECT FROM referrals WHERE referred_creator_id = code.id AND ${referralCounts(sql)}
+      ) AS invited
+    ) AS came
+    LEFT JOIN (${firstTime(sql, 'creator.activated')}) AS active ON active.id = code.id
+    LEFT JOIN (${firstTime(sql, 'creator.first_sale')}) AS first ON first.id = code.id
+    WHERE code.at >= ${since} AND code.at <= ${now}
+    GROUP BY 1 ORDER BY 1 DESC
+  `;
+  const [all] = await sql<{ inviters: number; withActive: number; sales: number; cents: string }[]>`
+    WITH pairs AS (
+      SELECT referrer_creator_id AS inviter, creators.activated_at
+      FROM referrals JOIN creators ON creators.id = referred_creator_id
+      WHERE ${referralCounts(sql)}
+    ), shares AS (
+      SELECT sum(amount_cents) AS cents FROM ledger_entries e
+      WHERE e.account_type = 'creator' AND ${isShare(sql, 'e')} GROUP BY e.order_id
+    )
+    SELECT (SELECT count(DISTINCT inviter) FROM pairs)::int AS inviters,
+           (SELECT count(DISTINCT inviter) FROM pairs WHERE activated_at IS NOT NULL)::int
+             AS "withActive",
+           count(*) FILTER (WHERE cents > 0)::int AS sales, coalesce(sum(cents), 0)::text AS cents
+    FROM shares
+  `;
+  return {
+    months: [...months],
+    ...{ inviters: all?.inviters ?? 0, withActive: all?.withActive ?? 0, sales: all?.sales ?? 0 },
+    shareCents: BigInt(all?.cents ?? '0'),
+  };
 }

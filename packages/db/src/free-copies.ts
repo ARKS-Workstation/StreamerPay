@@ -3,6 +3,7 @@ import { canonicalEmail, isEmailSyntaxOk, isUuid, normalizeEmail, uuidv7 } from 
 import type postgres from 'postgres';
 
 import { withAudit, writeAudit } from './audit';
+import { PLAYTEST_INVITE_STEP } from './playtest-mail';
 
 /**
  * Free copies of the games (plan 4.1 entitlements, 8.3, 9.2, T36, P14): licences without an order.
@@ -94,7 +95,8 @@ export async function giveFreeCopies(
       AND NOT EXISTS (
         SELECT FROM entitlements e
         WHERE e.user_id = c.user_id AND e.game_id = g.id AND e.kind = 'playtest'
-          AND e.status <> 'revoked')
+          -- One that a founder ended for a breach does not come back by itself either.
+          AND (e.status <> 'revoked' OR e.stopped = 'ended'))
     ORDER BY c.user_id, g.id
     FOR SHARE OF c
     ON CONFLICT (user_id, game_id, kind) WHERE kind <> 'purchase' AND status <> 'revoked'
@@ -171,6 +173,9 @@ export type FreeCopyProblem =
   | 'too_far'
   | 'unchanged'
   | 'not_running'
+  | 'told'
+  | 'no_build'
+  | 'no_wording'
   | 'email'
   | 'has_one'
   | 'unknown_copy'
@@ -200,7 +205,8 @@ export const PLAYTEST_MAX_DAYS = 90;
 
 /**
  * Opens a game's playtest until `endsAt`, or moves the end of one that runs, and gives the copies at
- * once. Only before launch: a game on sale has players who paid for it.
+ * once. Only before launch: a game on sale has players who paid for it. Nobody is told of a playtest
+ * that opens before a founder says so (`tellOfPlaytest`); who was told then hears of a new end.
  */
 export async function openPlaytest(
   sql: postgres.Sql,
@@ -227,7 +233,10 @@ export async function openPlaytest(
       throw new FreeCopyError('unchanged', 'It ends then already.');
     }
     await tx`
-      UPDATE games SET status = 'playtest', playtest_ends_at = ${endsAt} WHERE slug = ${slug}
+      UPDATE games
+      SET status = 'playtest', playtest_ends_at = ${endsAt},
+          playtest_told_at = CASE status WHEN 'playtest' THEN playtest_told_at END
+      WHERE slug = ${slug}
     `;
     const { playtest } = await giveFreeCopies(tx, now);
     return {
@@ -236,6 +245,72 @@ export async function openPlaytest(
       result: { given: playtest },
     };
   });
+}
+
+/**
+ * Has us tell people that a game's playtest is open (plan 11.2 E3, T36): creators who have a copy, now
+ * or later, and leads whose E3 it is. The worker does it from here (`playtest-mail.ts`). Only once
+ * there is something to download, and approved words to say it with.
+ */
+export async function tellOfPlaytest(
+  sql: postgres.Sql,
+  slug: string,
+  { founderId, reason, now }: FounderChange,
+): Promise<void> {
+  const entry = {
+    actor: `founder:${founderId}`,
+    action: 'game.tell_playtest',
+    entity: `game:${slug}`,
+    reason,
+    now,
+  };
+  await withAudit(sql, entry, async (tx) => {
+    const game = await holdGame(tx, slug);
+    if (game.status !== 'playtest' || !game.playtestEndsAt || game.playtestEndsAt <= now) {
+      throw new FreeCopyError('not_running', `${game.title} has no playtest now.`);
+    }
+    if (game.playtestToldAt) {
+      throw new FreeCopyError('told', 'People hear of this playtest already.');
+    }
+    const { build, wording } = await playtestReadiness(tx, slug, now);
+    if (!build) {
+      throw new FreeCopyError('no_build', 'Publish a build to its playtest channel first.');
+    }
+    if (!wording) {
+      throw new FreeCopyError('no_wording', 'Approve the wording of the invitation first.');
+    }
+    await tx`UPDATE games SET playtest_told_at = ${now} WHERE slug = ${slug}`;
+    return {
+      before: { toldAt: null },
+      after: { toldAt: now.toISOString(), playtestEndsAt: game.playtestEndsAt.toISOString() },
+      result: undefined,
+    };
+  });
+}
+
+/** What telling people of a playtest needs. */
+export interface PlaytestReadiness {
+  /** The players of its channel have a build, with a manifest that their game still takes. */
+  build: boolean;
+  /** A founder approved words for the invitation. */
+  wording: boolean;
+}
+
+export async function playtestReadiness(
+  sql: Sql,
+  slug: string,
+  now: Date,
+): Promise<PlaytestReadiness> {
+  const [ready] = await sql<PlaytestReadiness[]>`
+    SELECT EXISTS (SELECT FROM releases r JOIN games g ON g.id = r.game_id
+                   WHERE g.slug = ${slug} AND r.channel = 'playtest'
+                     AND r.published_at IS NOT NULL
+                     AND (convert_from(r.manifest, 'UTF8')::jsonb ->> 'expires_at')::timestamptz
+                         > ${now}) AS build,
+           EXISTS (SELECT FROM message_variants
+                   WHERE step = ${PLAYTEST_INVITE_STEP} AND status = 'approved') AS wording
+  `;
+  return ready ?? { build: false, wording: false };
 }
 
 /** Ends a game's playtest now, and every playtest copy of it. */
@@ -271,11 +346,13 @@ interface HeldGame {
   title: string;
   status: 'announced' | 'playtest' | 'on_sale' | 'retired';
   playtestEndsAt: Date | null;
+  playtestToldAt: Date | null;
 }
 
 async function holdGame(tx: postgres.TransactionSql, slug: string): Promise<HeldGame> {
   const [game] = await tx<HeldGame[]>`
-    SELECT id, title, status, playtest_ends_at AS "playtestEndsAt"
+    SELECT id, title, status, playtest_ends_at AS "playtestEndsAt",
+           playtest_told_at AS "playtestToldAt"
     FROM games WHERE slug = ${slug}
     FOR NO KEY UPDATE
   `;
@@ -414,6 +491,8 @@ export interface GameCopies {
   status: Exclude<HeldGame['status'], 'retired'>;
   /** When its playtest ends, or when the last one did. */
   playtestEndsAt: Date | null;
+  /** Since when we tell people of that playtest; null while we don't. */
+  playtestToldAt: Date | null;
   creator: number;
   playtest: number;
   review: number;
@@ -423,6 +502,7 @@ export interface GameCopies {
 export async function listGameCopies(sql: Sql): Promise<GameCopies[]> {
   return sql<GameCopies[]>`
     SELECT g.slug, g.title, g.status, g.playtest_ends_at AS "playtestEndsAt",
+           g.playtest_told_at AS "playtestToldAt",
            (count(e.id) FILTER (WHERE e.kind = 'creator'))::int AS creator,
            (count(e.id) FILTER (WHERE e.kind = 'playtest'))::int AS playtest,
            (count(e.id) FILTER (WHERE e.kind = 'review'))::int AS review

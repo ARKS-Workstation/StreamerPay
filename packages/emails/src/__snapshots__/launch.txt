@@ -1,0 +1,12 @@
+StreamerPay
+
+
+HORROR
+
+Horror is on sale now, and this is the one email you asked us for. If you have a streamer’s code, it takes 10% off the price.
+
+See it in the store https://streamerpay.example/games/horror
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden
+
+Unsubscribe https://streamerpay.example/unsubscribe?t=sample-unsubscribe-token from these emails.

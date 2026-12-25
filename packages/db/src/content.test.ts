@@ -3,6 +3,8 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { creatorContent, listsVideo } from './content';
+import { seedStreamer } from './fixtures';
+import { seedBoost, seedSale, seedTakenBack } from './money-fixtures';
 import { seedCreator, useMigratedDatabase } from './test-helpers';
 
 const NOW = new Date('2026-12-24T18:00:00.000Z');
@@ -98,11 +100,11 @@ describe('a streamer’s content', () => {
     expect(more).toBe(false);
     expect(items[0]).toEqual({
       ...{ platform: 'twitch', id: newest, title: 'Night one', at: ago(2), live: false },
-      ...{ game: { slug: 'horror', title: 'Horror game' }, link: 'working' },
+      ...{ game: { slug: 'horror', title: 'Horror game' }, link: 'working', sales: 0 },
     });
     expect(items[1]).toEqual({
       ...{ platform: 'youtube', id: between, title: 'Part 1', at: ago(10), live: false },
-      ...{ game: null, link: 'working' },
+      ...{ game: null, link: 'working', sales: 0 },
     });
     expect(items[3]).toMatchObject({ at: null, game: { slug: 'cozy' } });
     expect(await listed(await streamer())).toEqual({ ids: [], items: [], more: false });
@@ -148,6 +150,71 @@ describe('a streamer’s content', () => {
       ...{ ids: ids.slice(2), more: false },
     });
     expect(await listed(maya, { skip: 5 })).toMatchObject({ ids: [], more: false });
+  });
+
+  describe('and the sales that came from it', () => {
+    let sellers = 0;
+    const seller = () => seedStreamer(db.sql, `sells_${(sellers += 1)}`);
+    /** How many each of these has. */
+    const counted = async (creatorId: string, ids: readonly string[]) => {
+      const { items } = await creatorContent(sql, { creatorId, now: NOW, limit: 20 });
+      return ids.map((id) => items.find((item) => item.id === id)?.sales);
+    };
+
+    it('are those with its own link, and for a stream those paid while it was on', async () => {
+      const { creatorId, code } = await seller();
+      // On from 10 until 9 hours ago, and from 3 hours ago until 2.
+      const [early, late] = [await stream(creatorId, 10), await stream(creatorId, 3)];
+      const guide = await video(creatorId, 40);
+      const paid = (hours: number, trackingTag?: string) =>
+        seedSale(db.sql, { code, at: ago(hours), ...(trackingTag ? { trackingTag } : {}) });
+      const counts = () => counted(creatorId, [early, late, guide]);
+
+      await paid(10);
+      await paid(9.5, 'panel');
+      // Until an hour after its end, and not from then on.
+      await paid(8.01);
+      expect(await counts()).toEqual([3, 0, 0]);
+      await paid(8);
+      await paid(10.01);
+      expect(await counts()).toEqual([3, 0, 0]);
+      // Its own link says more than the time.
+      await paid(2.5, guide);
+      await paid(30, late);
+      expect(await counts()).toEqual([3, 1, 1]);
+      await paid(2.5);
+      expect(await counts()).toEqual([3, 2, 1]);
+    });
+
+    it('are of one stream only, the later one, when two were on within the hour', async () => {
+      const { creatorId, code } = await seller();
+      const [first, second] = [await stream(creatorId, 5), await stream(creatorId, 3.5)];
+      // The first ended 4 hours ago, so its hour runs into the second.
+      await seedSale(db.sql, { code, at: ago(3.6) });
+      await seedSale(db.sql, { code, at: ago(3.4) });
+      expect(await counted(creatorId, [first, second])).toEqual([1, 1]);
+      // One that is on has everything since it began.
+      const live = await stream(creatorId, 1, { live: true });
+      await seedSale(db.sql, { code, at: ago(0.1) });
+      expect(await counted(creatorId, [second, live])).toEqual([1, 1]);
+    });
+
+    it('count while they stand, once each, and never with somebody else’s', async () => {
+      const [maya, alex] = [await seller(), await seller()];
+      const recruit = await seedStreamer(db.sql, 'sells_for_maya', { invitedBy: maya });
+      const id = await stream(maya.creatorId, 5);
+      const counts = async () => (await counted(maya.creatorId, [id]))[0];
+      const at = ago(4.5);
+      const sold = await seedSale(db.sql, { code: maya.code, at });
+      await seedBoost(db.sql, sold);
+      expect(await counts()).toBe(1);
+      // Others sold at the same time: she has a share in one of those sales, and none in the other.
+      await seedSale(db.sql, { code: recruit.code, at });
+      await seedSale(db.sql, { code: alex.code, at, trackingTag: id });
+      expect(await counts()).toBe(1);
+      await seedTakenBack(db.sql, sold, 'refund', ago(1));
+      expect(await counts()).toBe(0);
+    });
   });
 
   it('knows a video of theirs from anybody else’s', async () => {

@@ -1,0 +1,161 @@
+/*
+ * The help pages (design 7.3). A page has the layout of the legal texts (`legal.module.css`); here
+ * is the index with its search, the table of every game's requirements, and the way to a person.
+ */
+.search,
+.offer:not(:empty) {
+  margin-top: var(--sp-space-24);
+}
+
+.group {
+  display: grid;
+  gap: var(--sp-space-16);
+  margin-top: var(--sp-space-48);
+}
+
+.group h2,
+.group p {
+  margin: 0;
+}
+
+.group > h2:global(.t-label) {
+  padding-bottom: var(--sp-space-12);
+  border-bottom: 1px solid var(--sp-border);
+  color: var(--sp-text-2);
+}
+
+.topics,
+.finds {
+  display: grid;
+  gap: var(--sp-space-24);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.topics li,
+.finds li {
+  display: grid;
+  gap: var(--sp-space-4);
+  align-content: start;
+  justify-items: start;
+}
+
+.topics p,
+.where {
+  color: var(--sp-text-2);
+}
+
+@media (min-width: 768px) {
+  .topics {
+    grid-template-columns: 1fr 1fr;
+    column-gap: var(--sp-space-32);
+  }
+}
+
+.finds p,
+.group h2 {
+  overflow-wrap: anywhere;
+}
+
+/* What each game needs: its name, then the table of its own page. */
+.games {
+  display: grid;
+  gap: var(--sp-space-48);
+}
+
+.game {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+.game h3 {
+  margin: 0;
+}
+
+.person {
+  display: grid;
+  gap: var(--sp-space-8);
+  margin-top: var(--sp-space-64);
+  padding-top: var(--sp-space-32);
+  border-top: 1px solid var(--sp-border);
+}
+
+.person h2,
+.person p {
+  margin: 0;
+}
+
+/* Writing to support (design 7.3): the column of the help pages, the form no wider than it reads. */
+.signIn {
+  max-width: 480px;
+  margin-top: var(--sp-space-24);
+}
+
+.otherWays {
+  display: grid;
+  gap: var(--sp-space-12);
+  padding-top: var(--sp-space-16);
+  border-top: 1px solid var(--sp-border);
+}
+
+.contactHead {
+  display: grid;
+  gap: var(--sp-space-16);
+  margin-bottom: var(--sp-space-32);
+}
+
+.contactHead h1,
+.contactHead p,
+.contactForm > p,
+.sent p,
+.sent h1,
+.problem {
+  margin: 0;
+}
+
+.contactForm {
+  display: grid;
+  gap: var(--sp-space-24);
+  max-width: 480px;
+  margin-top: var(--sp-space-24);
+}
+
+.contactSend {
+  display: grid;
+  gap: var(--sp-space-12);
+  justify-items: start;
+}
+
+.problem {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: baseline;
+  color: var(--sp-danger);
+}
+
+.problem svg {
+  flex: none;
+  align-self: start;
+  margin-top: 2px;
+}
+
+.problem a {
+  color: inherit;
+}
+
+.sent {
+  display: grid;
+  gap: var(--sp-space-16);
+  max-width: 480px;
+}
+
+.sent > svg {
+  color: var(--sp-success);
+}
+
+/* The focus moves here once it was sent; it is a place to read from, not a control. */
+.sent h1:focus {
+  outline: none;
+  box-shadow: none;
+}

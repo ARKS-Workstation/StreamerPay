@@ -1,0 +1,53 @@
+/* The payout bar (design 7.2). Tokens only (2.5); its widths are attributes of the picture. */
+.payout {
+  display: grid;
+  gap: var(--sp-space-8);
+}
+
+/* The bar is 8px high; its mark stands out above and below. */
+.bar {
+  display: block;
+  width: 100%;
+  height: var(--sp-space-16);
+}
+
+.track {
+  fill: var(--sp-surface-3);
+}
+
+.outline {
+  width: calc(100% - 1px);
+  fill: none;
+  stroke: var(--sp-border-strong);
+  stroke-width: 1px;
+}
+
+.cleared {
+  fill: var(--sp-money-cleared);
+}
+
+.stripe {
+  fill: var(--sp-money-pending);
+}
+
+/* Its right edge is on the amount that a payout takes, so that it shows at the end of the bar too. */
+.mark {
+  fill: var(--sp-text);
+  transform: translateX(-2px);
+}
+
+.facts {
+  color: var(--sp-text-2);
+}
+
+.held {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+}
+
+.bank {
+  display: grid;
+  gap: var(--sp-space-8);
+  margin-top: var(--sp-space-8);
+}

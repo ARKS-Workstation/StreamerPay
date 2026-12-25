@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   consumeChallenge,
   founderPasskeys,
+  founderShortcuts,
   insertPasskey,
   issueConsoleInvite,
   issueRecoveryLink,
@@ -19,6 +20,7 @@ import {
   pruneWebauthnChallenges,
   recordPasskeyUse,
   RecoveryTargetError,
+  setFounderShortcuts,
   signInPasskey,
   storeChallenge,
   usableLink,
@@ -366,6 +368,25 @@ describe('ops-console sign-in records (plan 3.4 Auth, 3.9)', () => {
     // A deleted account is no longer listed.
     await db.sql`UPDATE users SET deleted_at = ${at} WHERE id = ${second.userId}`;
     expect((await listFounders(app)).some((f) => f.userId === second.userId)).toBe(false);
+  });
+
+  it('lets a founder switch the shortcuts off for themself, and changes nothing else', async () => {
+    const one = await invite(new Date('2027-07-04T09:00:00Z'));
+    const other = await invite(new Date('2027-07-04T09:00:00Z'));
+    expect(await founderShortcuts(app, one.userId)).toBe(true);
+    await setFounderShortcuts(app, one.userId, false);
+    expect(await founderShortcuts(app, one.userId)).toBe(false);
+    expect(await founderShortcuts(app, other.userId)).toBe(true);
+    await setFounderShortcuts(app, one.userId, true);
+    expect(await founderShortcuts(app, one.userId)).toBe(true);
+    // Who is a founder, and since when, stays the owners' to say.
+    for (const change of [
+      app`UPDATE founders SET added_at = now() WHERE user_id = ${one.userId}`,
+      app`UPDATE founders SET user_id = ${other.userId} WHERE user_id = ${one.userId}`,
+      app`DELETE FROM founders WHERE user_id = ${one.userId}`,
+    ]) {
+      await expect(change).rejects.toThrow(/permission denied/);
+    }
   });
 
   it('runs as `pnpm console:invite <email>` and prints the link', async () => {

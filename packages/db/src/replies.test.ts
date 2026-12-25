@@ -174,9 +174,11 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
   });
 
   it('never ties a reply to a closed or deleted account', async () => {
+    // Whoever closed the streamer's side alone is a buyer like any other: support hears them.
     const closed = await seedCreator(db.sql, 'reply_closed');
     await db.sql`UPDATE creators SET status = 'closed' WHERE id = ${closed.creatorId}`;
-    expect((await stored(store('reply_closed@example.com'))).from).toBe('unknown');
+    expect((await store('reply_closed@example.com')).status).toBe('support');
+    expect(jobs).toEqual([]);
 
     const deleted = await seedCreator(db.sql, 'reply_deleted');
     await db.sql`UPDATE users SET deleted_at = now() WHERE id = ${deleted.userId}`;

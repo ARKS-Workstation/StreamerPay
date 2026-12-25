@@ -3,17 +3,21 @@
 import { Animated } from '@sp/ui/motion';
 import {
   Button,
+  CommandPalette,
   ConfirmDialog,
   Dialog,
   TextField,
   ToastProvider,
   useToast,
+  type PaletteGroup,
   type ToastTone,
 } from '@sp/ui/components';
+import { Inbox, Receipt, Users } from 'lucide-react';
+import { useRef, useState } from 'react';
 
 import styles from './design.module.css';
 
-/** Dialogs, confirms and toasts (design 7.2), on the site and in the console scope. */
+/** Dialogs, confirms, toasts and the palette (design 7.2), on the site and in the console scope. */
 const TOASTS: { tone: ToastTone; title: string; body?: string }[] = [
   { tone: 'info', title: 'Test alert sent.', body: 'Check OBS.' },
   { tone: 'success', title: 'Link made.' },
@@ -76,6 +80,47 @@ function Dialogs({ scope }: { scope: string }) {
   );
 }
 
+const FOUND: readonly PaletteGroup[] = [
+  { title: 'Pages', items: [{ id: 'queue', label: 'Queue', icon: Inbox, keys: ['g', 'q'] }] },
+  {
+    title: 'Creators',
+    items: [{ id: 'maya', label: 'Maya', note: '@maya · MAYA · Open', icon: Users }],
+  },
+  {
+    title: 'Orders',
+    items: [{ id: 'order', label: 'Horror game', note: 'Paid on Mar 3, 2027', icon: Receipt }],
+  },
+];
+
+/** The console's palette: what is typed narrows the names down here. */
+function Palette() {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const button = useRef<HTMLButtonElement>(null);
+  const has = (label: string) => label.toLowerCase().includes(query.trim().toLowerCase());
+  return (
+    <div className={styles.row}>
+      <Button ref={button} onClick={() => setOpen(true)} data-dialog-trigger="console:palette">
+        Search the console
+      </Button>
+      <CommandPalette
+        open={open}
+        onOpenChange={setOpen}
+        label="Search the console"
+        placeholder="A page, a name, an address, a code, an order’s ID"
+        query={query}
+        onQueryChange={setQuery}
+        groups={FOUND.map(({ title, items }) => ({
+          title,
+          items: items.filter(({ label }) => has(label)),
+        }))}
+        onPick={() => setOpen(false)}
+        returnFocus={button}
+      />
+    </div>
+  );
+}
+
 export function LayerGallery() {
   return (
     <ToastProvider>
@@ -85,6 +130,7 @@ export function LayerGallery() {
         <h3 className={`t-eyebrow ${styles.groupTitle}`}>In the console (appears at once)</h3>
         <Animated animated={false}>
           <Dialogs scope="console" />
+          <Palette />
         </Animated>
       </div>
     </ToastProvider>

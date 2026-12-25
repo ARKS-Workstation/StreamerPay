@@ -178,7 +178,7 @@
   cursor: pointer;
 }
 
-.section summary h3 {
+.section summary :is(h3, h4) {
   display: inline;
 }
 
@@ -219,6 +219,11 @@
   margin: 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+/* 24px high to press, as WCAG 2.2 asks, without moving the line. */
+.rows dd > a {
+  padding-block: 2px;
 }
 
 /* The email a founder writes, and the one the dialog shows before it goes. */

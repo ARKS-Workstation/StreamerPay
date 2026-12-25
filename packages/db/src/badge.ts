@@ -1,14 +1,15 @@
 import { BADGE_EVENTS_AT_ONCE, BADGE_OPACITY } from '@sp/config';
 import type postgres from 'postgres';
 
-import type { badgeSettings } from './schema/game';
+import type { badgeSettings as badgeTable } from './schema/game';
 
 /**
  * The in-game badge (plan 9.6, T38, P15; design 8.4). A creator copy shows its streamer's code in a
  * corner of the screen. If they like, its border flashes when somebody buys with that code. For
  * that it reads `sale_events`, which say nothing of a price, a country or a buyer (AT-37).
  */
-type Row = typeof badgeSettings.$inferSelect;
+type Sql = postgres.Sql | postgres.TransactionSql;
+type Row = typeof badgeTable.$inferSelect;
 
 /** What a streamer sets about their badge, for all games. */
 export interface BadgeSettings {
@@ -29,6 +30,40 @@ export const BADGE_DEFAULTS: Readonly<BadgeSettings> = {
   opacity: BADGE_OPACITY.default,
   saleFlash: false,
 };
+
+/** What a streamer set about their badge, or the defaults. */
+export async function badgeSettings(sql: Sql, creatorId: string): Promise<BadgeSettings> {
+  const [row] = await sql<BadgeSettings[]>`
+    SELECT enabled, corner, size, opacity, sale_flash AS "saleFlash" FROM badge_settings
+    WHERE creator_id = ${creatorId}
+  `;
+  return row ? { ...row } : { ...BADGE_DEFAULTS };
+}
+
+/** What a streamer can change about their badge, one thing or several. */
+export type BadgeChange = { [K in keyof BadgeSettings]?: BadgeSettings[K] | undefined };
+
+/** Changes what a streamer names and leaves the rest. Their games have it when they next ask. */
+export async function saveBadgeSettings(
+  sql: Sql,
+  creatorId: string,
+  change: BadgeChange,
+  now: Date,
+): Promise<void> {
+  const { enabled, corner, size, opacity, saleFlash } = change;
+  const row = {
+    ...(enabled === undefined ? {} : { enabled }),
+    ...(corner === undefined ? {} : { corner }),
+    ...(size === undefined ? {} : { size }),
+    ...(opacity === undefined ? {} : { opacity }),
+    ...(saleFlash === undefined ? {} : { sale_flash: saleFlash }),
+    updated_at: now,
+  };
+  await sql`
+    INSERT INTO badge_settings ${sql({ ...row, creator_id: creatorId })}
+    ON CONFLICT (creator_id) DO UPDATE SET ${sql(row)}
+  `;
+}
 
 export interface CreatorBadge extends BadgeSettings {
   /** The code that works in the store now, or null while the streamer has none. */

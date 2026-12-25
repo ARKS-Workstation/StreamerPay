@@ -27,8 +27,11 @@ export const serverEnvironment = (port: number): Record<string, string> => ({
   COMPANY_CONTACT_EMAIL: 'hello@streamerpay.example',
   // Not every fact, as before launch: the texts show a marked blank for the rest.
   COMPANY_COUNTRY: 'Sweden',
+  // Signing a link to a build asks nobody. There is no such bucket: the checks answer for it.
+  SPACES_ENDPOINT: 'https://spaces.streamerpay.example',
+  BUILDS_BUCKET: 'builds',
+  BUILDS_ACCESS_KEY_ID: randomBytes(10).toString('hex'),
+  BUILDS_SECRET_KEY: randomBytes(20).toString('hex'),
   // The lead import's mail check answers as the fixture CSV expects, without DNS.
   LEAD_MAIL_CHECK: 'fixture',
-  // No check asks the Claude API, whatever this machine's own environment holds.
-  ANTHROPIC_API_KEY: '',
 });

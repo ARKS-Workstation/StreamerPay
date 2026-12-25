@@ -1,0 +1,12 @@
+StreamerPay
+
+
+HORROR
+
+The playtest ended March 10 at 09:30 UTC, sooner than we told you, so its build stops working. Thanks for playing. The finished game comes to your library when it’s out.
+
+Open your library https://streamerpay.example/library
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden
+
+Unsubscribe https://streamerpay.example/unsubscribe?t=sample-unsubscribe-token from these emails.

@@ -110,6 +110,27 @@ describe('whether a stream is about one of our games (plan 10.1, 10.6)', () => {
     expect(match('SZR next, then Night Shift Dubai', '512953')?.game).toBe('szr');
   });
 
+  it('takes the word of the game that is played, before what a title says (10.3)', () => {
+    const played = (title: string, categoryId: string | null, ...games: string[]) =>
+      matchStream({ title, categoryId }, { codes: ['MAYA'], games: GAMES, played: games });
+    expect(played('Blind run', '509658', 'cozy')).toEqual({
+      game: 'cozy',
+      reasons: [{ by: 'played', game: 'cozy' }],
+    });
+    expect(played('SZR soon, code MAYA', '509658', 'cozy', 'szr')).toEqual({
+      game: 'cozy',
+      reasons: [
+        { by: 'played', game: 'cozy' },
+        { by: 'played', game: 'szr' },
+        { by: 'code', game: null },
+        { by: 'name', game: 'szr' },
+      ],
+    });
+    // A category is what the stream itself is under.
+    expect(played('Blind run', '900001', 'cozy')?.game).toBe('horror');
+    expect(played('Blind run', '509658')).toBeNull();
+  });
+
   it('finds the games any text names, for a video’s description as well', () => {
     expect(gamesNamed('First NightShift,\n\nthen SZR.', GAMES)).toEqual(['horror', 'szr']);
     expect(gamesNamed('Neither of them', GAMES)).toEqual([]);

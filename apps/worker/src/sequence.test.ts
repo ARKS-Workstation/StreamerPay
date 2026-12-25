@@ -630,7 +630,7 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     const result = await tick(2);
     expect(sentTo(mid.email).map((m) => m.subject)).toEqual([E1_DRAFT.subject, E2_DRAFT.subject]);
     expect(sentTo(later.email).map((m) => m.subject)).toEqual([E1_DRAFT.subject]);
-    expect(result.waiting).toEqual({ 1: 11, 2: 0 });
+    expect(result.waiting).toEqual({ 1: 11, 2: 0, 3: 0 });
     expect(alerts.filter((a) => a.key.startsWith('sequence_waiting:'))).toEqual([
       expect.objectContaining({
         key: waitingAlertKey(1),

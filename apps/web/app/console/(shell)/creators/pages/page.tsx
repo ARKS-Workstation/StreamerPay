@@ -73,6 +73,7 @@ export default async function ReportedPagesPage({
           defaultValue={asked}
           placeholder="Its address, or the name at its end"
           autoComplete="off"
+          shortcut="/"
           {...(asked && !found ? { error: 'No creator has this page.' } : {})}
         />
         <Button type="submit">Open</Button>

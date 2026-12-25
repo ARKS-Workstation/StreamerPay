@@ -1,10 +1,16 @@
-import { REFUND_REVIEW_DAYS } from '@sp/config';
+import { NOTICE_DAYS, REFUND_REVIEW_DAYS } from '@sp/config';
 import {
+  BREACH_CLAUSES,
+  LICENCE_BREACHES,
   REPLY_CATEGORIES,
   stepDay,
+  SUPPORT_TOPIC_NAMES,
+  THREAD_TOPICS,
+  URGENT_FOR_PERSON,
   VARIANT_HARMS,
   type Keyring,
   type ReplyCategory,
+  type UrgentForPerson,
   type VariantHarm,
   type VariantResults,
 } from '@sp/domain';
@@ -13,10 +19,17 @@ import { z } from 'zod';
 
 import { answerEvidence, answerStart, draftState, sendAnswer } from './answers';
 import { caseForQueue, markCaseLooked } from './case-record';
+import type { CrashLogReader } from './copy-details';
 import { DecisionRefused } from './decision-refused';
+import { confirmFlag, flagDetail, releaseFlag } from './flag-decisions';
 import type { CreatorLedgerFigures } from './ledger';
+import { licenceCaseForQueue, markLicenceLooked } from './licence-record';
 import type { TransactionalQueue } from './messages';
+import { faultNow } from './money-checks';
 import { followOrder } from './order-state';
+import { acceptMatches, caseEvidence, mayBeAsked, voidInvitation } from './referral-cases';
+import { approveRequest, declineRequest } from './refund-decisions';
+import { refundEvidenceOfCopy } from './refund-evidence';
 import { partEvidence, refundByHand, refundEvidence } from './refunds';
 import {
   closeReply,
@@ -26,6 +39,15 @@ import {
   replyEvidence,
 } from './reply-record';
 import type { FOUNDER_QUEUE_KINDS } from './schema/monitoring';
+import { matchedByNow } from './stripe-balance';
+import { supportAddress } from './support';
+import {
+  closeSupport,
+  sendSupportAnswer,
+  supportEvidence,
+  supportReadUpTo,
+  supportStart,
+} from './support-answers';
 import { getVariant, retireVariantWithin, variantEvidence } from './variants';
 
 /**
@@ -52,7 +74,9 @@ export type EvidenceValue =
   /** A moment (ISO 8601), shown in the reader's time zone. */
   | { at: string }
   /** A streamer by their ID, shown as `text` with a link to their profile: in a `detail` only. */
-  | { creator: string; text: string };
+  | { creator: string; text: string }
+  /** Anybody with an account, by its ID, shown as `text` with a link to their page: in a `detail` only. */
+  | { person: string; text: string };
 
 export interface EvidenceRow {
   label: string;
@@ -71,6 +95,10 @@ export interface DetailSources {
   sql: postgres.Sql;
   /** Opens what is sealed, such as the words of a reply. */
   sealing: Keyring;
+  /** Reads the logs that games send after a crash; null where there is no key for them. */
+  crashLogs?: CrashLogReader | null;
+  /** When the founder looks; now unless said. */
+  now?: Date;
 }
 
 /** An email that a founder writes to the person an item is about, as it goes out. */
@@ -138,6 +166,8 @@ export interface DecisionContext<E> {
   founderId: string | null;
   /** What the founder wrote, for a decision that sends it. */
   letter: LetterToSend | null;
+  /** Why, in the founder's words; null when they gave none, or the rule decided. */
+  reason: string | null;
   now: Date;
 }
 
@@ -158,8 +188,15 @@ export interface QueueDecision<E> {
   says: (evidence: E, format: EvidenceFormat) => string;
   /** It refuses, stops or takes something back: a danger button. */
   destructive?: boolean;
+  /**
+   * It is made elsewhere in the console, by something that settles the item (`settleQueueItems`): no
+   * button offers it here, and nobody can make it here.
+   */
+  elsewhere?: boolean;
   /** Whether the founder must say why; whatever they say is kept in the audit log. */
   reason: 'required' | 'optional';
+  /** Who else reads it, word for word. The console says so where it is written. */
+  reasonGoesTo?: 'buyer';
   choice?: DecisionChoice<E>;
   /**
    * It sends an email that the founder writes: what they start from, read as they open the item.
@@ -213,6 +250,13 @@ interface KindDefinition<E extends object> {
    * cannot be opened, is said in words.
    */
   detail?: (sources: DetailSources, subjectId: string) => Promise<EvidenceSection[]>;
+  /**
+   * How far `detail` had got when it was read, as a word that is another once there is more: for a
+   * conversation that can go on while its item is open. A decision made on less is refused, so
+   * nobody closes or answers what they have not read. Whatever adds to it locks the open item
+   * first, as a decision does.
+   */
+  readUpTo?: (sql: postgres.Sql | postgres.TransactionSql, subjectId: string) => Promise<string>;
   /** Founders are told at once, not at the weekly review. */
   urgent?: (evidence: E) => boolean;
   rule?: QueueRule<E>;
@@ -238,6 +282,7 @@ export interface QueueKind<E = unknown> {
   readonly show: (evidence: unknown) => EvidenceSection[];
   readonly detail:
     ((sources: DetailSources, subjectId: string) => Promise<EvidenceSection[]>) | null;
+  readonly readUpTo: NonNullable<KindDefinition<object>['readUpTo']> | null;
   readonly urgent: (evidence: unknown) => boolean;
   readonly rule: {
     decision: string;
@@ -279,6 +324,7 @@ export function queueKind<E extends object>(definition: KindDefinition<E>): Queu
     title: (evidence) => definition.title(read(evidence)),
     show: (evidence) => definition.show(read(evidence)),
     detail: definition.detail ?? null,
+    readUpTo: definition.readUpTo ?? null,
     urgent: (evidence) => definition.urgent?.(read(evidence)) ?? false,
     rule: rule
       ? {
@@ -298,7 +344,9 @@ export function queueKind<E extends object>(definition: KindDefinition<E>): Queu
               done: decision.done,
               says: (evidence, format) => decision.says(read(evidence), format),
               destructive: decision.destructive ?? false,
+              elsewhere: decision.elsewhere ?? false,
               reason: decision.reason,
+              ...(decision.reasonGoesTo ? { reasonGoesTo: decision.reasonGoesTo } : {}),
               ...(choice
                 ? {
                     choice: {
@@ -356,6 +404,13 @@ const facts = z
 
 const uuid = z.uuid();
 
+const SUPPORT_FLAG: Readonly<Record<UrgentForPerson, string>> = {
+  law: 'It speaks of the law, a lawyer or an authority.',
+  safety: 'It speaks of somebody who is unwell, hurt or in danger.',
+  child: 'It speaks of a child, or may come from one.',
+  security: 'It speaks of a payment they did not make, or of somebody else in their account.',
+};
+
 const REVIEW_PATH = {
   not_working: "The game doesn't work",
   legal_rights: 'Legal rights',
@@ -366,6 +421,7 @@ const REFUND_CAUSE = {
   asked: 'The buyer asked for it',
   paid_twice: 'They had paid for the game before',
   fraud_warning: 'A card network called the card stolen',
+  account_deleted: 'They had deleted their account before the payment came',
   other: 'Made by hand at Stripe',
 } as const;
 
@@ -489,22 +545,28 @@ export const QUEUE_KINDS = {
     }),
     title: ({ summary }) => summary,
     show: ({ summary, facts: rows }) => [{ heading: 'What the rule saw', text: summary, rows }],
+    detail: ({ sql }, id) => flagDetail(sql, id, new Date()),
     decisions: {
       release: {
         label: 'Release',
         done: 'Released',
-        says: () => 'Nothing was wrong: what this flag holds is released.',
+        says: () =>
+          'Nothing was wrong: payouts and sales that were held for it are released, and the streamer can get the full tier.',
         reason: 'optional',
+        apply: ({ tx, subject, subjectId, founderId, now }) =>
+          releaseFlag(tx, { subject, subjectId, founderId, now }),
       },
       confirm: {
         label: 'Confirm fraud',
         done: 'Fraud confirmed',
-        says: () => 'It was fraud: what this flag holds stays held, and the case is on record.',
+        says: () =>
+          'It was fraud: payouts that are on hold stay there, and the streamer moves to the limited tier and reads so. To warn or suspend them, or to take back sales, go to their page.',
         destructive: true,
         reason: 'required',
+        apply: ({ tx, subject, subjectId, founderId, now }) =>
+          confirmFlag(tx, { subject, subjectId, founderId, now }),
       },
     },
-    effectIn: 'M2.24',
   }),
 
   /**
@@ -529,6 +591,8 @@ export const QUEUE_KINDS = {
       flagged: z.boolean(),
       /** The buyer's own words, if they wrote any. */
       message: evidenceText().nullable(),
+      /** They let us look at the crash logs and system details that the game sent (Refund Policy 7.4). */
+      with_details: z.boolean().optional(),
       /** Crash logs and system details (6.6). */
       attached: z
         .array(z.strictObject({ heading: evidenceLine(80), text: evidenceText() }))
@@ -536,6 +600,7 @@ export const QUEUE_KINDS = {
         .readonly(),
     }),
     title: ({ game, path }) => `${game}: ${REVIEW_PATH[path].toLowerCase()}`,
+    detail: ({ sql, crashLogs = null }, refundId) => refundEvidenceOfCopy(sql, refundId, crashLogs),
     show: (e) => [
       {
         heading: 'The request',
@@ -559,24 +624,32 @@ export const QUEUE_KINDS = {
     rule: {
       decision: 'approve',
       days: (e) => (e.earlier_refunds > 0 || e.flagged ? null : REFUND_REVIEW_DAYS),
-      // Three days is time for either to have changed.
+      // Three days is time for any of it to have changed. A payment that went back because it was one
+      // too many is no refund that somebody asked for.
       blocked: async (sql, refundId) => {
-        const [now] = await sql<{ refunded: boolean; flagged: boolean }[]>`
+        const [now] = await sql<
+          { waits: boolean; disputed: boolean; refunded: boolean; flagged: boolean }[]
+        >`
           SELECT
+            request.status = 'requested' AS waits,
+            bought.status = 'disputed' AS disputed,
             EXISTS (
               SELECT 1 FROM refunds r JOIN orders o ON o.id = r.order_id
               WHERE o.buyer_user_id = bought.buyer_user_id AND r.id <> request.id
-                AND r.status IN ('pending', 'succeeded')
+                AND r.second_payment_id IS NULL AND r.status IN ('pending', 'succeeded')
             ) AS refunded,
-            EXISTS (
+            bought.fraud_warned_at IS NOT NULL OR EXISTS (
               SELECT 1 FROM founder_queue_items q
               WHERE q.kind = 'fraud_flag' AND q.subject = 'order:' || request.order_id::text
                 AND (q.status = 'open' OR q.resolution = 'confirm')
-            ) AS flagged
+            ) OR bought.attribution IS NOT DISTINCT FROM 'fraud' AS flagged
           FROM refunds request JOIN orders bought ON bought.id = request.order_id
           WHERE request.id::text = ${refundId}
         `;
         if (!now) return 'the request is gone';
+        // Settled some other way: approving it sends nothing, and closes it.
+        if (!now.waits) return null;
+        if (now.disputed) return 'the buyer’s bank has the money of a disputed payment';
         if (now.refunded) return 'the buyer has had another refund';
         return now.flagged ? 'the order carries a fraud flag' : null;
       },
@@ -588,17 +661,27 @@ export const QUEUE_KINDS = {
         says: (e, format) =>
           `The buyer gets ${format.money(e.amount_cents)} back on their card, and ${e.game} leaves their library.`,
         reason: 'optional',
+        apply: async ({ tx, subjectId, founderId, now }) => {
+          const path = founderId ? 'review' : 'auto_approved';
+          const { cents } = await approveRequest(tx, subjectId, { path, reason: null, now });
+          return { refunded_cents: Number(cents) };
+        },
       },
       decline: {
         label: 'Decline refund',
         done: 'Refund declined',
         says: (e, format) =>
-          `The buyer keeps ${e.game} and gets nothing back. They can still dispute the ${format.money(e.amount_cents)} with their bank.`,
+          `The buyer keeps ${e.game} and gets an email with the reason you write here. They can still dispute the ${format.money(e.amount_cents)} with their bank.`,
         destructive: true,
         reason: 'required',
+        reasonGoesTo: 'buyer',
+        apply: async ({ tx, subjectId, reason, now }) => {
+          if (!reason) throw new Error('a refund is declined with a reason');
+          await declineRequest(tx, subjectId, reason, now);
+          return undefined;
+        },
       },
     },
-    effectIn: 'M2.18',
   }),
 
   /**
@@ -753,18 +836,18 @@ export const QUEUE_KINDS = {
    */
   email_unblock: queueKind({
     label: 'Stopped address',
-    subjects: ['inbound_reply'],
+    subjects: ['inbound_reply', 'support_message'],
     once: true,
     evidence: z.strictObject({
       /** Why our mail to it was stopped. */
       because: z.enum(['bounce', 'complaint']),
     }),
     title: () => 'Take an address off Resend’s list',
-    detail: async ({ sql }, replyId) => {
-      const reply = await getReply(sql, replyId);
+    detail: async ({ sql }, id) => {
+      const address = (await getReply(sql, id))?.sender ?? (await supportAddress(sql, id));
       return [
-        reply
-          ? { heading: 'The address', rows: [{ label: 'Address', value: { code: reply.sender } }] }
+        address
+          ? { heading: 'The address', rows: [{ label: 'Address', value: { code: address } }] }
           : { heading: 'The address', text: 'Their email is no longer here.' },
       ];
     },
@@ -802,6 +885,15 @@ export const QUEUE_KINDS = {
       facts,
     }),
     title: ({ summary }) => summary,
+    detail: async ({ sql }, id) =>
+      (await matchedByNow(sql, id))
+        ? [
+            {
+              heading: 'By now',
+              text: 'Both sides have it: it only came late. This closes by itself within the hour.',
+            },
+          ]
+        : [],
     show: ({ side, summary, facts: rows }) => [
       {
         heading: side === 'stripe' ? 'At Stripe, not here' : 'Here, not at Stripe',
@@ -867,7 +959,7 @@ export const QUEUE_KINDS = {
     evidence: z.strictObject({
       order_id: uuid,
       game: evidenceLine(80),
-      cause: z.enum(['asked', 'paid_twice', 'fraud_warning', 'other']),
+      cause: z.enum(['asked', 'paid_twice', 'fraud_warning', 'account_deleted', 'other']),
       amount_cents: z.int().positive(),
       total_cents: z.int().positive(),
       /** Why the bank could not accept it, in Stripe's word. */
@@ -901,7 +993,9 @@ export const QUEUE_KINDS = {
           `You have sent the buyer ${format.money(e.amount_cents)} some other way. ${
             e.cause === 'paid_twice'
               ? 'Their other payment and the game stay as they are.'
-              : `Once they have all of the ${format.money(e.total_cents)} back, the sale is taken back and ${e.game} leaves their library.`
+              : e.cause === 'account_deleted'
+                ? 'The sale is taken back. They never had the game.'
+                : `Once they have all of the ${format.money(e.total_cents)} back, the sale is taken back and ${e.game} leaves their library.`
           }`,
         reason: 'required',
         apply: async ({ tx, subjectId, now }) => {
@@ -913,61 +1007,165 @@ export const QUEUE_KINDS = {
       leave: {
         label: 'Leave it',
         done: 'Left as it is',
-        says: () => 'No money goes back, the sale stands and the buyer keeps the game.',
+        says: ({ cause }) =>
+          cause === 'account_deleted'
+            ? 'No money goes back, and the sale stands. They have no account to have the game in.'
+            : 'No money goes back, the sale stands and the buyer keeps the game.',
         reason: 'required',
       },
     },
   }),
 
-  /** A buyer the assistant could not help (14.1). */
+  /**
+   * Somebody wrote to support and waits for a person (14.1). What they wrote is sealed in
+   * `support_messages` and never copied here: `detail` opens it. The item stays open while they
+   * write on, and one that follows an answer is another.
+   */
   support: queueKind({
     label: 'Support',
     subjects: ['support_thread'],
     once: false,
     evidence: z.strictObject({
-      summary: evidenceLine(),
-      order_id: uuid.nullable(),
-      facts,
+      topic: z.enum(THREAD_TOPICS),
+      /** The game it is about, by its name. */
+      game: evidenceLine(80).nullable(),
+      /** They had written before: they answer an answer, or add to what waited. */
+      again: z.boolean(),
+      /** What in the message that opened it cannot wait for the weekly review. */
+      flag: z.enum(URGENT_FOR_PERSON).nullable().default(null),
     }),
-    title: ({ summary }) => summary,
-    show: ({ summary, order_id: orderId, facts: rows }) => [
-      {
-        heading: 'What the buyer needs',
-        text: summary,
-        rows: [...(orderId ? [{ label: 'Order', value: { code: orderId } }] : []), ...rows],
-      },
-    ],
+    urgent: ({ flag }) => flag !== null,
+    title: ({ topic, game, again }) =>
+      `${again ? 'Wrote again: ' : ''}${
+        topic === 'licence' ? 'About their licence' : SUPPORT_TOPIC_NAMES[topic]
+      }${game ? `, ${game}` : ''}`,
+    detail: (sources, threadId) => supportEvidence(sources, threadId),
+    readUpTo: supportReadUpTo,
+    // The title has the rest.
+    show: ({ flag }) => (flag ? [{ heading: 'Why it can’t wait', text: SUPPORT_FLAG[flag] }] : []),
     decisions: {
+      answer: {
+        label: 'Send answer',
+        done: 'Answer sent',
+        says: () =>
+          'They get this email from us, signed by you. What they write back comes here again.',
+        reason: 'optional',
+        letter: supportStart,
+        apply: async ({ tx, subjectId, itemId, founderId, letter, now }) => {
+          if (!letter || !founderId) throw new Error('an answer is written by a founder');
+          const { message } = await sendSupportAnswer(tx, subjectId, letter, {
+            ...{ itemId, founderId, now },
+          });
+          return { message, ...(letter.accepted.length > 0 ? { accepted: letter.accepted } : {}) };
+        },
+      },
       close: {
         label: 'Close conversation',
         done: 'Closed',
-        says: () => 'The conversation is closed. The buyer can always write again.',
+        says: () => 'They get nothing from us. If they write again, it comes back here.',
         reason: 'optional',
+        apply: async ({ tx, subjectId }) => {
+          await closeSupport(tx, subjectId);
+          return undefined;
+        },
+      },
+      settled: {
+        label: 'Answer with a decision about the licence',
+        done: 'Answered with a decision about the licence',
+        says: () => 'They read what was decided about their licence.',
+        reason: 'optional',
+        elsewhere: true,
       },
     },
-    effectIn: 'M2.28',
   }),
 
   /**
-   * A streamer and the streamer who invited them look like one person (12.3, P33). The referral
-   * share stays held whatever the match, and nothing releases it by itself.
+   * The days are over that we gave somebody before their licence ends (Game Licence 14.2). It never
+   * ends by itself: a founder looks whether they have put it right, and decides on their page.
+   */
+  licence_case: queueKind({
+    label: 'Licence',
+    subjects: ['licence_case'],
+    once: false,
+    evidence: z.strictObject({ game: evidenceLine(80), breach: z.enum(LICENCE_BREACHES) }),
+    title: ({ game }) => `Time to decide about a licence, ${game}`,
+    show: ({ breach }) => [
+      {
+        heading: 'What to do',
+        text: `Look whether they have put it right. Then keep the licence or end it, on their page. Nothing happens until one of us does. It is about clause ${BREACH_CLAUSES[breach]} of the Game Licence.`,
+      },
+    ],
+    detail: async ({ sql }, id) => {
+      const found = await licenceCaseForQueue(sql, id);
+      const about = found?.licence.case;
+      if (!found || !about) {
+        return [{ heading: 'The case', text: 'It is over, and its conversation is deleted.' }];
+      }
+      const { userId, email, licence } = found;
+      return [
+        {
+          heading: 'The case',
+          rows: [
+            { label: 'Player', value: { person: userId, text: email ?? 'Their account is gone' } },
+            { label: 'Game', value: { text: licence.game } },
+            { label: 'We wrote to them', value: { at: about.openedAt.toISOString() } },
+            { label: 'Our email named', value: { at: about.endsOn.toISOString() } },
+            ...(about.pausedAt
+              ? [{ label: 'Paused', value: { at: about.pausedAt.toISOString() } }]
+              : []),
+          ],
+          ...(about.ended
+            ? { text: 'It is over: decided on their page, or the copy went another way.' }
+            : about.undelivered
+              ? { text: 'Our email to them came back, so they never read it.' }
+              : {}),
+        },
+      ];
+    },
+    decisions: {
+      looked: {
+        label: 'Mark as looked at',
+        done: 'Looked at',
+        says: () => 'Nothing changes for them. It comes back in a week.',
+        reason: 'optional',
+        apply: async ({ tx, subjectId, now }) => {
+          await markLicenceLooked(tx, subjectId, now);
+          return undefined;
+        },
+      },
+    },
+  }),
+
+  /**
+   * A streamer and the streamer who invited them look like one person (12.3, P33). The inviter's
+   * shares stay held whatever the match, and nothing releases them by itself. Those with a bank account
+   * or a card in common are brought to the founders at once, the others with the weekly review, since
+   * people who live or work together share the rest (Creator Terms 36.20). After "Ask the inviter" the
+   * case comes back here, and waits for their answer.
    */
   identity_check: queueKind({
     label: 'Identity check',
     subjects: ['referral'],
-    once: true,
+    once: false,
     evidence: z.strictObject({
+      /** The strongest sign that they are one person. */
       match: z.enum(['bank_account', 'card', 'payout_name', 'device', 'ip']),
       held_cents: z.int().nonnegative(),
       facts,
+      /** When we asked the inviter, for a case that waits for their answer. */
+      asked_at: z.iso.datetime({ offset: true }).optional(),
     }),
-    title: ({ match }) => IDENTITY_MATCH[match],
+    title: ({ match, asked_at: asked }) =>
+      `${IDENTITY_MATCH[match]}${asked ? ', inviter asked' : ''}`,
+    urgent: ({ match, asked_at: asked }) =>
+      !asked && (match === 'bank_account' || match === 'card'),
+    detail: ({ sql }, recruitId) => caseEvidence(sql, recruitId),
     show: (e) => [
       {
         heading: 'What matches',
         rows: [
           { label: 'Match', value: { text: IDENTITY_MATCH[e.match] } },
-          { label: 'Held', value: { cents: e.held_cents } },
+          { label: 'Held then', value: { cents: e.held_cents } },
           ...e.facts,
         ],
       },
@@ -976,35 +1174,65 @@ export const QUEUE_KINDS = {
       release: {
         label: 'Release the share',
         done: 'Share released',
-        says: (e, format) =>
-          `They are two people: the ${format.money(e.held_cents)} held so far clears, and later shares are no longer held for this match.`,
+        says: () =>
+          'They are two people: what is held so far clears, and no share is held for this match again. We tell the inviter if we had asked them.',
         reason: 'optional',
+        apply: async ({ tx, subjectId, founderId, now }) => {
+          if (!founderId) throw new Error('a founder releases a share');
+          return acceptMatches(tx, subjectId, { founderId, now });
+        },
+      },
+      ask: {
+        label: 'Ask the inviter',
+        done: 'Inviter asked',
+        says: () =>
+          `We email the inviter what matches, but not with whom, and they have ${NOTICE_DAYS.explain} days to explain it. The case comes back here within the hour and waits for their answer.`,
+        reason: 'optional',
+        apply: async ({ tx, subjectId, now }) => {
+          await mayBeAsked(tx, subjectId, now);
+          return undefined;
+        },
       },
       void: {
         label: 'Confirm self-referral',
         done: 'Self-referral confirmed',
-        says: (e, format) =>
-          `They are one person: the ${format.money(e.held_cents)} held so far goes to the platform, and so does the referral share from now on. This cannot be undone.`,
+        says: () =>
+          `They are one person: what is held so far goes to the platform within the hour, and so does the referral share of every later sale. We tell the inviter why. This cannot be undone.`,
         destructive: true,
         reason: 'required',
+        apply: async ({ tx, subjectId, itemId, founderId, now }) => {
+          if (!founderId) throw new Error('a founder voids an invitation');
+          await voidInvitation(tx, subjectId, { founderId, itemId, now });
+          return undefined;
+        },
       },
     },
-    effectIn: 'M2.22',
   }),
 
-  /** A ledger check failed (5.7); it alerts the founders too (3.8). */
+  /**
+   * A ledger check failed (5.7); it alerts the founders too (3.8). An item that a check of
+   * `money-checks.ts` opened closes by itself once the check finds nothing wrong any more.
+   */
   invariant: queueKind({
     label: 'Ledger check',
     subjects: ['invariant'],
     once: false,
     evidence: z.strictObject({ summary: evidenceLine(), facts }),
     title: ({ summary }) => summary,
+    detail: ({ sql }, subjectId) => faultNow(sql, subjectId),
     show: ({ summary, facts: rows }) => [{ heading: 'What the check found', text: summary, rows }],
     decisions: {
       resolve: {
         label: 'Mark as fixed',
         done: 'Fixed',
         says: () => 'This closes the item. If the check fails again, a new one opens.',
+        reason: 'required',
+      },
+      accept: {
+        label: 'Leave it as it is',
+        done: 'Left as it is',
+        says: () =>
+          'Nothing changes in the ledger, and nobody is told of this again unless the amounts change.',
         reason: 'required',
       },
     },

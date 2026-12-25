@@ -1,4 +1,4 @@
-import { loadEnvironment, stripeEnvironmentSchema } from '@sp/config';
+import { loadEnvironment, stripeEnvironmentSchema, type StripeEnvironment } from '@sp/config';
 import { copyOf, type Copy, type SessionStore, type SwitchReader } from '@sp/db';
 import type postgres from 'postgres';
 
@@ -15,11 +15,14 @@ import { currentSession, type HeaderSource } from './session';
  */
 export type SaleState = 'open' | 'paused' | 'closed';
 
-let hasKey: boolean | undefined;
+let settings: StripeEnvironment | undefined;
+
+/** The owners' Stripe key, read once. */
+export const stripeSettings = (): StripeEnvironment =>
+  (settings ??= loadEnvironment(stripeEnvironmentSchema));
 
 /** Whether this site can take a payment: it has a Stripe key. */
-export const takesPayments = (): boolean =>
-  (hasKey ??= loadEnvironment(stripeEnvironmentSchema).STRIPE_SECRET_KEY !== undefined);
+export const takesPayments = (): boolean => stripeSettings().STRIPE_SECRET_KEY !== undefined;
 
 export async function saleState(
   slug: string,

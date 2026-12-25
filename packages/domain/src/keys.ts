@@ -296,6 +296,21 @@ export function rateLimitHash(keyring: Keyring, scope: 'ip' | 'account', value: 
 }
 
 // ---------------------------------------------------------------------------------------------
+// Secrets that are made again
+
+/**
+ * 32 bytes that nobody can guess without the key, and that are the same whenever they are asked for:
+ * for a secret that its owner may see again and that the database must not hold. `purpose` keeps two
+ * uses of one key apart.
+ */
+export const deriveSecret = (
+  keyring: Keyring,
+  purpose: string,
+  value: string,
+  version: number = keyring.current,
+): Buffer => Buffer.from(hmacHex(keyring.key(version), purpose, value), 'hex');
+
+// ---------------------------------------------------------------------------------------------
 // Sealing
 
 export interface Sealed {

@@ -21,13 +21,13 @@ import { Tooltip } from './tooltip';
 
 /**
  * A money figure (design 4.3, 7.2, 8.1): always `$` and two decimals from integer cents, in one of
- * four mono sizes. In streamer-safe mode it is masked before render: the mask is the same width
+ * four mono sizes, or small in the line under the payout bar. In streamer-safe mode it is masked before render: the mask is the same width
  * whatever the value, and the amount is in neither the markup nor the accessible name. `null` is
  * an amount the server kept back because the mode is on: it shows as the same mask. Zero shows
  * in text-3; a negative amount in danger with an icon and the sentence that explains it; a figure
  * with a `countUp` key counts up to a value that rose (6.2), never while masked.
  */
-export type MoneySize = 'mono' | 'mono-lg' | 'mono-xl' | 'mono-display';
+export type MoneySize = 'mono-sm' | 'mono' | 'mono-lg' | 'mono-xl' | 'mono-display';
 
 export interface MoneyProps {
   cents: bigint | null;
@@ -75,29 +75,28 @@ export function Money({
       </span>
     );
   }
-  if (countUp) return <CountingMoney cents={cents} storageKey={countUp} className={classes()} />;
-  return (
-    <span
-      className={classes(cents === 0n ? styles.zero : '')}
-      data-money={cents === 0n ? 'zero' : 'amount'}
-    >
-      {formatMoney(cents)}
-    </span>
-  );
+  const shown = {
+    className: classes(cents === 0n ? styles.zero : ''),
+    'data-money': cents === 0n ? 'zero' : 'amount',
+  };
+  // Zero counts too: that this device saw it is what the first sale counts up from.
+  if (countUp) return <CountingMoney cents={cents} storageKey={countUp} {...shown} />;
+  return <span {...shown}>{formatMoney(cents)}</span>;
 }
 
 function CountingMoney({
   cents,
   storageKey,
-  className,
+  ...shown
 }: {
   cents: bigint;
   storageKey: string;
   className: string;
+  'data-money': string;
 }) {
   const { value, delta } = useCountUp(cents, storageKey);
   return (
-    <span className={className} data-money="amount">
+    <span {...shown}>
       <span aria-hidden="true">{formatMoney(value)}</span>
       <span className="sp-visually-hidden">{formatMoney(cents)}</span>
       {delta > 0n ? (

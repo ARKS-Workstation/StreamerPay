@@ -63,13 +63,20 @@ export function Finder<Answer extends object>({
 
   return (
     <>
-      <form ref={form} onSubmit={(event) => void find(event)} role="search" noValidate>
+      <form
+        method="post"
+        ref={form}
+        onSubmit={(event) => void find(event)}
+        role="search"
+        noValidate
+      >
         <TextField
           label={label}
           name="find"
           help={help}
           autoComplete="off"
           maxLength={200}
+          shortcut="/"
           action={
             <Button type="submit" loading={busy}>
               Find

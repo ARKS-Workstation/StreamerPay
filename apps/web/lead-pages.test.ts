@@ -1,25 +1,34 @@
 import { terms } from '@sp/config';
 import {
+  type AddressMail,
   ANSWER_TEMPLATE_ID,
+  BANK_DETAILS_TEMPLATE_ID,
   createSessionStore,
   EMAIL_CHANGE_TEMPLATE_ID,
+  FIRST_SALE_CLEARED_TEMPLATE_ID,
+  type HistoryReply,
   issueConsoleInvite,
+  LAUNCH_TEMPLATE_ID,
   LEAD_STATUSES,
+  type LeadNext,
   LINK_FIX_TEMPLATE_ID,
   MESSAGE_CANCEL_REASONS,
   migrate,
+  NO_SALE_TEMPLATE_ID,
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
   PAYOUT_PAID_TEMPLATE_ID,
+  PLAYTEST_TEMPLATE_IDS,
+  RECAP_TEMPLATE_ID,
+  type RateLimiter,
   RECEIPT_TEMPLATE,
+  REFUND_FAILED_TEMPLATE,
+  REFUND_TEMPLATE,
   REPLY_SIGN_IN_TEMPLATE_ID,
   SEQUENCE_TEMPLATE_IDS,
-  SIGN_IN_CODE_TEMPLATE_ID,
-  type AddressMail,
-  type HistoryReply,
-  type LeadNext,
-  type RateLimiter,
   type SessionStore,
+  SIGN_IN_CODE_TEMPLATE_ID,
+  STALL_TEMPLATE_ID,
 } from '@sp/db';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
@@ -199,6 +208,9 @@ describe('a lead in words', () => {
     expect(says({ state: 'queued', step: 1, held: 'switch' })).toBe(
       'E1 is due. It waits: the kill switch for lead waves is off.',
     );
+    expect(says({ state: 'queued', step: 3, held: 'news' })).toBe(
+      'E3 is due. It waits: the playtest it was about is over.',
+    );
     expect(says({ state: 'failed', step: 2 })).toBe(
       'E2 could not be sent, and we don’t try again.',
     );
@@ -267,16 +279,28 @@ describe('a history in words', () => {
       NOTICE_TEMPLATE_ID,
       EMAIL_CHANGE_TEMPLATE_ID,
       LINK_FIX_TEMPLATE_ID,
+      NO_SALE_TEMPLATE_ID,
+      STALL_TEMPLATE_ID,
       RECEIPT_TEMPLATE,
       SIGN_IN_CODE_TEMPLATE_ID,
       PAYOUT_PAID_TEMPLATE_ID,
+      FIRST_SALE_CLEARED_TEMPLATE_ID,
+      BANK_DETAILS_TEMPLATE_ID,
+      RECAP_TEMPLATE_ID,
+      REFUND_TEMPLATE,
+      REFUND_FAILED_TEMPLATE,
+      ...Object.values(PLAYTEST_TEMPLATE_IDS),
+      LAUNCH_TEMPLATE_ID,
     ];
     for (const templateId of known) expect(emailName({ templateId })).not.toBe(templateId);
     expect(emailName({ templateId: 'lead.e1' })).toBe('E1');
+    expect(emailName({ templateId: 'lead.e3' })).toBe('E3');
     expect(emailName({ templateId: 'constructor' })).toBe('constructor');
     expect(eventName({ event: 'lead.engaged' })).toBe('Engaged: wrote to us or signed in');
     expect(eventName({ event: 'creator.something_new' })).toBe('creator.something_new');
     expect(eventSource({ source: 'reply_classifier' })).toBe('Their email');
+    expect(eventSource({ source: 'settlement' })).toBe('A payment');
+    expect(eventSource({ source: 'clearing' })).toBe('End of the refund window');
     expect(eventSource({ source: 'something_new' })).toBe('something_new');
   });
 

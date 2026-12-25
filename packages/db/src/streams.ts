@@ -2,6 +2,7 @@ import type { StreamGame, StreamMatch, StreamSignal } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { unlockInvites } from './invites';
+import { playedOnStream, type PlayedGame } from './played-on-stream';
 import { jsonbSafe } from './provider-events';
 
 /**
@@ -50,13 +51,24 @@ export const isEarlierStream = (a: Date, b: Date): boolean => +a < +b - MINUTE;
 export const mayBeRestart = (start: Date, end: Date): boolean =>
   +end < +start + RESTART_MINUTES * MINUTE;
 
-/** What a stream on this channel is compared with (`matchStream`); null when we do not watch it. */
+/**
+ * Whoever is on a stream that Twitch lists now still plays what they have played until this long
+ * ago. The list is read every ten minutes, so no game is missed that was played for long enough.
+ */
+const STILL_PLAYING_MINUTES = 15;
+
+/**
+ * What a stream on this channel is compared with (`matchStream`); null when we do not watch it. With
+ * the stream that is `on` since a moment, also which of our games its streamer is playing.
+ */
 export async function streamFacts(
   sql: Sql,
   twitchUserId: string,
-): Promise<{ codes: string[]; games: StreamGame[] } | null> {
-  const [owner] = await sql<{ codes: string[] }[]>`
-    SELECT ARRAY(SELECT code FROM creator_codes WHERE creator_id = c.id ORDER BY code) AS codes
+  on: { since: Date; now: Date } | null = null,
+): Promise<{ codes: string[]; games: StreamGame[]; played: string[] } | null> {
+  const [owner] = await sql<{ creatorId: string; codes: string[] }[]>`
+    SELECT c.id AS "creatorId",
+           ARRAY(SELECT code FROM creator_codes WHERE creator_id = c.id ORDER BY code) AS codes
     FROM eventsub_subscriptions s JOIN creators c ON c.id = s.creator_id AND c.status <> 'closed'
     WHERE s.type = 'stream.online' AND s.twitch_user_id = ${twitchUserId} AND s.wanted
   `;
@@ -65,7 +77,11 @@ export async function streamFacts(
     SELECT slug, twitch_category_id AS "twitchCategoryId", stream_names AS "streamNames"
     FROM games ORDER BY slug
   `;
-  return { codes: owner.codes, games: [...games] };
+  const { creatorId, codes } = owner;
+  const played = on ? await playedOnStream(sql, { creatorId, from: on.since, to: on.now }) : [];
+  const still = ({ until }: PlayedGame) =>
+    on !== null && +until > +on.now - STILL_PLAYING_MINUTES * MINUTE;
+  return { codes, games: [...games], played: played.filter(still).map(({ game }) => game) };
 }
 
 export interface LiveStatus {
@@ -199,6 +215,8 @@ export interface SeenStream {
   title: string;
   match: StreamMatch;
   at: Date;
+  /** How many were watching, from a look that is made at a steady pace; missing from any other. */
+  viewers?: number | null;
 }
 
 /** Why a stream counts as ours, in `streams.evidence`: each reason once, with its first time. */
@@ -283,17 +301,75 @@ async function recordStream(
   // names no game, so the one played before it stays.
   const [newer, older] = !row || own.asOf >= row.asOf ? [own, row] : [row, own];
   const evidence = withReasons(row?.evidence ?? {}, seen);
+  const viewers = seen.viewers ?? null;
   await tx`
     INSERT INTO streams (creator_id, platform, platform_channel_id, platform_stream_id, game_id,
-                         title, started_at, evidence, refreshed_at)
+                         title, started_at, evidence, refreshed_at, viewers_seen, viewer_looks)
     VALUES (${given.creatorId}, 'twitch', ${given.twitchUserId}, ${stream.id},
             (SELECT id FROM games WHERE slug = ${newer.game ?? older?.game ?? null}),
             ${newer.title}, ${stream.startedAt}, ${tx.json(evidence as postgres.JSONValue)},
-            ${newer.asOf})
+            ${newer.asOf}, ${viewers ?? 0}, ${viewers === null ? 0 : 1})
     ON CONFLICT (platform, platform_stream_id) DO UPDATE
       SET game_id = EXCLUDED.game_id, title = EXCLUDED.title, evidence = EXCLUDED.evidence,
-          refreshed_at = EXCLUDED.refreshed_at
+          refreshed_at = EXCLUDED.refreshed_at,
+          viewers_seen = streams.viewers_seen + EXCLUDED.viewers_seen,
+          viewer_looks = streams.viewer_looks + EXCLUDED.viewer_looks
   `;
+}
+
+/**
+ * Puts down that the streamer played our games on a stream that they are known to have had, though
+ * nothing else says so: its row gets the reasons, and the game that was played longest.
+ */
+export async function recordPlayed(
+  tx: postgres.TransactionSql,
+  streamId: string,
+  played: readonly PlayedGame[],
+): Promise<void> {
+  const [longest] = played;
+  if (!longest) return;
+  const reasons = played.map(({ game, since }) => ({
+    ...{ by: 'played' as const, game },
+    at: since.toISOString(),
+  }));
+  await tx`
+    UPDATE streams
+    SET game_id = (SELECT id FROM games WHERE slug = ${longest.game}),
+        evidence = jsonb_set(evidence, '{seen}',
+          coalesce(evidence->'seen', '[]') || ${tx.json(reasons)}::jsonb)
+    WHERE id = ${streamId}
+  `;
+}
+
+/**
+ * A stream of which we only knew that it was on has ended at `endedAt`. If one of our games was
+ * played on it for long enough, it was ours all along, and gets its row. That is for a game that was
+ * played last of all, or while Twitch did not answer: any other is found while the stream is on.
+ */
+async function recordIfPlayed(
+  tx: postgres.TransactionSql,
+  given: {
+    creatorId: string;
+    twitchUserId: string;
+    stream: { id: string; startedAt: Date };
+    endedAt: Date;
+  },
+): Promise<void> {
+  const { creatorId, twitchUserId, stream, endedAt } = given;
+  const known = await tx`
+    SELECT 1 FROM streams WHERE platform = 'twitch' AND platform_stream_id = ${stream.id}
+  `;
+  if (known.count > 0) return;
+  const played = await playedOnStream(tx, { creatorId, from: stream.startedAt, to: endedAt });
+  if (played.length === 0) return;
+  const [row] = await tx<{ id: string }[]>`
+    INSERT INTO streams (creator_id, platform, platform_channel_id, platform_stream_id, started_at,
+                         evidence, refreshed_at)
+    VALUES (${creatorId}, 'twitch', ${twitchUserId}, ${stream.id}, ${stream.startedAt}, '{}',
+            ${endedAt})
+    RETURNING id
+  `;
+  await recordPlayed(tx, row?.id ?? '', played);
 }
 
 /**
@@ -379,10 +455,16 @@ export function streamEnded(
   sql: postgres.Sql,
   { twitchUserId, streamId, at, known, others }: StreamEnd,
 ): Promise<{ live: boolean; ended: number } | 'changed' | null> {
-  return holding(sql, twitchUserId, async (tx, creatorId) => {
+  return holding(sql, twitchUserId, async (tx, creatorId, channels) => {
     const status = await readStatus(tx, creatorId);
     if (!same(status, known)) return 'changed';
     const late = at <= status.asOf;
+    // The status is about this very stream: of two channels, it does not say which. (An end that
+    // came late, after the next start, leaves no ten minutes in between.)
+    if (streamId && status.isLive && others.length === 0 && channels === 1) {
+      const stream = { id: streamId, startedAt: status.since };
+      await recordIfPlayed(tx, { creatorId, twitchUserId, stream, endedAt: at });
+    }
     const live = late ? status.isLive : others.length > 0;
     let before: Date | null;
     if (late) {

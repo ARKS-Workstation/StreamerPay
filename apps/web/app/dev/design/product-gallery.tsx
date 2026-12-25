@@ -6,15 +6,18 @@ import {
   CopyBlock,
   CopyField,
   DataTable,
+  MilestoneCard,
   Money,
   MoneyStateChip,
+  PositionPicker,
   StreamerSafeProvider,
   useStreamerSafe,
   type Column,
   type MoneyState,
+  type PositionTarget,
   type SortDirection,
 } from '@sp/ui/components';
-import { EyeOff } from 'lucide-react';
+import { CircleCheck, EyeOff, LockOpen } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import styles from './design.module.css';
@@ -44,6 +47,40 @@ const SALES: Sale[] = [
   { id: 's3', game: 'SZR racing', date: '15 Jan', state: 'held', cents: 1204n },
   { id: 's4', game: 'Horror', date: '16 Jan', state: 'reversed', cents: -762n },
 ];
+
+const PLACES: readonly PositionTarget<string>[] = [
+  { value: 'top_left', label: 'Top left', row: 'top', column: 'left' },
+  { value: 'top_center', label: 'Top center', row: 'top', column: 'center' },
+  { value: 'top_right', label: 'Top right', row: 'top', column: 'right' },
+  { value: 'bottom_left', label: 'Bottom left', row: 'bottom', column: 'left' },
+  { value: 'bottom_right', label: 'Bottom right', row: 'bottom', column: 'right' },
+];
+
+/** The position picker with a place that is taken, and with corners only and none picked yet. */
+function Pickers() {
+  const [alertAt, setAlertAt] = useState('top_center');
+  const [corner, setCorner] = useState<string | null>(null);
+  const part = (words: string) => <span className="t-body-sm">{words}</span>;
+  return (
+    <div className={styles.pickers}>
+      <PositionPicker
+        label="Where alerts show"
+        targets={PLACES}
+        value={alertAt}
+        onChange={setAlertAt}
+        part={part('Alert')}
+        other={{ at: 'top_right', says: 'The counter is here', part: part('Counter') }}
+      />
+      <PositionPicker
+        label="Where the badge shows"
+        targets={PLACES.filter(({ column }) => column !== 'center')}
+        value={corner}
+        onChange={setCorner}
+        part={part('Badge')}
+      />
+    </div>
+  );
+}
 
 function SafeToggle() {
   const safe = useStreamerSafe();
@@ -138,6 +175,7 @@ export function ProductGallery({ theme }: { theme: string }) {
         </div>
         <CopyField label="Link for Horror" value="streamerpay.example/games/horror?code=MAYA" />
         <CopyField label="Overlay URL" value="streamerpay.example/o#k3y5ecr3tt0k3nf0rd3m0" secret />
+        <Pickers />
         <CopyBlock
           label="Description for Horror"
           value={
@@ -145,6 +183,29 @@ export function ProductGallery({ theme }: { theme: string }) {
           }
         />
         <SalesTable theme={theme} />
+        <div className={styles.row}>
+          <MilestoneCard
+            icon={CircleCheck}
+            title="First sale cleared."
+            onClose={() => undefined}
+            stays
+          >
+            <Money cents={1270n} /> is yours. GG.
+          </MilestoneCard>
+          <MilestoneCard
+            icon={LockOpen}
+            title="3 at once."
+            action={
+              <a href="#layers-title" className="sp-tap">
+                See your unlocks
+              </a>
+            }
+            onClose={() => undefined}
+            stays
+          >
+            Your link is live. Invites unlocked. First sale.
+          </MilestoneCard>
+        </div>
       </div>
     </StreamerSafeProvider>
   );

@@ -14,6 +14,7 @@ import {
 import type { ContentRow } from '../lib/content';
 import { Picture } from '../storefront/picture';
 import styles from './content.module.css';
+import { RecapFigures } from './recap-card';
 import { StillPicture } from './still-picture';
 
 /** What we know of a link (design 7.2). */
@@ -50,7 +51,7 @@ function Still({ row: { platform, picture, art } }: { row: ContentRow }) {
 }
 
 function Row({ row, dates, id }: { row: ContentRow; dates: DateContext; id: string }) {
-  const { platform, title, game, at, live, link, url, copy } = row;
+  const { platform, title, game, at, live, link, sales, url, copy } = row;
   const { noun } = PLATFORM[platform];
   const name = <bdi id={id}>{title ?? `Untitled ${noun}`}</bdi>;
   const { tone, label, icon } = HEALTH[link];
@@ -76,7 +77,13 @@ function Row({ row, dates, id }: { row: ContentRow; dates: DateContext; id: stri
           ) : at ? (
             <time dateTime={at.toISOString()}>{formatDate(at, dates)}</time>
           ) : null}
+          {sales === null ? null : (
+            <span className={sales > 0 ? styles.sold : ''} data-sales={sales}>
+              {sales === 0 ? 'No sales yet' : `${sales} ${sales === 1 ? 'sale' : 'sales'}`}
+            </span>
+          )}
         </p>
+        {row.recap ? <RecapFigures recap={row.recap} small /> : null}
         {advice ? <p className={`t-body-sm ${styles.advice}`}>{advice}</p> : null}
       </div>
       <div className={styles.link}>
@@ -98,7 +105,8 @@ function Row({ row, dates, id }: { row: ContentRow; dates: DateContext; id: stri
 
 /**
  * The creator's streams and videos with one of our games (plan 9.4, design 7.2 Content row): what
- * it was and when, whether its link works, and the link that says which one it was opened from.
+ * it was and when, how many sales came from it, whether its link works, and the link that says which
+ * one it was opened from.
  */
 export function ContentRows({
   rows,

@@ -1,6 +1,6 @@
 import { CLOSING_REASONS } from '@sp/domain';
 import { sql } from 'drizzle-orm';
-import { boolean, pgTable, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, integer, pgTable, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 /** Typed views of the tables created by migrations/0001_people.sql. */
 
@@ -124,6 +124,14 @@ export const dashboardSettings = pgTable('dashboard_settings', {
   shortcuts: boolean('shortcuts').notNull().default(true),
   streamerSafe: boolean('streamer_safe').notNull().default(false),
   streamerSafeAuto: boolean('streamer_safe_auto').notNull().default(true),
+  /** 0106: the milestones whose card they have seen. */
+  milestonesShown: text('milestones_shown').array().notNull().default([]),
+  /** The zone their browser named last (0130; design 4.3). */
+  timeZone: text('time_zone'),
+  earlyBuilds: boolean('early_builds').notNull().default(false),
+  liveNow: boolean('live_now').notNull().default(false),
+  /** Whether a call with a founder may be offered to them (0150). */
+  callOffer: boolean('call_offer').notNull().default(true),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -144,6 +152,9 @@ export const channels = pgTable('channels', {
   /** When its platform is next asked what tier it gives (0059); null once that is known. */
   tierDueAt: timestamp('tier_due_at', { withTimezone: true }).defaultNow(),
   tierWaitingSince: timestamp('tier_waiting_since', { withTimezone: true }),
+  /** Followers on Twitch, subscribers on YouTube, and when it said so (0150). */
+  followers: integer('followers'),
+  followersAt: timestamp('followers_at', { withTimezone: true }),
 });
 
 /** The YouTube channel check (migrations/0031_channel_checks.sql). */
@@ -221,6 +232,8 @@ export const founders = pgTable('founders', {
     .primaryKey()
     .references(() => users.id),
   addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
+  /** 0105: whether single keys do something in the console for them. */
+  shortcuts: boolean('shortcuts').notNull().default(true),
 });
 
 /** What founders took off streamers' own pages (migrations/0084_page_takedowns.sql). */

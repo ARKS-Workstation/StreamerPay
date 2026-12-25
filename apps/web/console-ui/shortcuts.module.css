@@ -1,0 +1,22 @@
+/* The console's top bar (design 7.3, 8.2): the palette's button, and the one that lists the keys. */
+
+/* Below lg only the icon has room, and a keyboard is less likely. */
+.wide {
+  display: none;
+}
+
+.keys {
+  display: inline-flex;
+  gap: var(--sp-space-4);
+  margin-left: var(--sp-space-8);
+}
+
+@media (min-width: 1024px) {
+  .wide {
+    display: inline-flex;
+  }
+
+  .narrow {
+    display: none;
+  }
+}

@@ -12,17 +12,25 @@
  * and when the dev server exits.
  */
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 
 import { issueConsoleInvite, migrate, unsubscribeAddress } from '@sp/db';
-import { leadToken, loadKeyrings, normalizeEmail, unsubscribeToken } from '@sp/domain';
+import {
+  leadToken,
+  loadKeyrings,
+  normalizeEmail,
+  publicSigningKey,
+  signingKeyId,
+  unsubscribeToken,
+} from '@sp/domain';
 import { StripeStandIn } from '@sp/integrations/fixtures';
 import { startThrowawayCluster } from '@sp/testing/cluster';
 import postgres from 'postgres';
 
 import { HORROR_MEDIA, startMockAssets } from '../e2e/support/mock-assets';
+import { MOCK_CLAUDE_KEY, startMockClaude } from '../e2e/support/mock-claude';
 import { MOCK_GOOGLE_CLIENT, startMockGoogle } from '../e2e/support/mock-google';
 import { MOCK_TURNSTILE, startMockTurnstile } from '../e2e/support/mock-turnstile';
 import { MOCK_TWITCH_CLIENT, startMockTwitch } from '../e2e/support/mock-twitch';
@@ -55,6 +63,14 @@ const turnstile = await startMockTurnstile(port + 54);
 // Stripe's (M2.2): with its key the store takes payments, on the stand-in's own page.
 const stripe = new StripeStandIn();
 const stripeOrigin = await stripe.listen(port + 55);
+// The Claude API's (M2.29), which answers the assistant on the help pages.
+const claude = await startMockClaude(port + 56);
+// The release keys of this run (M3a.15), made up here: the console's page checks what they signed.
+const releaseKeys = { current: releaseKey(), former: releaseKey() };
+
+function releaseKey() {
+  return generateKeyPairSync('rsa', { modulusLength: 3072 }).privateKey;
+}
 
 function withDatabase(url: string, database: string, login?: { user: string; password: string }) {
   const next = new URL(url);
@@ -79,6 +95,7 @@ async function cleanUp(): Promise<void> {
   youtube.server.close();
   assets.server.close();
   turnstile.server.close();
+  claude.server.close();
   await stripe.close();
   if (cluster) {
     await cluster.stop();
@@ -175,6 +192,10 @@ async function prepare(): Promise<string> {
       assetsOrigin: assets.origin,
       turnstileOrigin: turnstile.origin,
       stripeOrigin,
+      releaseKeys: {
+        current: releaseKeys.current.export({ type: 'pkcs8', format: 'pem' }).toString(),
+        former: releaseKeys.former.export({ type: 'pkcs8', format: 'pem' }).toString(),
+      },
     };
   } finally {
     await sql.end();
@@ -218,6 +239,7 @@ const next = spawn(
       YOUTUBE_API_KEY: MOCK_YOUTUBE_KEY,
       YOUTUBE_API_ORIGIN: youtube.origin,
       ASSETS_ORIGIN: assets.origin,
+      FOUNDER_CALL_URL: 'https://calls.example.com/founder',
       E2E_LOCAL_ASSETS: '1',
       E2E_NO_DEV_BADGE: '1',
       TURNSTILE_SITE_KEY: MOCK_TURNSTILE.siteKey,
@@ -225,7 +247,17 @@ const next = spawn(
       TURNSTILE_ORIGIN: turnstile.origin,
       STRIPE_SECRET_KEY: stripe.secretKey,
       STRIPE_API_ORIGIN: stripeOrigin,
+      // Whatever key this machine's own environment holds, no check asks the real one.
+      ANTHROPIC_API_KEY: MOCK_CLAUDE_KEY,
+      ANTHROPIC_API_ORIGIN: claude.origin,
       TRUSTED_PROXY_HEADER: E2E_IP_HEADER,
+      E2E_RELEASE_KEYS: JSON.stringify({
+        release: (['former', 'current'] as const).map((slot) => {
+          const key = releaseKeys[slot];
+          return publicSigningKey(signingKeyId('release', key), slot, key);
+        }),
+        licence: [],
+      }),
     },
   },
 );

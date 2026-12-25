@@ -2,6 +2,7 @@ import { pino, type DestinationStream, type Logger, type LoggerOptions } from 'p
 
 import { KEY_ENV } from './keys';
 import { OPAQUE_TOKEN_PATTERN } from './opaque-tokens';
+import { OVERLAY_SECRET_PATTERN } from './overlay-tokens';
 
 export type { DestinationStream, Logger, LoggerOptions };
 
@@ -88,6 +89,8 @@ export function secretScrubber(
       // The device codes and refresh tokens that games hold (plan 8.2, 8.3), and any signed token:
       // a licence token is one.
       .replace(OPAQUE_TOKEN_PATTERN, '[redacted]')
+      // The secret in an overlay's address, and the tickets its page gets for it (plan 9.7).
+      .replace(OVERLAY_SECRET_PATTERN, '[redacted]')
       .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, '[redacted]')
       // The tokens in links: unsubscribe's and a lead's (`?t=<version>.<sealed claims>`), and the
       // notify-me confirmation's (`?t=<secret>`).

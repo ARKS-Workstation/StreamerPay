@@ -4,8 +4,6 @@ import {
   creatorNotes,
   creatorNotices,
   getCreator,
-  personEvents,
-  personHistory,
   personOf,
   type AddressMail,
   type CreatorProfile,
@@ -26,8 +24,7 @@ import {
   STANDING,
   TIER_NAMES,
 } from '../../../../../chrome/creator-copy';
-import { eventName, eventSource } from '../../../../../chrome/history-copy';
-import { canStop, mailWords } from '../../../../../chrome/lead-copy';
+import { canStop } from '../../../../../chrome/lead-copy';
 import styles from '../../../../../console-ui/console.module.css';
 import {
   ActionButtons,
@@ -38,8 +35,7 @@ import { CreatorCases, CreatorNotices } from '../../../../../console-ui/creator-
 import { STANDING_ICON } from '../../../../../console-ui/creator-icons';
 import { CreatorNotes } from '../../../../../console-ui/creator-notes';
 import own from '../../../../../console-ui/creators.module.css';
-import { EventTable } from '../../../../../console-ui/event-table';
-import { PersonHistory } from '../../../../../console-ui/person-history';
+import { AddressFacts, PersonRecord } from '../../../../../console-ui/person-record';
 import { StopEmailsButton } from '../../../../../console-ui/stop-emails';
 import { requireConsoleViewer } from '../../../../../lib/console-viewer';
 import {
@@ -50,17 +46,10 @@ import {
 } from '../../../../../lib/creator-actions';
 import { webSql } from '../../../../../lib/db';
 import { webPublicOrigin } from '../../../../../lib/env';
-import { oneParam } from '../../../../../lib/join';
 import { consoleMoment } from '../../../../../lib/leads';
 import { readerDateContext } from '../../../../../lib/reader';
-import { webSealing } from '../../../../../lib/sealing';
 
 export const metadata: Metadata = { title: 'Creator · Console · StreamerPay' };
-
-/** Messages on a page of the history. */
-const PAGE = 20;
-/** Each stage is recorded once, so this is all of them but for somebody who pauses all the time. */
-const EVENTS = 50;
 
 /** Days here are the ones that our notices to them name. */
 const day = noticeDay;
@@ -166,6 +155,13 @@ function Facts({
       </dd>
       <dt>They invited</dt>
       <dd>{invitedWords(creator.invited)}</dd>
+      <dt>Sales</dt>
+      <dd>
+        <Link href={`/console/creators/${creator.id}/sales`} className="sp-tap">
+          Look through them
+        </Link>
+        , to credit one, hold it or take it back
+      </dd>
       <dt>Payouts</dt>
       <dd>{payoutWords(creator.holds, day)}</dd>
       {creator.firstPayoutAt ? <dd>The first was paid on {day(creator.firstPayoutAt)}</dd> : null}
@@ -176,20 +172,10 @@ function Facts({
           {PLATFORM_NAMES[provider]}, last on {day(lastAt)}
         </dd>
       ))}
-      {mail.length > 0 ? <dt>Emails to them</dt> : null}
-      {mail.map((address) => (
-        <dd key={address.email}>
-          {mail.length > 1 ? (
-            <>
-              <bdi>{address.email}</bdi>:{' '}
-            </>
-          ) : null}
-          {mailWords(address)}
-          {address.paused && creator.pausedUntil
-            ? ` That ends on ${day(creator.pausedUntil)}.`
-            : ''}
-        </dd>
-      ))}
+      {mail.length > 0 ? <AddressFacts mail={mail} /> : null}
+      {creator.pausedUntil && mail.some(({ paused }) => paused) ? (
+        <dd>The pause ends on {day(creator.pausedUntil)}.</dd>
+      ) : null}
       {closure ? (
         <>
           <dt>Closed</dt>
@@ -214,27 +200,22 @@ export default async function CreatorPage({
 }) {
   await requireConsoleViewer();
   const { id } = await params;
-  const from = oneParam((await searchParams).before);
+  const { before } = await searchParams;
   const sql = webSql();
   const now = new Date();
   const [creator, person] = await Promise.all([getCreator(sql, id, now), personOf(sql, id)]);
   if (!creator || !person) notFound();
-  const [cases, notes, notices, mail, history, events, dates] = await Promise.all([
+  const [cases, notes, notices, mail, dates] = await Promise.all([
     creatorCases(sql, creator.id),
     creatorNotes(sql, creator.id),
     creatorNotices(sql, creator.id, now),
     Promise.all(person.emails.map((email) => addressMail(sql, email, now))),
-    // One more than a page, to know whether there is an earlier one.
-    personHistory(sql, webSealing(), person, { before: from, limit: PAGE + 1 }),
-    personEvents(sql, person, EVENTS),
     readerDateContext(),
   ]);
   const when = consoleMoment(dates);
   const reading = { now, origin: webPublicOrigin() };
   const actions = accountActions(creator, cases, reading);
   const { stays, ...correct } = corrections(creator, reading);
-  const path = `/console/creators/${creator.id}`;
-  const last = history.length > PAGE ? history[PAGE - 1] : undefined;
   const closed = creator.standing === 'closed';
   const { label, tone } = STANDING[creator.standing];
 
@@ -302,10 +283,12 @@ export default async function CreatorPage({
           <>
             <div className={own.group}>
               <h3 className="t-label">Emails to them</h3>
-              <ActionButtons creatorId={creator.id} actions={actions.emails} />
-              {creator.email ? (
-                <StopEmailsButton address={creator.email} stops={mail.some(canStop)} />
-              ) : null}
+              <div className={own.inARow}>
+                <ActionButtons creatorId={creator.id} actions={actions.emails} />
+                {creator.email ? (
+                  <StopEmailsButton address={creator.email} stops={mail.some(canStop)} />
+                ) : null}
+              </div>
             </div>
             <div className={own.group}>
               <h3 className="t-label">Signing in</h3>
@@ -340,31 +323,12 @@ export default async function CreatorPage({
         </h2>
         <CreatorNotices notices={notices} day={day} />
       </section>
-      <section className={styles.section} aria-labelledby="messages">
-        <h2 className="t-h3" id="messages">
-          Messages
-        </h2>
-        <PersonHistory
-          entries={history.slice(0, PAGE)}
-          older={last ? `${path}?before=${last.id}#messages` : null}
-          newest={from ? `${path}#messages` : null}
-          date={when}
-          several={mail.length > 1}
-        />
-      </section>
-      <section className={styles.section} aria-labelledby="events">
-        <h2 className="t-h3" id="events">
-          Events
-        </h2>
-        <EventTable
-          rows={events.map((event) => ({
-            id: event.id,
-            event: eventName(event),
-            at: when(event.at),
-            source: eventSource(event),
-          }))}
-        />
-      </section>
+      <PersonRecord
+        person={person}
+        path={`/console/creators/${creator.id}`}
+        before={before}
+        dates={dates}
+      />
     </div>
   );
 }

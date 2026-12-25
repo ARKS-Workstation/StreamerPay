@@ -17,6 +17,7 @@ export interface GameRow {
   igdbId: number | null;
   twitchCategoryId: string | null;
   streamNames: readonly string[];
+  lastChapter: string | null;
 }
 
 /** A game that IGDB or Twitch has (the lookup route's FoundGame). */
@@ -33,6 +34,7 @@ interface CheckedGame {
   igdbId: number | null;
   twitchCategoryId: string | null;
   streamNames: string[];
+  lastChapter: string | null;
   found: { igdb: { name: string; year: number | null } | null; category: string | null } | null;
 }
 
@@ -53,9 +55,10 @@ function FoundBy({ game }: { game: GameRow }) {
 }
 
 /**
- * The games (plan 10.1, 14.2), each with its IGDB entry, its Twitch category and the names to look
- * for in stream titles. Editing one opens a form in its card, with a lookup on IGDB that fills in
- * the IDs; what they stand for is restated before they are saved with a reason.
+ * The games (plan 10.1, 14.2), each with its IGDB entry, its Twitch category, the names to look for
+ * in stream titles and its last chapter (11.4). Editing one opens a form in its card, with a lookup
+ * on IGDB that fills in the IDs; what they stand for is restated before they are saved with a
+ * reason.
  */
 export function GameList({ rows }: { rows: readonly GameRow[] }) {
   return (
@@ -107,13 +110,15 @@ function GameCard({ game }: { game: GameRow }) {
           <dd>{game.twitchCategoryId ?? 'None yet'}</dd>
           <dt>Names in titles</dt>
           <dd>{game.streamNames.length > 0 ? game.streamNames.map(quoted).join(', ') : 'None'}</dd>
+          <dt>Last chapter</dt>
+          <dd>{game.lastChapter ?? 'None yet'}</dd>
         </dl>
       )}
     </section>
   );
 }
 
-type Field = 'igdbId' | 'twitchCategoryId' | 'streamNames';
+type Field = 'igdbId' | 'twitchCategoryId' | 'streamNames' | 'lastChapter';
 
 /** Which field a server error is about. */
 const FIELD_OF: Readonly<Record<string, Field>> = {
@@ -124,11 +129,12 @@ const FIELD_OF: Readonly<Record<string, Field>> = {
   category_taken: 'twitchCategoryId',
   category_unknown: 'twitchCategoryId',
   stream_names: 'streamNames',
+  last_chapter: 'lastChapter',
 };
 
 /** What saving does, in the words a founder would check it by. */
 function restatement(title: string, checked: CheckedGame): string {
-  const { igdbId, twitchCategoryId, streamNames, found } = checked;
+  const { igdbId, twitchCategoryId, streamNames, lastChapter, found } = checked;
   const category = found?.category ? quoted(found.category) : twitchCategoryId;
   const ways = [
     ...(category === null ? [] : [`is in the Twitch category ${category}`]),
@@ -141,6 +147,11 @@ function restatement(title: string, checked: CheckedGame): string {
       ? `From now on, a stream counts as ${title} when it ${ways.join(' or ')}.`
       : `From now on, neither a category nor a title makes a stream count as ${title}.`,
   ];
+  if (lastChapter !== null) {
+    says.push(
+      `A series of it is over once a streamer has reached ${quoted(lastChapter)} on stream.`,
+    );
+  }
   if (found?.igdb) says.push(`Its IGDB entry is ${quoted(withYear(found.igdb))}.`);
   if (!found && (igdbId !== null || twitchCategoryId !== null)) {
     says.push(
@@ -157,6 +168,7 @@ function GameForm({ game, onDone }: { game: GameRow; onDone: () => void }) {
     igdbId: String(game.igdbId ?? ''),
     twitchCategoryId: game.twitchCategoryId ?? '',
     streamNames: game.streamNames.join('\n'),
+    lastChapter: game.lastChapter ?? '',
   });
   const [errors, setErrors] = useState<Partial<Record<Field | 'form', string>>>({});
   const [busy, setBusy] = useState(false);
@@ -223,6 +235,13 @@ function GameForm({ game, onDone }: { game: GameRow; onDone: () => void }) {
           help="One to a line. A stream with one in its title counts, so leave out names that other games use."
           rows={3}
           {...field('streamNames')}
+        />
+        <TextField
+          label="Last chapter"
+          help="The ID that the game sends for it, which its team knows. Reaching it on stream ends a series."
+          autoComplete="off"
+          spellCheck={false}
+          {...field('lastChapter')}
         />
         {errors.form ? (
           <p role="alert" className={`t-body-sm ${styles.error}`}>

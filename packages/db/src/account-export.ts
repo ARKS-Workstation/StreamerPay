@@ -2,8 +2,9 @@ import type { Keyring, NoticeKind } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { answerMail } from './answers';
-import { BADGE_DEFAULTS, type BadgeSettings } from './badge';
+import { badgeSettings, type BadgeSettings } from './badge';
 import { dashboardSettings, type DashboardSettings } from './dashboard-settings';
+import { overlaySettings, type OverlaySettings } from './overlay';
 import type { PagePart } from './page-takedowns';
 import { openReplyWords, type SealedReply } from './reply-record';
 import { recipientState, type EmailPreferences, type SuppressionReason } from './suppressions';
@@ -34,6 +35,7 @@ export interface CreatorExport {
   termsAccepted: { document: string; version: string; at: Date }[];
   dashboardSettings: DashboardSettings;
   badgeSettings: BadgeSettings;
+  overlaySettings: Omit<OverlaySettings, 'version'>;
   emailChoices: EmailPreferences & { stopped: SuppressionReason | null };
   codes: { code: string; current: boolean; since: Date }[];
   channels: {
@@ -42,6 +44,8 @@ export interface CreatorExport {
     name: string | null;
     displayName: string | null;
     picture: string | null;
+    /** On Twitch, or subscribers on YouTube, when it last told us. */
+    followers: number | null;
     provedAt: Date;
   }[];
   content: {
@@ -53,6 +57,7 @@ export interface CreatorExport {
       game: string | null;
       startedAt: Date;
       endedAt: Date | null;
+      averageViewers: number | null;
       gameLink: string;
     }[];
     videos: {
@@ -140,10 +145,7 @@ export async function exportCreator(
         ...{ receivedAt, from, subject: words?.subject ?? null, text: words?.text ?? null },
       });
     }
-    const [badge] = await tx<BadgeSettings[]>`
-      SELECT enabled, corner, size, opacity, sale_flash AS "saleFlash" FROM badge_settings
-      WHERE creator_id = ${creatorId}
-    `;
+    const { version: _, ...overlay } = await overlaySettings(tx, creatorId);
 
     return {
       profile,
@@ -160,7 +162,8 @@ export async function exportCreator(
         ORDER BY accepted_at, id
       `,
       dashboardSettings: await dashboardSettings(tx, creatorId),
-      badgeSettings: badge ? { ...badge } : { ...BADGE_DEFAULTS },
+      badgeSettings: await badgeSettings(tx, creatorId),
+      overlaySettings: overlay,
       emailChoices: { stopped: mail.suppression, ...mail.preferences },
       codes: await tx<CreatorExport['codes']>`
         SELECT code, is_primary AS current, created_at AS since FROM creator_codes
@@ -168,7 +171,7 @@ export async function exportCreator(
       `,
       channels: await tx<CreatorExport['channels']>`
         SELECT platform, platform_channel_id AS id, login AS name, display_name AS "displayName",
-               avatar_url AS picture, verified_at AS "provedAt"
+               avatar_url AS picture, followers, verified_at AS "provedAt"
         FROM channels WHERE creator_id = ${creatorId} ORDER BY verified_at, id
       `,
       content: {
@@ -178,7 +181,8 @@ export async function exportCreator(
         `,
         streams: await tx<CreatorExport['content']['streams']>`
           SELECT s.platform, s.platform_stream_id AS id, s.title, g.title AS game,
-                 s.started_at AS "startedAt", s.ended_at AS "endedAt", s.link_status AS "gameLink"
+                 s.started_at AS "startedAt", s.ended_at AS "endedAt", s.link_status AS "gameLink",
+                 round(s.viewers_seen::numeric / nullif(s.viewer_looks, 0))::int AS "averageViewers"
           FROM streams s LEFT JOIN games g ON g.id = s.game_id
           WHERE s.creator_id = ${creatorId} ORDER BY s.started_at, s.id
         `,

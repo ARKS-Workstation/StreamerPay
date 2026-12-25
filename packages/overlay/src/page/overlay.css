@@ -1,0 +1,181 @@
+/*
+ * The stream overlay (design 8.3): one browser source as large as the stream, transparent but for
+ * the alert and the counter. Sizes are written as they are on a 1080p stream. The build makes a rem
+ * of every pixel, and the root's font size follows the height of the source, so that everything is as
+ * large in the picture on any other. Always the dark tokens, whatever theme the dashboard has.
+ */
+html {
+  font-size: calc(100vh / 67.5);
+}
+
+html,
+body {
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+/* Where the streamer put it: a corner or the top centre, never the middle of the picture. */
+.place {
+  position: absolute;
+  display: flex;
+}
+
+.place[data-at^='top'] {
+  top: var(--sp-space-48);
+}
+
+.place[data-at^='bottom'] {
+  bottom: var(--sp-space-48);
+}
+
+.place[data-at$='left'] {
+  left: var(--sp-space-48);
+}
+
+.place[data-at$='right'] {
+  right: var(--sp-space-48);
+}
+
+.place[data-at$='center'] {
+  right: 0;
+  left: 0;
+  justify-content: center;
+}
+
+.panel {
+  position: relative;
+  box-sizing: border-box;
+  padding: 20px var(--sp-space-24);
+  overflow: hidden;
+  border: 1px solid var(--sp-overlay-border);
+  border-radius: var(--sp-radius-lg);
+  background: var(--sp-overlay-panel);
+  color: var(--sp-text);
+  font-family: 'Familjen Grotesk', sans-serif;
+  font-weight: 600;
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+.alert {
+  max-width: 600px;
+}
+
+.rule {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 4px;
+  background: var(--sp-accent);
+  transform-origin: bottom;
+}
+
+/* A long name makes it two lines, and never three. The padding is for the tails of its letters. */
+.line {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0 0 -6px;
+  padding-bottom: 6px;
+  font-size: 30px;
+  line-height: 33px;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.line .number {
+  display: inline-flex;
+  vertical-align: bottom;
+}
+
+.line .number[hidden] {
+  display: none;
+}
+
+/* A digit that changes: the old one goes up and out of its line, the new one comes in from below. */
+.number {
+  overflow: hidden;
+}
+
+.digit {
+  position: relative;
+  display: inline-block;
+}
+
+.out {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.in {
+  display: inline-block;
+}
+
+.with {
+  margin: 0;
+  color: var(--sp-text-2);
+  font-size: 24px;
+  line-height: 32px;
+}
+
+.code {
+  color: var(--sp-accent);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 28px;
+  /* A second font must not make its line any higher. */
+  line-height: 0;
+  letter-spacing: 0.04em;
+}
+
+.test {
+  display: none;
+  position: absolute;
+  top: var(--sp-space-12);
+  right: var(--sp-space-12);
+  padding: 0 var(--sp-space-8);
+  border: 1px solid var(--sp-text-2);
+  border-radius: var(--sp-radius-pill);
+  color: var(--sp-text-2);
+  font-size: 18px;
+  line-height: 24px;
+  letter-spacing: 0.08em;
+}
+
+.alert[data-test] .test {
+  display: block;
+}
+
+.alert[data-test] .line {
+  padding-right: 72px;
+}
+
+.counter {
+  max-width: 280px;
+}
+
+.label {
+  margin: 0;
+  color: var(--sp-text-2);
+  font-size: 18px;
+  line-height: 22px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.value {
+  display: flex;
+  height: 48px;
+  overflow: hidden;
+  margin: 0;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 40px;
+  font-weight: 500;
+  line-height: 48px;
+}

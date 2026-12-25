@@ -1,5 +1,6 @@
 /**
- * The periods our notices to creators speak of, in days (Creator Terms, sections 27 to 30 and 34).
+ * The periods our notices speak of, in days (Creator Terms, sections 27 to 30 and 34; for whoever
+ * has a game, the Game Licence, section 14).
  * They are the lawyer's text rather than plan section 2, so they live here; a test keeps them equal
  * to the clauses.
  */
@@ -24,6 +25,8 @@ export const NOTICE_DAYS = {
   unread: 30,
   /** 36.24: for an inviter to explain a match, before a founder voids the referral. */
   explain: 14,
+  /** Game Licence 14.2: to put it right, or to object, before a licence ends. */
+  licence: 14,
 } as const;
 
 /**

@@ -1,10 +1,18 @@
-import { addressMail, findPeople, StopEmailsError, unblockAddress, type FoundPerson } from '@sp/db';
+import {
+  addressMail,
+  deleteForBuyer,
+  DeletionError,
+  findPeople,
+  StopEmailsError,
+  unblockAddress,
+  type FoundPerson,
+} from '@sp/db';
 import { canonicalEmail, isEmailSyntaxOk } from '@sp/domain';
 import type { DateContext } from '@sp/ui/format';
 import { z } from 'zod';
 
 import { mailWords } from '../chrome/lead-copy';
-import { personKind, unblockedWords, unblockWords } from '../chrome/person-copy';
+import { DELETION_PROBLEMS, personKind, unblockedWords, unblockWords } from '../chrome/person-copy';
 import type { AddressFound, PersonRow } from '../console-ui/person-finder';
 import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from './console';
 import { errorResponse } from './http';
@@ -83,6 +91,29 @@ export function peopleRoutes(
         } catch (error) {
           if (!(error instanceof StopEmailsError)) throw error;
           return errorResponse(request, 422, error.code, error.message);
+        }
+      }, getDeps)(request, {}),
+
+    /**
+     * POST `{ cause, reason }`: deletes the account of a buyer who asked us to, or for misuse, once
+     * no game that they paid for is lost with it (Buyer Terms 18.4, 18.9; policy 22.2). Founders only,
+     * audited (`deleteForBuyer` in `@sp/db`).
+     */
+    remove: (request: Request, userId: string): Promise<Response> =>
+      withConsole<object>(async (_request, _context, { founder }) => {
+        const body = await parse(
+          request,
+          z.object({ cause: z.enum(['asked', 'misuse']), reason: plainText(500) }),
+        );
+        if (!body.ok) return body.response;
+        try {
+          const change = { ...body.value, userId, founderId: founder.userId, now: now() };
+          await deleteForBuyer(getDeps().sql, change);
+          return answer({});
+        } catch (error) {
+          if (!(error instanceof DeletionError)) throw error;
+          const { status, message } = DELETION_PROBLEMS[error.code];
+          return errorResponse(request, status, error.code, message(error.titles));
         }
       }, getDeps)(request, {}),
   };

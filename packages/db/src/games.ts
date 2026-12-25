@@ -75,6 +75,18 @@ export const isPreLaunch = (game: Pick<StoreGamePage, 'status'>): boolean =>
 /** Sold from its launch until it leaves the store. */
 export const isOnSale = (game: Pick<StoreGamePage, 'status'>): boolean => game.status === 'on_sale';
 
+/**
+ * SQL that is true when a stream or a video about the game with this ID could sell it: it was on
+ * sale by then. Without a game, any that was will do.
+ */
+export const couldSell = (
+  sql: postgres.Sql | postgres.TransactionSql,
+  { gameId, at }: { gameId: string; at: string },
+) => sql`EXISTS (
+  SELECT FROM games sold WHERE sold.status = 'on_sale' AND sold.notify_closed_at <= ${sql(at)}
+    AND (${sql(gameId)} IS NULL OR sold.id = ${sql(gameId)})
+)`;
+
 /** Whether the game that goes by `slug` is sold now; not, when there is no such game. */
 export async function gameOnSale(
   sql: postgres.Sql | postgres.TransactionSql,
@@ -192,4 +204,22 @@ export async function getStoreGame(
         }
       : null,
   };
+}
+
+/** What a game in the store needs to run, for the help page that lists them all (plan 14.1). */
+export type GameNeeds = Pick<StoreGamePage, 'slug' | 'title' | 'status' | 'requirements'>;
+
+/** The requirements of every game in the store, in the store's order. */
+export async function listGameNeeds(
+  sql: postgres.Sql | postgres.TransactionSql,
+): Promise<GameNeeds[]> {
+  const rows = await sql<GameNeeds[]>`
+    SELECT slug, title, status,
+      (SELECT coalesce(jsonb_agg(to_jsonb(r) - 'game_id' ORDER BY r.platform DESC, r.level), '[]')
+        FROM game_requirements r WHERE r.game_id = games.id) AS requirements
+    FROM games
+    WHERE status <> 'retired'
+    ORDER BY slug
+  `;
+  return [...rows].sort(byStoreOrder);
 }

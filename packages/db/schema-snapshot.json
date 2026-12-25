@@ -56,6 +56,56 @@
         "CREATE TRIGGER account_cases_decided_once BEFORE UPDATE ON public.account_cases FOR EACH ROW EXECUTE FUNCTION account_cases_decided_once()"
       ]
     },
+    "account_news": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "about text not null",
+        "version text",
+        "game_id uuid",
+        "small_fix bool not null default false",
+        "starts_on date not null",
+        "subject text",
+        "body text",
+        "announced_by uuid not null",
+        "announced_at timestamptz not null"
+      ],
+      "constraints": [
+        "account_news_about: CHECK ((((about = 'privacy'::text) = (version IS NOT NULL)) AND ((about = 'transfer'::text) = (game_id IS NOT NULL))))",
+        "account_news_about_check: CHECK ((about = ANY (ARRAY['privacy'::text, 'transfer'::text])))",
+        "account_news_announced_by_fkey: FOREIGN KEY (announced_by) REFERENCES users(id)",
+        "account_news_body_check: CHECK (((body <> ''::text) AND (char_length(body) <= 20000)))",
+        "account_news_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
+        "account_news_in_time: CHECK ((small_fix OR ((starts_on - ((announced_at AT TIME ZONE 'UTC'::text))::date) > 30)))",
+        "account_news_pkey: PRIMARY KEY (id)",
+        "account_news_subject_check: CHECK (((subject <> ''::text) AND (subject !~ '[\\r\\n]'::text) AND (char_length(subject) <= 200)))",
+        "account_news_version_check: CHECK ((version ~ '^[A-Za-z0-9_.-]{1,50}$'::text))",
+        "account_news_version_key: UNIQUE (version)",
+        "account_news_words: CHECK (\nCASE\n    WHEN small_fix THEN ((about = 'privacy'::text) AND (num_nonnulls(subject, body) = 0))\n    ELSE (num_nonnulls(subject, body) = 2)\nEND)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX account_news_pkey ON public.account_news USING btree (id)",
+        "CREATE UNIQUE INDEX account_news_transfer ON public.account_news USING btree (game_id, starts_on) WHERE (game_id IS NOT NULL)",
+        "CREATE UNIQUE INDEX account_news_version_key ON public.account_news USING btree (version)"
+      ],
+      "triggers": []
+    },
+    "account_news_told": {
+      "columns": [
+        "news_id uuid not null",
+        "user_id uuid not null",
+        "told_at timestamptz not null"
+      ],
+      "constraints": [
+        "account_news_told_news_id_fkey: FOREIGN KEY (news_id) REFERENCES account_news(id)",
+        "account_news_told_pkey: PRIMARY KEY (news_id, user_id)",
+        "account_news_told_user_id_fkey: FOREIGN KEY (user_id) REFERENCES users(id)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX account_news_told_pkey ON public.account_news_told USING btree (news_id, user_id)",
+        "CREATE INDEX account_news_told_user ON public.account_news_told USING btree (user_id)"
+      ],
+      "triggers": []
+    },
     "account_notices": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -204,6 +254,45 @@
         "CREATE TRIGGER api_idempotency_answer_once BEFORE UPDATE ON public.api_idempotency FOR EACH ROW EXECUTE FUNCTION api_idempotency_answer_once()"
       ]
     },
+    "assistant_questions": {
+      "columns": [
+        "message_id uuid not null",
+        "thread_id uuid not null",
+        "asked_at timestamptz not null",
+        "outcome text",
+        "reason text",
+        "answer_id uuid",
+        "sections _text not null default '{}'::text[]",
+        "flow text",
+        "requests int2 not null default 0",
+        "cost_microcents int8 not null",
+        "ended_at timestamptz"
+      ],
+      "constraints": [
+        "assistant_questions_answer_id_fkey: FOREIGN KEY (answer_id) REFERENCES support_messages(id) ON DELETE CASCADE",
+        "assistant_questions_answer_id_key: UNIQUE (answer_id)",
+        "assistant_questions_check: CHECK (((outcome IS NULL) = (ended_at IS NULL)))",
+        "assistant_questions_check1: CHECK (((NOT (outcome IS DISTINCT FROM 'handed_over'::text)) = (reason IS NOT NULL)))",
+        "assistant_questions_check2: CHECK (((NOT (outcome IS DISTINCT FROM 'answered'::text)) = (answer_id IS NOT NULL)))",
+        "assistant_questions_check3: CHECK (((NOT (outcome IS DISTINCT FROM 'answered'::text)) OR ((flow IS NULL) AND (cardinality(sections) = 0))))",
+        "assistant_questions_cost_microcents_check: CHECK ((cost_microcents >= 0))",
+        "assistant_questions_flow_check: CHECK ((flow ~ '^[a-z_]{1,32}$'::text))",
+        "assistant_questions_message_id_fkey: FOREIGN KEY (message_id) REFERENCES support_messages(id) ON DELETE CASCADE",
+        "assistant_questions_outcome_check: CHECK ((outcome = ANY (ARRAY['answered'::text, 'handed_over'::text])))",
+        "assistant_questions_pkey: PRIMARY KEY (message_id)",
+        "assistant_questions_reason_check: CHECK ((reason = ANY (ARRAY['person'::text, 'not_covered'::text, 'unsure'::text, 'upset'::text, 'law'::text, 'safety'::text, 'child'::text, 'security'::text, 'limit'::text, 'no_answer'::text, 'unchecked'::text])))",
+        "assistant_questions_requests_check: CHECK ((requests >= 0))",
+        "assistant_questions_sections_check: CHECK ((cardinality(sections) <= 3))",
+        "assistant_questions_thread_id_fkey: FOREIGN KEY (thread_id) REFERENCES support_threads(id) ON DELETE CASCADE"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX assistant_questions_answer_id_key ON public.assistant_questions USING btree (answer_id)",
+        "CREATE INDEX assistant_questions_asked ON public.assistant_questions USING btree (asked_at)",
+        "CREATE UNIQUE INDEX assistant_questions_pkey ON public.assistant_questions USING btree (message_id)",
+        "CREATE INDEX assistant_questions_thread ON public.assistant_questions USING btree (thread_id)"
+      ],
+      "triggers": []
+    },
     "audit_log": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -298,11 +387,15 @@
         "avatar_url text",
         "login text",
         "tier_due_at timestamptz default now()",
-        "tier_waiting_since timestamptz"
+        "tier_waiting_since timestamptz",
+        "followers int4",
+        "followers_at timestamptz"
       ],
       "constraints": [
         "channels_avatar_url_check: CHECK ((avatar_url ~ '^https?://'::text))",
         "channels_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "channels_followers_check: CHECK ((followers >= 0))",
+        "channels_followers_told: CHECK (((followers IS NULL) OR (followers_at IS NOT NULL)))",
         "channels_login: CHECK (((login IS NULL) OR ((platform = 'twitch'::text) AND (login ~ '^[a-z0-9_]{1,25}$'::text))))",
         "channels_pkey: PRIMARY KEY (id)",
         "channels_platform_channel_id_check: CHECK ((platform_channel_id <> ''::text))",
@@ -531,11 +624,18 @@
         "shortcuts bool not null default true",
         "streamer_safe bool not null default false",
         "streamer_safe_auto bool not null default true",
-        "updated_at timestamptz not null default now()"
+        "updated_at timestamptz not null default now()",
+        "milestones_shown _text not null default '{}'::text[]",
+        "time_zone text",
+        "call_offer bool not null default true",
+        "early_builds bool not null default false",
+        "live_now bool not null default false"
       ],
       "constraints": [
         "dashboard_settings_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
-        "dashboard_settings_pkey: PRIMARY KEY (creator_id)"
+        "dashboard_settings_milestones_shown_check: CHECK (((array_position(milestones_shown, NULL::text) IS NULL) AND (cardinality(milestones_shown) <= 20)))",
+        "dashboard_settings_pkey: PRIMARY KEY (creator_id)",
+        "dashboard_settings_time_zone_check: CHECK (((time_zone IS NULL) OR (timezone(time_zone, '2000-01-01 00:00:00+00'::timestamp with time zone) IS NOT NULL)))"
       ],
       "indexes": [
         "CREATE UNIQUE INDEX dashboard_settings_pkey ON public.dashboard_settings USING btree (creator_id)"
@@ -623,6 +723,32 @@
         "CREATE TRIGGER devices_limit BEFORE INSERT OR UPDATE ON public.devices FOR EACH ROW EXECUTE FUNCTION devices_limit()"
       ]
     },
+    "dispute_answers": {
+      "columns": [
+        "dispute_id uuid not null",
+        "stage text not null",
+        "answer text not null",
+        "why text not null",
+        "evidence jsonb",
+        "decided_at timestamptz not null",
+        "sent_at timestamptz",
+        "refusal text"
+      ],
+      "constraints": [
+        "dispute_answers_answer_check: CHECK ((answer = ANY (ARRAY['evidence'::text, 'accept'::text])))",
+        "dispute_answers_check: CHECK (((answer = 'evidence'::text) = (evidence IS NOT NULL)))",
+        "dispute_answers_check1: CHECK (((answer = 'evidence'::text) OR (stage = 'dispute'::text)))",
+        "dispute_answers_dispute_id_fkey: FOREIGN KEY (dispute_id) REFERENCES disputes(id)",
+        "dispute_answers_pkey: PRIMARY KEY (dispute_id, stage)",
+        "dispute_answers_refusal_check: CHECK ((refusal <> ''::text))",
+        "dispute_answers_stage_check: CHECK ((stage = ANY (ARRAY['inquiry'::text, 'dispute'::text])))",
+        "dispute_answers_why_check: CHECK ((why = ANY (ARRAY['refunded'::text, 'owed'::text, 'used'::text, 'unused'::text, 'asked'::text])))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX dispute_answers_pkey ON public.dispute_answers USING btree (dispute_id, stage)"
+      ],
+      "triggers": []
+    },
     "disputes": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -639,10 +765,12 @@
         "taken_cents int8 not null default 0",
         "fee_returned_cents int8 not null default 0",
         "reason text",
-        "answer_by timestamptz"
+        "answer_by timestamptz",
+        "counter_fee_cents int8 not null default 0"
       ],
       "constraints": [
         "disputes_amount_cents_check: CHECK ((amount_cents > 0))",
+        "disputes_counter_fee_cents_check: CHECK ((counter_fee_cents >= 0))",
         "disputes_fee_cents_check: CHECK ((fee_cents >= 0))",
         "disputes_fee_returned_cents_check: CHECK ((fee_returned_cents >= 0))",
         "disputes_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
@@ -722,6 +850,7 @@
         "status text not null default 'active'::text",
         "created_at timestamptz not null default now()",
         "revoked_at timestamptz",
+        "stopped text",
         "earlier_minutes int4 not null default 0"
       ],
       "constraints": [
@@ -733,6 +862,8 @@
         "entitlements_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
         "entitlements_pkey: PRIMARY KEY (id)",
         "entitlements_status_check: CHECK ((status = ANY (ARRAY['active'::text, 'suspended'::text, 'revoked'::text])))",
+        "entitlements_stopped: CHECK (((stopped IS NULL) OR (status = 'revoked'::text) OR ((stopped = 'paused'::text) AND (status = 'suspended'::text))))",
+        "entitlements_stopped_check: CHECK ((stopped = ANY (ARRAY['paused'::text, 'ended'::text])))",
         "entitlements_user_id_fkey: FOREIGN KEY (user_id) REFERENCES users(id)"
       ],
       "indexes": [
@@ -828,11 +959,11 @@
         "founder_queue_items_check3: CHECK (((status = 'open'::text) OR (resolution IS NOT NULL)))",
         "founder_queue_items_default_action_check: CHECK ((default_action <> ''::text))",
         "founder_queue_items_evidence_check: CHECK ((jsonb_typeof(evidence) = 'object'::text))",
-        "founder_queue_items_kind_check: CHECK (((kind = ANY (ARRAY['failed_refund'::text, 'fraud_flag'::text, 'review_refund'::text, 'reply'::text, 'reconciliation'::text, 'partial_refund'::text, 'support'::text, 'identity_check'::text, 'invariant'::text, 'alert'::text, 'reply_check'::text, 'email_unblock'::text, 'variant_harm'::text])) OR (kind = 'account_case'::text)))",
+        "founder_queue_items_kind_check: CHECK (((kind = ANY (ARRAY['failed_refund'::text, 'fraud_flag'::text, 'review_refund'::text, 'reply'::text, 'reconciliation'::text, 'partial_refund'::text, 'support'::text, 'identity_check'::text, 'invariant'::text, 'alert'::text, 'reply_check'::text, 'email_unblock'::text, 'variant_harm'::text])) OR (kind = 'account_case'::text) OR (kind = 'licence_case'::text)))",
         "founder_queue_items_pkey: PRIMARY KEY (id)",
         "founder_queue_items_resolution_check: CHECK ((resolution <> ''::text))",
         "founder_queue_items_resolved_by_fkey: FOREIGN KEY (resolved_by) REFERENCES users(id)",
-        "founder_queue_items_status_check: CHECK ((status = ANY (ARRAY['open'::text, 'resolved'::text, 'defaulted'::text])))",
+        "founder_queue_items_status_check: CHECK ((status = ANY (ARRAY['open'::text, 'resolved'::text, 'defaulted'::text, 'cleared'::text])))",
         "founder_queue_items_subject_check: CHECK ((subject ~ '^[a-z_]+:.+$'::text))"
       ],
       "indexes": [
@@ -851,7 +982,8 @@
     "founders": {
       "columns": [
         "user_id uuid not null",
-        "added_at timestamptz not null default now()"
+        "added_at timestamptz not null default now()",
+        "shortcuts bool not null default true"
       ],
       "constraints": [
         "founders_pkey: PRIMARY KEY (user_id)",
@@ -884,6 +1016,8 @@
         "CREATE UNIQUE INDEX funnel_events_first_sale ON public.funnel_events USING btree (subject_id, event) WHERE (event = ANY (ARRAY['creator.first_sale'::text, 'creator.first_sale_cleared'::text]))",
         "CREATE UNIQUE INDEX funnel_events_once ON public.funnel_events USING btree (subject_id, event) WHERE (event = ANY (ARRAY['creator.link_live'::text, 'creator.activated'::text, 'referral.first_recruit_activated'::text]))",
         "CREATE UNIQUE INDEX funnel_events_pkey ON public.funnel_events USING btree (id)",
+        "CREATE UNIQUE INDEX funnel_events_proven_seller ON public.funnel_events USING btree (subject_id) WHERE (event = 'creator.proven_seller'::text)",
+        "CREATE UNIQUE INDEX funnel_events_repeat_seller ON public.funnel_events USING btree (subject_id) WHERE (event = 'creator.repeat_seller'::text)",
         "CREATE INDEX funnel_events_subject ON public.funnel_events USING btree (subject_id, occurred_at)"
       ],
       "triggers": [
@@ -992,7 +1126,11 @@
         "credit text not null default 'Made and sold by one small studio.'::text",
         "stream_names _text not null default '{}'::text[]",
         "playtest_ends_at timestamptz",
-        "notify_closed_at timestamptz"
+        "playtest_told_at timestamptz",
+        "notify_closed_at timestamptz",
+        "last_chapter text",
+        "launched_at timestamptz",
+        "launch_mail_hours int2"
       ],
       "constraints": [
         "games_content_descriptors_check: CHECK (((cardinality(content_descriptors) <= 8) AND (array_position(content_descriptors, NULL::text) IS NULL) AND (array_position(content_descriptors, ''::text) IS NULL)))",
@@ -1001,12 +1139,16 @@
         "games_genres_check: CHECK (((cardinality(genres) <= 4) AND (array_position(genres, NULL::text) IS NULL) AND (array_position(genres, ''::text) IS NULL)))",
         "games_horror_notice: CHECK (((NOT (genres @> ARRAY['Horror'::text])) OR (cardinality(content_descriptors) > 0)))",
         "games_igdb_id_check: CHECK ((igdb_id > 0))",
+        "games_last_chapter_check: CHECK ((last_chapter ~ '^[A-Za-z0-9_.-]{1,64}$'::text))",
+        "games_launch: CHECK ((((launched_at IS NULL) = (launch_mail_hours IS NULL)) AND ((launched_at IS NULL) OR (status = ANY (ARRAY['on_sale'::text, 'retired'::text])))))",
+        "games_launch_mail_hours_check: CHECK (((launch_mail_hours >= 1) AND (launch_mail_hours <= 168)))",
         "games_list_price_cents_check: CHECK ((list_price_cents > 0))",
         "games_notify_closed: CHECK (((status = ANY (ARRAY['on_sale'::text, 'retired'::text])) = (notify_closed_at IS NOT NULL)))",
         "games_pitch_check: CHECK (((length(pitch) <= 160) AND (pitch !~ '[\\r\\n]'::text)))",
         "games_pkey: PRIMARY KEY (id)",
         "games_platforms_check: CHECK ((((platforms = ARRAY['windows'::text]) OR (platforms = ARRAY['mac'::text])) OR (platforms = ARRAY['windows'::text, 'mac'::text])))",
         "games_playtest_ends: CHECK (((status <> 'playtest'::text) OR (playtest_ends_at IS NOT NULL)))",
+        "games_playtest_told: CHECK (((playtest_told_at IS NULL) OR (playtest_ends_at IS NOT NULL)))",
         "games_publisher_id_fkey: FOREIGN KEY (publisher_id) REFERENCES publishers(id)",
         "games_refund_max_play_minutes_check: CHECK ((refund_max_play_minutes > 0))",
         "games_refund_window_days_check: CHECK ((refund_window_days > 0))",
@@ -1024,6 +1166,7 @@
         "CREATE UNIQUE INDEX games_twitch_category_id ON public.games USING btree (twitch_category_id) WHERE (twitch_category_id IS NOT NULL)"
       ],
       "triggers": [
+        "CREATE TRIGGER games_launch_once BEFORE UPDATE OF launched_at, launch_mail_hours ON public.games FOR EACH ROW WHEN (((old.launched_at IS NOT NULL) AND ((new.launched_at IS DISTINCT FROM old.launched_at) OR (new.launch_mail_hours IS DISTINCT FROM old.launch_mail_hours)))) EXECUTE FUNCTION games_launch_once()",
         "CREATE TRIGGER games_notify_closed BEFORE INSERT OR UPDATE OF status ON public.games FOR EACH ROW EXECUTE FUNCTION games_notify_closed()",
         "CREATE TRIGGER games_slug_permanent BEFORE UPDATE OF slug ON public.games FOR EACH ROW EXECUTE FUNCTION games_slug_is_permanent()"
       ]
@@ -1104,6 +1247,22 @@
       ],
       "triggers": []
     },
+    "launch_mails": {
+      "columns": [
+        "message_id uuid not null",
+        "game_id uuid not null"
+      ],
+      "constraints": [
+        "launch_mails_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
+        "launch_mails_message_id_fkey: FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE",
+        "launch_mails_pkey: PRIMARY KEY (message_id)"
+      ],
+      "indexes": [
+        "CREATE INDEX launch_mails_game ON public.launch_mails USING btree (game_id)",
+        "CREATE UNIQUE INDEX launch_mails_pkey ON public.launch_mails USING btree (message_id)"
+      ],
+      "triggers": []
+    },
     "lead_waves": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -1179,6 +1338,26 @@
         "CREATE TRIGGER leads_wave_fixed BEFORE UPDATE OF wave_id ON public.leads FOR EACH ROW EXECUTE FUNCTION leads_wave_fixed()"
       ]
     },
+    "ledger_check_runs": {
+      "columns": [
+        "run text not null",
+        "began_at timestamptz not null",
+        "finished_at timestamptz not null",
+        "orders int4 not null",
+        "faults int4 not null"
+      ],
+      "constraints": [
+        "ledger_check_runs_check: CHECK ((finished_at >= began_at))",
+        "ledger_check_runs_faults_check: CHECK ((faults >= 0))",
+        "ledger_check_runs_orders_check: CHECK ((orders >= 0))",
+        "ledger_check_runs_pkey: PRIMARY KEY (run)",
+        "ledger_check_runs_run_check: CHECK ((run = ANY (ARRAY['changed'::text, 'all'::text])))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX ledger_check_runs_pkey ON public.ledger_check_runs USING btree (run)"
+      ],
+      "triggers": []
+    },
     "ledger_entries": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -1218,6 +1397,7 @@
       ],
       "indexes": [
         "CREATE INDEX ledger_entries_account ON public.ledger_entries USING btree (account_type, account_id, available_at)",
+        "CREATE INDEX ledger_entries_boosts ON public.ledger_entries USING btree (account_id) WHERE (line = 'boost'::text)",
         "CREATE UNIQUE INDEX ledger_entries_entry_group_id_position_key ON public.ledger_entries USING btree (entry_group_id, \"position\")",
         "CREATE INDEX ledger_entries_order ON public.ledger_entries USING btree (order_id) WHERE (order_id IS NOT NULL)",
         "CREATE UNIQUE INDEX ledger_entries_pkey ON public.ledger_entries USING btree (id)",
@@ -1246,7 +1426,7 @@
         "ledger_entry_groups_balanced: TRIGGER DEFERRABLE INITIALLY DEFERRED",
         "ledger_entry_groups_idempotency_key_check: CHECK ((idempotency_key ~ '^[a-z_]+:[A-Za-z0-9_:.-]+$'::text))",
         "ledger_entry_groups_idempotency_key_key: UNIQUE (idempotency_key)",
-        "ledger_entry_groups_kind_check: CHECK ((kind = ANY (ARRAY['sale'::text, 'boost'::text, 'refund'::text, 'refund_failed'::text, 'dispute_withdrawn'::text, 'dispute_reinstated'::text, 'void'::text, 'cost'::text, 'reattribution'::text])))",
+        "ledger_entry_groups_kind_check: CHECK ((kind = ANY (ARRAY['sale'::text, 'boost'::text, 'refund'::text, 'refund_failed'::text, 'dispute_withdrawn'::text, 'dispute_reinstated'::text, 'void'::text, 'cost'::text, 'reattribution'::text, 'correction'::text])))",
         "ledger_entry_groups_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
         "ledger_entry_groups_order_required: CHECK (((kind = 'cost'::text) OR (order_id IS NOT NULL)))",
         "ledger_entry_groups_pkey: PRIMARY KEY (id)",
@@ -1258,14 +1438,51 @@
         "CREATE UNIQUE INDEX ledger_entry_groups_one_reattribution ON public.ledger_entry_groups USING btree (order_id) WHERE (kind = 'reattribution'::text)",
         "CREATE UNIQUE INDEX ledger_entry_groups_one_sale ON public.ledger_entry_groups USING btree (order_id) WHERE (kind = 'sale'::text)",
         "CREATE INDEX ledger_entry_groups_order ON public.ledger_entry_groups USING btree (order_id) WHERE (order_id IS NOT NULL)",
-        "CREATE UNIQUE INDEX ledger_entry_groups_pkey ON public.ledger_entry_groups USING btree (id)"
+        "CREATE UNIQUE INDEX ledger_entry_groups_pkey ON public.ledger_entry_groups USING btree (id)",
+        "CREATE INDEX ledger_entry_groups_posted ON public.ledger_entry_groups USING btree (created_at)"
       ],
       "triggers": [
         "CREATE TRIGGER ledger_entry_groups_append_only BEFORE DELETE OR UPDATE ON public.ledger_entry_groups FOR EACH ROW EXECUTE FUNCTION forbid_update_delete()",
         "CREATE CONSTRAINT TRIGGER ledger_entry_groups_balanced AFTER INSERT ON public.ledger_entry_groups DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION ledger_group_balanced()",
         "CREATE TRIGGER ledger_entry_groups_no_truncate BEFORE TRUNCATE ON public.ledger_entry_groups FOR EACH STATEMENT EXECUTE FUNCTION forbid_update_delete()",
-        "CREATE CONSTRAINT TRIGGER ledger_entry_groups_referrals AFTER INSERT ON public.ledger_entry_groups DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.kind = ANY (ARRAY['sale'::text, 'refund_failed'::text, 'dispute_reinstated'::text, 'void'::text]))) EXECUTE FUNCTION ledger_referrals_followed()",
+        "CREATE CONSTRAINT TRIGGER ledger_entry_groups_referrals AFTER INSERT ON public.ledger_entry_groups DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.kind = ANY (ARRAY['sale'::text, 'correction'::text, 'refund_failed'::text, 'dispute_reinstated'::text, 'void'::text]))) EXECUTE FUNCTION ledger_referrals_followed()",
         "CREATE TRIGGER ledger_entry_groups_stamp BEFORE INSERT ON public.ledger_entry_groups FOR EACH ROW EXECUTE FUNCTION ledger_group_stamp()"
+      ]
+    },
+    "licence_cases": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "entitlement_id uuid not null",
+        "thread_id uuid not null",
+        "breach text not null",
+        "opened_at timestamptz not null",
+        "opened_by uuid not null",
+        "ends_on timestamptz not null",
+        "paused_at timestamptz",
+        "looked_at timestamptz not null",
+        "ended_at timestamptz",
+        "outcome text"
+      ],
+      "constraints": [
+        "licence_cases_breach_check: CHECK ((breach = ANY (ARRAY['copies'::text, 'bypass'::text, 'attack'::text, 'fraud'::text, 'repeated'::text])))",
+        "licence_cases_ended: CHECK ((((ended_at IS NULL) = (outcome IS NULL)) AND (ended_at >= opened_at)))",
+        "licence_cases_entitlement_id_fkey: FOREIGN KEY (entitlement_id) REFERENCES entitlements(id)",
+        "licence_cases_notice: CHECK ((ends_on >= (opened_at + '14 days'::interval)))",
+        "licence_cases_opened_by_fkey: FOREIGN KEY (opened_by) REFERENCES users(id)",
+        "licence_cases_outcome_check: CHECK ((outcome = ANY (ARRAY['ended'::text, 'kept'::text, 'given_up'::text, 'gone'::text])))",
+        "licence_cases_paused: CHECK (((paused_at IS NULL) OR (breach = ANY (ARRAY['copies'::text, 'attack'::text, 'fraud'::text]))))",
+        "licence_cases_pkey: PRIMARY KEY (id)",
+        "licence_cases_thread_id_fkey: FOREIGN KEY (thread_id) REFERENCES support_threads(id) ON DELETE CASCADE",
+        "licence_cases_thread_id_key: UNIQUE (thread_id)"
+      ],
+      "indexes": [
+        "CREATE INDEX licence_cases_copy ON public.licence_cases USING btree (entitlement_id, opened_at DESC, id DESC)",
+        "CREATE UNIQUE INDEX licence_cases_one_open ON public.licence_cases USING btree (entitlement_id) WHERE (ended_at IS NULL)",
+        "CREATE UNIQUE INDEX licence_cases_pkey ON public.licence_cases USING btree (id)",
+        "CREATE UNIQUE INDEX licence_cases_thread_id_key ON public.licence_cases USING btree (thread_id)"
+      ],
+      "triggers": [
+        "CREATE TRIGGER licence_cases_decided_once BEFORE UPDATE ON public.licence_cases FOR EACH ROW EXECUTE FUNCTION licence_cases_decided_once()"
       ]
     },
     "licence_tokens": {
@@ -1402,15 +1619,18 @@
         "notify_signup_id uuid",
         "order_id uuid",
         "sign_in_code_id uuid",
-        "payout_id uuid"
+        "payout_id uuid",
+        "support_message_id uuid",
+        "news_id uuid",
+        "news_user_id uuid"
       ],
       "constraints": [
         "messages_answer_by_founder: TRIGGER DEFERRABLE INITIALLY DEFERRED",
         "messages_cancel_reason: CHECK (((cancelled_at IS NULL) = (cancel_reason IS NULL)))",
-        "messages_cancel_reason_check: CHECK (((cancel_reason = ANY (ARRAY['streamer_action'::text, 'unsubscribed'::text, 'opted_out'::text, 'bounce'::text, 'complaint'::text, 'manual'::text, 'nudge_gap'::text, 'refused'::text, 'not_a_streamer'::text, 'refused_maybe_sent'::text, 'send_failed'::text, 'paused'::text, 'switched_off'::text, 'account_not_open'::text, 'maybe_sent'::text])) OR (cancel_reason = 'overtaken'::text)))",
+        "messages_cancel_reason_check: CHECK (((cancel_reason = ANY (ARRAY['streamer_action'::text, 'unsubscribed'::text, 'opted_out'::text, 'bounce'::text, 'complaint'::text, 'manual'::text, 'nudge_gap'::text, 'refused'::text, 'not_a_streamer'::text, 'refused_maybe_sent'::text, 'send_failed'::text, 'paused'::text, 'switched_off'::text, 'account_not_open'::text, 'maybe_sent'::text, 'overtaken'::text])) OR (cancel_reason = 'overtaken'::text)))",
         "messages_check: CHECK (((kind = 'sequence'::text) = (sequence_step IS NOT NULL)))",
         "messages_check1: CHECK (((kind <> 'sequence'::text) OR (lead_id IS NOT NULL)))",
-        "messages_check2: CHECK (((kind = ANY (ARRAY['sequence'::text, 'launch'::text, 'reply'::text])) OR (creator_id IS NOT NULL) OR ((kind = 'service'::text) AND ((notify_signup_id IS NOT NULL) OR (order_id IS NOT NULL))) OR ((kind = 'service'::text) AND (sign_in_code_id IS NOT NULL))))",
+        "messages_check2: CHECK (((kind = ANY (ARRAY['sequence'::text, 'launch'::text, 'reply'::text])) OR (creator_id IS NOT NULL) OR ((kind = 'service'::text) AND ((notify_signup_id IS NOT NULL) OR (order_id IS NOT NULL))) OR ((kind = 'service'::text) AND (sign_in_code_id IS NOT NULL)) OR ((kind = 'service'::text) AND (support_message_id IS NOT NULL)) OR ((kind = 'service'::text) AND (news_id IS NOT NULL))))",
         "messages_check3: CHECK (((kind <> 'launch'::text) OR (creator_id IS NULL)))",
         "messages_check4: CHECK (((provider_id IS NULL) OR (sent_at IS NOT NULL)))",
         "messages_check5: CHECK (((cancelled_at IS NULL) OR (sent_at IS NULL)))",
@@ -1421,6 +1641,8 @@
         "messages_idempotency_key_key: UNIQUE (idempotency_key)",
         "messages_kind_check: CHECK ((kind = ANY (ARRAY['sequence'::text, 'nudge'::text, 'service'::text, 'recap'::text, 'launch'::text, 'reply'::text])))",
         "messages_lead_id_fkey: FOREIGN KEY (lead_id) REFERENCES leads(id)",
+        "messages_news: FOREIGN KEY (news_id, news_user_id) REFERENCES account_news_told(news_id, user_id) ON DELETE CASCADE",
+        "messages_news_kind: CHECK ((((news_id IS NULL) = (news_user_id IS NULL)) AND ((news_id IS NULL) OR ((kind = 'service'::text) AND (num_nonnulls(creator_id, lead_id, notify_signup_id, order_id, payout_id, sign_in_code_id, support_message_id) = 0)))))",
         "messages_notify_recipient: FOREIGN KEY (notify_signup_id, recipient) REFERENCES notify_signups(id, email) ON DELETE CASCADE",
         "messages_notify_signup: CHECK (((notify_signup_id IS NULL) OR ((kind = ANY (ARRAY['service'::text, 'launch'::text])) AND (creator_id IS NULL) AND (lead_id IS NULL))))",
         "messages_one_nudge_per_gap: EXCLUDE USING gist (creator_id WITH =, tstzrange(sent_at, gate_until) WITH &&) WHERE (((kind = 'nudge'::text) AND (sent_at IS NOT NULL)))",
@@ -1436,6 +1658,9 @@
         "messages_sequence_step_check: CHECK (((sequence_step >= 1) AND (sequence_step <= 3)))",
         "messages_sign_in_code: CHECK (((sign_in_code_id IS NULL) OR ((kind = 'service'::text) AND (creator_id IS NULL) AND (lead_id IS NULL) AND (notify_signup_id IS NULL) AND (order_id IS NULL))))",
         "messages_sign_in_code_recipient: FOREIGN KEY (sign_in_code_id, recipient) REFERENCES sign_in_codes(id, email) ON DELETE CASCADE",
+        "messages_support_by_founder: TRIGGER DEFERRABLE INITIALLY DEFERRED",
+        "messages_support_message: CHECK (((support_message_id IS NULL) OR ((kind = 'service'::text) AND (creator_id IS NULL) AND (lead_id IS NULL) AND (notify_signup_id IS NULL) AND (order_id IS NULL) AND (sign_in_code_id IS NULL))))",
+        "messages_support_message_id_fkey: FOREIGN KEY (support_message_id) REFERENCES support_messages(id) ON DELETE CASCADE",
         "messages_template_id_check: CHECK ((template_id ~ '^[a-z0-9_.-]+$'::text))",
         "messages_variant_id_fkey: FOREIGN KEY (variant_id) REFERENCES message_variants(id)"
       ],
@@ -1444,6 +1669,7 @@
         "CREATE UNIQUE INDEX messages_idempotency_key_key ON public.messages USING btree (idempotency_key)",
         "CREATE INDEX messages_lead ON public.messages USING btree (lead_id) WHERE (lead_id IS NOT NULL)",
         "CREATE UNIQUE INDEX messages_lead_id_sequence_step_key ON public.messages USING btree (lead_id, sequence_step) WHERE ((cancel_reason IS NULL) OR (cancel_reason <> ALL (ARRAY['refused'::text, 'paused'::text])))",
+        "CREATE UNIQUE INDEX messages_news ON public.messages USING btree (news_id, news_user_id) WHERE (news_id IS NOT NULL)",
         "CREATE INDEX messages_notify ON public.messages USING btree (notify_signup_id) WHERE (notify_signup_id IS NOT NULL)",
         "CREATE INDEX messages_one_nudge_per_gap ON public.messages USING gist (creator_id, tstzrange(sent_at, gate_until)) WHERE ((kind = 'nudge'::text) AND (sent_at IS NOT NULL))",
         "CREATE UNIQUE INDEX messages_one_waiting_nudge ON public.messages USING btree (creator_id) WHERE ((kind = 'nudge'::text) AND (sent_at IS NULL) AND (cancelled_at IS NULL))",
@@ -1452,6 +1678,7 @@
         "CREATE UNIQUE INDEX messages_pkey ON public.messages USING btree (id)",
         "CREATE UNIQUE INDEX messages_provider_id_key ON public.messages USING btree (provider_id)",
         "CREATE INDEX messages_sign_in_code ON public.messages USING btree (sign_in_code_id) WHERE (sign_in_code_id IS NOT NULL)",
+        "CREATE UNIQUE INDEX messages_support_message ON public.messages USING btree (support_message_id) WHERE (support_message_id IS NOT NULL)",
         "CREATE INDEX messages_template ON public.messages USING btree (template_id)",
         "CREATE INDEX messages_unsent ON public.messages USING btree (created_at) WHERE ((sent_at IS NULL) AND (cancelled_at IS NULL))",
         "CREATE INDEX messages_variant ON public.messages USING btree (variant_id, created_at) WHERE (variant_id IS NOT NULL)"
@@ -1459,10 +1686,12 @@
       "triggers": [
         "CREATE CONSTRAINT TRIGGER messages_answer_by_founder AFTER INSERT OR UPDATE OF kind, recipient, lead_id, creator_id, variant_id ON public.messages DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((new.kind = 'reply'::text) AND (new.variant_id IS NULL))) EXECUTE FUNCTION messages_answer_by_founder()",
         "CREATE TRIGGER messages_gone AFTER DELETE ON public.messages REFERENCING OLD TABLE AS gone FOR EACH STATEMENT EXECUTE FUNCTION messages_gone()",
+        "CREATE TRIGGER messages_news_recipient BEFORE INSERT OR UPDATE OF news_user_id, recipient ON public.messages FOR EACH ROW WHEN ((new.news_user_id IS NOT NULL)) EXECUTE FUNCTION messages_news_recipient()",
         "CREATE TRIGGER messages_nudge_gate BEFORE INSERT OR UPDATE ON public.messages FOR EACH ROW EXECUTE FUNCTION messages_nudge_gate()",
         "CREATE TRIGGER messages_order_recipient BEFORE INSERT OR UPDATE OF order_id, recipient ON public.messages FOR EACH ROW WHEN ((new.order_id IS NOT NULL)) EXECUTE FUNCTION messages_order_recipient()",
         "CREATE TRIGGER messages_sent_fixed BEFORE UPDATE ON public.messages FOR EACH ROW EXECUTE FUNCTION messages_sent_fixed()",
-        "CREATE TRIGGER messages_sign_in_code_fixed BEFORE UPDATE OF sign_in_code_id ON public.messages FOR EACH ROW WHEN ((new.sign_in_code_id IS DISTINCT FROM old.sign_in_code_id)) EXECUTE FUNCTION messages_sign_in_code_fixed()"
+        "CREATE TRIGGER messages_sign_in_code_fixed BEFORE UPDATE OF sign_in_code_id ON public.messages FOR EACH ROW WHEN ((new.sign_in_code_id IS DISTINCT FROM old.sign_in_code_id)) EXECUTE FUNCTION messages_sign_in_code_fixed()",
+        "CREATE CONSTRAINT TRIGGER messages_support_by_founder AFTER INSERT OR UPDATE OF recipient, support_message_id ON public.messages DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.support_message_id IS NOT NULL)) EXECUTE FUNCTION messages_support_by_founder()"
       ]
     },
     "notify_signups": {
@@ -1533,6 +1762,33 @@
       ],
       "triggers": []
     },
+    "order_corrections": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "order_id uuid not null",
+        "attribution text not null",
+        "was text not null",
+        "was_reasons _text",
+        "reason text not null",
+        "confirmed_by uuid not null",
+        "created_at timestamptz not null default clock_timestamp()"
+      ],
+      "constraints": [
+        "order_corrections_attribution_check: CHECK ((attribution = ANY (ARRAY['credited'::text, 'self_purchase'::text, 'fraud'::text])))",
+        "order_corrections_confirmed_by_fkey: FOREIGN KEY (confirmed_by) REFERENCES users(id)",
+        "order_corrections_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
+        "order_corrections_pkey: PRIMARY KEY (id)",
+        "order_corrections_reason_check: CHECK ((btrim(reason) <> ''::text))"
+      ],
+      "indexes": [
+        "CREATE INDEX order_corrections_order ON public.order_corrections USING btree (order_id, created_at DESC)",
+        "CREATE UNIQUE INDEX order_corrections_pkey ON public.order_corrections USING btree (id)"
+      ],
+      "triggers": [
+        "CREATE TRIGGER order_corrections_append_only BEFORE DELETE OR UPDATE ON public.order_corrections FOR EACH ROW EXECUTE FUNCTION forbid_update_delete()",
+        "CREATE TRIGGER order_corrections_no_truncate BEFORE TRUNCATE ON public.order_corrections FOR EACH STATEMENT EXECUTE FUNCTION forbid_update_delete()"
+      ]
+    },
     "orders": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -1575,11 +1831,12 @@
         "attribution_reasons _text",
         "fraud_warned_at timestamptz",
         "unsettled_since timestamptz",
-        "cleared_at timestamptz"
+        "cleared_at timestamptz",
+        "streamer_live bool"
       ],
       "constraints": [
-        "orders_attribution_check: CHECK ((attribution = ANY (ARRAY['credited'::text, 'self_purchase'::text, 'no_code'::text, 'free_copy'::text])))",
-        "orders_attribution_reasons: CHECK (\nCASE\n    WHEN (NOT (attribution IS DISTINCT FROM 'self_purchase'::text)) THEN ((attribution_reasons IS NOT NULL) AND (cardinality(attribution_reasons) > 0) AND (attribution_reasons <@ ARRAY['account'::text, 'card'::text, 'device'::text, 'ip'::text, 'payout_name'::text]))\n    ELSE (attribution_reasons IS NULL)\nEND)",
+        "orders_attribution_check: CHECK ((attribution = ANY (ARRAY['credited'::text, 'self_purchase'::text, 'fraud'::text, 'no_code'::text, 'free_copy'::text])))",
+        "orders_attribution_reasons: CHECK (\nCASE COALESCE(attribution, ''::text)\n    WHEN 'self_purchase'::text THEN ((attribution_reasons IS NOT NULL) AND (cardinality(attribution_reasons) > 0) AND (attribution_reasons <@ ARRAY['account'::text, 'card'::text, 'device'::text, 'ip'::text, 'payout_name'::text, 'founder'::text]))\n    WHEN 'fraud'::text THEN ((attribution_reasons IS NOT NULL) AND (cardinality(attribution_reasons) = 1) AND (attribution_reasons <@ ARRAY['stolen_card'::text, 'software'::text, 'paid_buyer'::text]))\n    ELSE (attribution_reasons IS NULL)\nEND)",
         "orders_attribution_settled: TRIGGER DEFERRABLE INITIALLY DEFERRED",
         "orders_buyer_user_id_fkey: FOREIGN KEY (buyer_user_id) REFERENCES users(id)",
         "orders_check: CHECK ((price_cents = (list_price_cents - discount_cents)))",
@@ -1619,9 +1876,13 @@
       ],
       "indexes": [
         "CREATE INDEX orders_card_fingerprint ON public.orders USING btree (card_fingerprint) WHERE (card_fingerprint IS NOT NULL)",
+        "CREATE INDEX orders_changed ON public.orders USING btree (updated_at)",
+        "CREATE INDEX orders_code_paid ON public.orders USING btree (creator_code_id, paid_at) WHERE ((creator_code_id IS NOT NULL) AND (paid_at IS NOT NULL))",
         "CREATE INDEX orders_creator_code ON public.orders USING btree (creator_code_id) WHERE (creator_code_id IS NOT NULL)",
+        "CREATE INDEX orders_live_marks ON public.orders USING btree (paid_at) WHERE (streamer_live IS NOT NULL)",
         "CREATE INDEX orders_networks_kept ON public.orders USING btree (created_at) WHERE (ip_hmac IS NOT NULL)",
         "CREATE UNIQUE INDEX orders_one_open_per_buyer_and_game ON public.orders USING btree (buyer_user_id, game_id) WHERE (status = ANY (ARRAY['created'::text, 'paid'::text, 'partially_refunded'::text, 'disputed'::text]))",
+        "CREATE INDEX orders_paid ON public.orders USING btree (paid_at) WHERE (paid_at IS NOT NULL)",
         "CREATE UNIQUE INDEX orders_pkey ON public.orders USING btree (id)",
         "CREATE UNIQUE INDEX orders_stripe_charge_id_key ON public.orders USING btree (stripe_charge_id)",
         "CREATE UNIQUE INDEX orders_stripe_checkout_session_id_key ON public.orders USING btree (stripe_checkout_session_id)",
@@ -1638,16 +1899,42 @@
         "CREATE TRIGGER orders_paid_locks BEFORE INSERT OR UPDATE OF paid_at ON public.orders FOR EACH ROW EXECUTE FUNCTION orders_paid_locks()"
       ]
     },
+    "overlay_settings": {
+      "columns": [
+        "creator_id uuid not null",
+        "alert_at text not null default 'top_center'::text",
+        "counter_at text not null default 'top_right'::text",
+        "counter text",
+        "calm bool not null default false",
+        "counted_from timestamptz",
+        "version int4 not null default 1",
+        "updated_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "overlay_settings_alert_at_check: CHECK ((alert_at = ANY (ARRAY['top_left'::text, 'top_center'::text, 'top_right'::text, 'bottom_left'::text, 'bottom_right'::text])))",
+        "overlay_settings_check: CHECK ((alert_at <> counter_at))",
+        "overlay_settings_counter_at_check: CHECK ((counter_at = ANY (ARRAY['top_left'::text, 'top_center'::text, 'top_right'::text, 'bottom_left'::text, 'bottom_right'::text])))",
+        "overlay_settings_counter_check: CHECK ((counter = ANY (ARRAY['stream'::text, 'today'::text, 'all_time'::text, 'signups'::text, 'off'::text])))",
+        "overlay_settings_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "overlay_settings_pkey: PRIMARY KEY (creator_id)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX overlay_settings_pkey ON public.overlay_settings USING btree (creator_id)"
+      ],
+      "triggers": []
+    },
     "overlay_tokens": {
       "columns": [
         "id uuid not null default uuidv7()",
         "creator_id uuid not null",
         "token_hash text not null",
         "created_at timestamptz not null default now()",
-        "revoked_at timestamptz"
+        "revoked_at timestamptz",
+        "key_version int2 not null"
       ],
       "constraints": [
         "overlay_tokens_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "overlay_tokens_key_version_check: CHECK ((key_version > 0))",
         "overlay_tokens_pkey: PRIMARY KEY (id)",
         "overlay_tokens_token_hash_check: CHECK ((token_hash ~ '^[0-9a-f]{64}$'::text))",
         "overlay_tokens_token_hash_key: UNIQUE (token_hash)"
@@ -1941,6 +2228,27 @@
         "CREATE TRIGGER play_sessions_grow BEFORE UPDATE ON public.play_sessions FOR EACH ROW EXECUTE FUNCTION play_sessions_grow()"
       ]
     },
+    "playtest_mails": {
+      "columns": [
+        "message_id uuid not null",
+        "game_id uuid not null",
+        "entitlement_id uuid",
+        "ends_at timestamptz"
+      ],
+      "constraints": [
+        "playtest_mails_check: CHECK (((entitlement_id IS NULL) = (ends_at IS NULL)))",
+        "playtest_mails_entitlement_id_fkey: FOREIGN KEY (entitlement_id) REFERENCES entitlements(id)",
+        "playtest_mails_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
+        "playtest_mails_message_id_fkey: FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE",
+        "playtest_mails_pkey: PRIMARY KEY (message_id)"
+      ],
+      "indexes": [
+        "CREATE INDEX playtest_mails_copy ON public.playtest_mails USING btree (entitlement_id) WHERE (entitlement_id IS NOT NULL)",
+        "CREATE INDEX playtest_mails_game ON public.playtest_mails USING btree (game_id)",
+        "CREATE UNIQUE INDEX playtest_mails_pkey ON public.playtest_mails USING btree (message_id)"
+      ],
+      "triggers": []
+    },
     "provider_events": {
       "columns": [
         "provider text not null",
@@ -1998,6 +2306,37 @@
       "indexes": [
         "CREATE UNIQUE INDEX rate_limit_hits_pkey ON public.rate_limit_hits USING btree (bucket, window_start)",
         "CREATE INDEX rate_limit_hits_window ON public.rate_limit_hits USING btree (window_start)"
+      ],
+      "triggers": []
+    },
+    "recaps": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "creator_id uuid not null",
+        "stream_id uuid",
+        "video_id uuid",
+        "made_at timestamptz not null",
+        "mail_until timestamptz",
+        "message_id uuid"
+      ],
+      "constraints": [
+        "recaps_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "recaps_mail_settled: CHECK (((message_id IS NULL) OR (mail_until IS NULL)))",
+        "recaps_message_id_fkey: FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE SET NULL",
+        "recaps_of_one: CHECK ((num_nonnulls(stream_id, video_id) = 1))",
+        "recaps_pkey: PRIMARY KEY (id)",
+        "recaps_stream_id_fkey: FOREIGN KEY (stream_id) REFERENCES streams(id) ON DELETE CASCADE",
+        "recaps_stream_id_key: UNIQUE (stream_id)",
+        "recaps_video_id_fkey: FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE",
+        "recaps_video_id_key: UNIQUE (video_id)"
+      ],
+      "indexes": [
+        "CREATE INDEX recaps_creator ON public.recaps USING btree (creator_id, made_at)",
+        "CREATE INDEX recaps_message ON public.recaps USING btree (message_id) WHERE (message_id IS NOT NULL)",
+        "CREATE UNIQUE INDEX recaps_pkey ON public.recaps USING btree (id)",
+        "CREATE UNIQUE INDEX recaps_stream_id_key ON public.recaps USING btree (stream_id)",
+        "CREATE INDEX recaps_to_mail ON public.recaps USING btree (creator_id) WHERE (mail_until IS NOT NULL)",
+        "CREATE UNIQUE INDEX recaps_video_id_key ON public.recaps USING btree (video_id)"
       ],
       "triggers": []
     },
@@ -2334,7 +2673,8 @@
         "sale_events_pkey: PRIMARY KEY (creator_id, number)"
       ],
       "indexes": [
-        "CREATE UNIQUE INDEX sale_events_pkey ON public.sale_events USING btree (creator_id, number)"
+        "CREATE UNIQUE INDEX sale_events_pkey ON public.sale_events USING btree (creator_id, number)",
+        "CREATE INDEX sale_events_sales ON public.sale_events USING btree (creator_id, created_at) WHERE ((kind = 'sale'::text) AND (NOT is_test))"
       ],
       "triggers": [
         "CREATE TRIGGER sale_events_number BEFORE INSERT ON public.sale_events FOR EACH ROW EXECUTE FUNCTION sale_events_number()"
@@ -2455,7 +2795,9 @@
         "link_status text not null default 'unknown'::text",
         "refreshed_at timestamptz not null default now()",
         "platform_channel_id text not null",
-        "link_status_at timestamptz"
+        "link_status_at timestamptz",
+        "viewers_seen int8 not null default 0",
+        "viewer_looks int4 not null default 0"
       ],
       "constraints": [
         "streams_check: CHECK (((ended_at IS NULL) OR (ended_at >= started_at)))",
@@ -2467,13 +2809,66 @@
         "streams_platform_channel_id_check: CHECK ((platform_channel_id <> ''::text))",
         "streams_platform_check: CHECK ((platform = 'twitch'::text))",
         "streams_platform_platform_stream_id_key: UNIQUE (platform, platform_stream_id)",
-        "streams_platform_stream_id_check: CHECK ((platform_stream_id <> ''::text))"
+        "streams_platform_stream_id_check: CHECK ((platform_stream_id <> ''::text))",
+        "streams_viewer_looks_check: CHECK ((viewer_looks >= 0))",
+        "streams_viewers_seen: CHECK (((viewer_looks > 0) OR (viewers_seen = 0)))",
+        "streams_viewers_seen_check: CHECK ((viewers_seen >= 0))"
       ],
       "indexes": [
         "CREATE INDEX streams_creator ON public.streams USING btree (creator_id, started_at)",
         "CREATE INDEX streams_open ON public.streams USING btree (platform_channel_id) WHERE (ended_at IS NULL)",
         "CREATE UNIQUE INDEX streams_pkey ON public.streams USING btree (id)",
-        "CREATE UNIQUE INDEX streams_platform_platform_stream_id_key ON public.streams USING btree (platform, platform_stream_id)"
+        "CREATE UNIQUE INDEX streams_platform_platform_stream_id_key ON public.streams USING btree (platform, platform_stream_id)",
+        "CREATE INDEX streams_showing ON public.streams USING btree (game_id) WHERE (ended_at IS NULL)"
+      ],
+      "triggers": []
+    },
+    "stripe_balance_reads": {
+      "columns": [
+        "id bool not null default true",
+        "read_to timestamptz not null",
+        "finished_at timestamptz not null"
+      ],
+      "constraints": [
+        "stripe_balance_reads_id_check: CHECK (id)",
+        "stripe_balance_reads_pkey: PRIMARY KEY (id)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX stripe_balance_reads_pkey ON public.stripe_balance_reads USING btree (id)"
+      ],
+      "triggers": []
+    },
+    "stripe_balance_transactions": {
+      "columns": [
+        "id text not null",
+        "type text not null",
+        "reporting_category text not null",
+        "subject text not null",
+        "source_id text",
+        "currency text not null",
+        "exchange_rate numeric",
+        "amount int8 not null",
+        "fee int8 not null",
+        "net int8 not null",
+        "cents int8",
+        "card_fee_cents int8",
+        "created_at timestamptz not null",
+        "stored_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "stripe_balance_transactions_check: CHECK (((card_fee_cents IS NULL) OR (subject = 'payment'::text)))",
+        "stripe_balance_transactions_currency_check: CHECK ((currency ~ '^[a-z]{3}$'::text))",
+        "stripe_balance_transactions_exchange_rate_check: CHECK ((exchange_rate > (0)::numeric))",
+        "stripe_balance_transactions_id_check: CHECK ((id <> ''::text))",
+        "stripe_balance_transactions_pkey: PRIMARY KEY (id)",
+        "stripe_balance_transactions_subject_check: CHECK ((subject = ANY (ARRAY['payment'::text, 'refund'::text, 'dispute'::text, 'account'::text, 'unknown'::text])))",
+        "stripe_balance_transactions_type_check: CHECK ((type <> ''::text))"
+      ],
+      "indexes": [
+        "CREATE INDEX stripe_balance_transactions_created ON public.stripe_balance_transactions USING btree (created_at)",
+        "CREATE UNIQUE INDEX stripe_balance_transactions_pkey ON public.stripe_balance_transactions USING btree (id)",
+        "CREATE INDEX stripe_balance_transactions_source ON public.stripe_balance_transactions USING btree (source_id) WHERE (source_id IS NOT NULL)",
+        "CREATE INDEX stripe_balance_transactions_stored ON public.stripe_balance_transactions USING btree (stored_at)"
       ],
       "triggers": []
     },
@@ -2491,9 +2886,53 @@
         "stripe_events_type_check: CHECK ((type <> ''::text))"
       ],
       "indexes": [
+        "CREATE INDEX stripe_events_payment ON public.stripe_events USING btree (((payload #>> '{data,object,payment_intent}'::text[]))) WHERE (type = 'checkout.session.completed'::text)",
         "CREATE UNIQUE INDEX stripe_events_pkey ON public.stripe_events USING btree (event_id)",
         "CREATE INDEX stripe_events_processed ON public.stripe_events USING btree (processed_at) WHERE (processed_at IS NOT NULL)",
         "CREATE INDEX stripe_events_unprocessed ON public.stripe_events USING btree (received_at) WHERE (processed_at IS NULL)"
+      ],
+      "triggers": []
+    },
+    "support_messages": {
+      "columns": [
+        "id uuid not null",
+        "thread_id uuid not null",
+        "author text not null",
+        "body_encrypted bytea not null",
+        "body_key_version int2 not null",
+        "with_details bool not null default false",
+        "form_key uuid",
+        "provider_message_id text",
+        "sender_check text",
+        "sent_by uuid",
+        "signature text",
+        "queue_item_id uuid",
+        "created_at timestamptz not null"
+      ],
+      "constraints": [
+        "support_messages_author_check: CHECK ((author = ANY (ARRAY['buyer'::text, 'assistant'::text, 'founder'::text])))",
+        "support_messages_body_encrypted_check: CHECK ((octet_length(body_encrypted) >= 29))",
+        "support_messages_body_key_version_check: CHECK ((body_key_version >= 1))",
+        "support_messages_buyer: CHECK (((author = 'buyer'::text) OR ((NOT with_details) AND (num_nonnulls(form_key, provider_message_id) = 0))))",
+        "support_messages_by_email: CHECK (((provider_message_id IS NULL) = (sender_check IS NULL)))",
+        "support_messages_form_key_key: UNIQUE (form_key)",
+        "support_messages_founder: CHECK (\nCASE\n    WHEN (author = 'founder'::text) THEN (num_nonnulls(sent_by, signature) = 2)\n    ELSE (num_nonnulls(sent_by, signature, queue_item_id) = 0)\nEND)",
+        "support_messages_pkey: PRIMARY KEY (id)",
+        "support_messages_provider_message_id_check: CHECK ((provider_message_id <> ''::text))",
+        "support_messages_provider_message_id_key: UNIQUE (provider_message_id)",
+        "support_messages_queue_item_id_fkey: FOREIGN KEY (queue_item_id) REFERENCES founder_queue_items(id) ON DELETE SET NULL",
+        "support_messages_sender_check_check: CHECK ((sender_check = ANY (ARRAY['pass'::text, 'fail'::text, 'none'::text])))",
+        "support_messages_sent_by_fkey: FOREIGN KEY (sent_by) REFERENCES users(id)",
+        "support_messages_signature_check: CHECK ((signature ~ '^[A-Za-zÀ-ÖØ-öø-ž][A-Za-zÀ-ÖØ-öø-ž .''-]{0,39}$'::text))",
+        "support_messages_thread_id_fkey: FOREIGN KEY (thread_id) REFERENCES support_threads(id) ON DELETE CASCADE"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX support_messages_form_key_key ON public.support_messages USING btree (form_key)",
+        "CREATE INDEX support_messages_founder ON public.support_messages USING btree (sent_by, created_at DESC) WHERE (sent_by IS NOT NULL)",
+        "CREATE INDEX support_messages_item ON public.support_messages USING btree (queue_item_id) WHERE (queue_item_id IS NOT NULL)",
+        "CREATE UNIQUE INDEX support_messages_pkey ON public.support_messages USING btree (id)",
+        "CREATE UNIQUE INDEX support_messages_provider_message_id_key ON public.support_messages USING btree (provider_message_id)",
+        "CREATE INDEX support_messages_thread ON public.support_messages USING btree (thread_id, created_at, id)"
       ],
       "triggers": []
     },
@@ -2502,23 +2941,35 @@
         "id uuid not null default uuidv7()",
         "buyer_user_id uuid not null",
         "order_id uuid",
-        "messages jsonb not null default '[]'::jsonb",
         "answered_by text",
         "status text not null default 'open'::text",
         "created_at timestamptz not null default now()",
-        "updated_at timestamptz not null default now()"
+        "updated_at timestamptz not null default now()",
+        "reference text not null",
+        "topic text not null",
+        "began text not null",
+        "entitlement_id uuid",
+        "waiting_since timestamptz"
       ],
       "constraints": [
         "support_threads_answered_by_check: CHECK ((answered_by = ANY (ARRAY['assistant'::text, 'founder'::text])))",
+        "support_threads_began_check: CHECK ((began = ANY (ARRAY['form'::text, 'assistant'::text, 'email'::text, 'founder'::text])))",
         "support_threads_buyer_user_id_fkey: FOREIGN KEY (buyer_user_id) REFERENCES users(id)",
-        "support_threads_messages_check: CHECK ((jsonb_typeof(messages) = 'array'::text))",
+        "support_threads_entitlement_id_fkey: FOREIGN KEY (entitlement_id) REFERENCES entitlements(id)",
         "support_threads_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
         "support_threads_pkey: PRIMARY KEY (id)",
-        "support_threads_status_check: CHECK ((status = ANY (ARRAY['open'::text, 'answered'::text, 'escalated'::text, 'closed'::text])))"
+        "support_threads_reference_check: CHECK ((reference ~ '^[2-9A-HJKMNP-TV-Z]{6}$'::text))",
+        "support_threads_reference_key: UNIQUE (reference)",
+        "support_threads_status_check: CHECK ((status = ANY (ARRAY['open'::text, 'answered'::text, 'escalated'::text, 'closed'::text])))",
+        "support_threads_topic_check: CHECK ((topic = ANY (ARRAY['not_working'::text, 'refunds'::text, 'activation'::text, 'other'::text, 'licence'::text])))",
+        "support_threads_waiting: CHECK (((status = 'escalated'::text) = (waiting_since IS NOT NULL)))"
       ],
       "indexes": [
         "CREATE INDEX support_threads_buyer ON public.support_threads USING btree (buyer_user_id)",
-        "CREATE UNIQUE INDEX support_threads_pkey ON public.support_threads USING btree (id)"
+        "CREATE UNIQUE INDEX support_threads_pkey ON public.support_threads USING btree (id)",
+        "CREATE UNIQUE INDEX support_threads_reference_key ON public.support_threads USING btree (reference)",
+        "CREATE INDEX support_threads_updated ON public.support_threads USING btree (updated_at)",
+        "CREATE INDEX support_threads_waiting ON public.support_threads USING btree (waiting_since) WHERE (waiting_since IS NOT NULL)"
       ],
       "triggers": []
     },
@@ -2853,9 +3304,10 @@
     "alert_incidents_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f317fc61dc6702dc3091ecffaccb0521",
     "answer_bank_frozen() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3a89873aa4efcf60709a178db065abee",
     "api_idempotency_answer_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=585989948481998979adaa8bc13b10e8",
-    "audit_log_definer_actions() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1b2b6fe93837af40a831b9e45dd56e14",
+    "audit_log_definer_actions() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=2e37fb458780ffcf68a320bb9b64a6da",
     "check_period_over(text,timestamp with time zone) owner=sp_migrator config=search_path=public, pg_temp acl=sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=229a82081a8d08d7bc2fe950a4777e79",
     "console_registration_links_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7b1dd3e589beaf991df40bf72ba04360",
+    "correct_attribution(uuid,text,text[],text,uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=151854fed64192d79d5e0be851346650",
     "correct_referral(uuid,uuid,text,uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=45979f4fc4a67de7b5508989516d1b36",
     "creator_codes_never_deleted() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=ee886e257d1345cafd2254a6f707bac4",
     "creator_codes_store_in_capitals() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=eeea4b4385e084c1803f43c6627fc497",
@@ -2879,46 +3331,52 @@
     "forget_order_traces(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=06ca61c4497d911088971a5275ec8aa1",
     "forget_payment_messages(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=2e4ae0c15f284bbf42123b02e0e70c74",
     "forget_play_sessions(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=4a38396f2212435c960e8c68ae6815a7",
-    "forget_player(uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=26352640cde690ac0f2f564161586311",
+    "forget_player(uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=32fb54ce08096a433ac30b5cb9e2aaf6",
     "forget_queue_items(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=b3071be7f9e7915584aa3bb8848813b1",
     "forget_replies(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=47bb734fe5ad0f65bb3ef7ee432f1b08",
     "forget_sightings(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=e2bab3e6903a6377ca9f2e0f6de12dc4",
     "forget_sign_in_codes() owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=43bdb87db3a5227437cb22f051fc161c",
     "forget_signup_networks(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=f62b6d4f739a6d5d88e734c02531a74e",
+    "forget_support(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=a48cb2db9c08d3e2f322574cf49b8a90",
     "forget_unconfirmed_signups(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=b4664a7d60dab8f395dbf38f435427a0",
-    "founder_queue_items_audited() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=adb1025f564e3fb1b9ff4b81ab582415",
-    "founder_queue_items_decided_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a75d71af148b29d99bdbf32234228845",
+    "founder_queue_items_audited() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=edb2d37ba4188501ed2b383f8e5dc03f",
+    "founder_queue_items_decided_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7f61abe45f64affc49f5730ea337e9fd",
     "funnel_events_append_only() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=42e3b2a5da28ba6ba41f68af8fd3abf2",
+    "games_launch_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=b6b6ac7ec108fae85d2d40a29b5ddd10",
     "games_notify_closed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=2d2fbc80f7ff18a48f9ee20297114d94",
     "games_slug_is_permanent() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=d66e81c671217168c358e2ec1b86c23a",
     "lead_last_written(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=8217f54adb8af52d1b1a3a31df8b293a",
     "lead_sequence_stop(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=864d68444d0c6b45f04e9f54cfdc75e1",
     "leads_wave_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=ceaf56699177ed61b1d800099cf63d62",
-    "ledger_check_group(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=74e4889f8170e9577eaf94afa0a28d3c",
+    "ledger_check_group(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=d7cf0930dd0f688adc25f0cf68045076",
     "ledger_check_line_links() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a3da53004b23bd5b622e3f37b710e61c",
-    "ledger_check_referrals(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=47dc79229ac0dac1479c4729b22f6101",
-    "ledger_current_xact() owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=f6c81febba93b2af0bb7dbbfe4ed6ef1",
+    "ledger_check_referrals(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=41c49faa814c58dbd86885f0b16507dd",
+    "ledger_current_xact() owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=f6c81febba93b2af0bb7dbbfe4ed6ef1",
+    "ledger_earns_nobody(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=ac5c9de5761944f62489a2a394fcb3b4",
     "ledger_group_balanced() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=09aec74c50da380929e8feb7e1c7d191",
     "ledger_group_stamp() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=fc3689b7736f90c6733fca8f2be5b35c",
     "ledger_is_fee(text) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=69a823a05f21fa7ce4e453d194e68369",
-    "ledger_line_remaining(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=7b2bf2fd1f798143900349d2f8419d8a",
-    "ledger_order_originals(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=4e6de071851488adacff98b29f977bdb",
+    "ledger_line_remaining(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=7b2bf2fd1f798143900349d2f8419d8a",
+    "ledger_order_originals(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=5e5277e97a60a3565e6b7c7213555a87",
     "ledger_referral_reversal_follows_payout() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=cac6f64d5a5aa222cf99f3eefb6f5c1c",
     "ledger_referrals_followed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=565e111a32f4618de62ff92e44f2074f",
+    "licence_cases_decided_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=5f50a5b60567003db99e102278f3a654",
     "licence_tokens_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a3b7b5b41bf1a989a2832b943fe990d0",
     "message_variants_frozen() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7f4c84030cb78c25fdbe6637d3f73b1d",
     "messages_answer_by_founder() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=466c60641af489db8e76f54b4d2c9c27",
     "messages_gone() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=dcc3e5bb1f1a0c878d4f379bdda6e2c7",
+    "messages_news_recipient() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=47a039a9d8317a7f216b9e4c36ad6fc2",
     "messages_nudge_gate() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=bbf0699cb3725a04d5c851d3902cde8d",
     "messages_order_recipient() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=636159460bb47b629e998f88bd0408a5",
     "messages_sent_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=b9b21af2a355ae3ea9b07bb344eade8b",
     "messages_sign_in_code_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=241814e3b68984525af0be0958229494",
+    "messages_support_by_founder() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=be5041caa6d1920fa3cb4f09918061f5",
     "notify_signups_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=eb8fdb370b7740ce4b13a1a7f9693153",
     "nudge_min_gap_days() owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=b8450bc7f70ee96d01d1cd3d32c02aa5",
     "order_is_open(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=6b76a5881b046b2165104c7651778963",
     "orders_amounts_written_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=daf315b837428c77e65453f8c9781364",
-    "orders_attribution_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a3b9ea9605e50f720461a594ea43d79c",
-    "orders_attribution_settled() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=e5cc1498167aba6ffc2b708c9d7fc1a9",
+    "orders_attribution_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1148bf01b8b617ef30a15bd37ebb0690",
+    "orders_attribution_settled() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=967ec9d146bdee6b30c0da36a2da0cee",
     "orders_paid_locks() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f87b5cac3e10e997e7b0d46460358eea",
     "passkey_credentials_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3bc217c6f967bd11bb4fe03813df7a76",
     "payout_batches_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=74e547eef7798418175ed5a1ebab27f9",
@@ -2953,7 +3411,7 @@
     "sign_in_codes_spent() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=8fe58ef3053edb33710ddfa995aa3a91",
     "streamer_safe_when_live() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3e528c06f15eb9b963bc7c0efeb44202",
     "suppressions_complaint_remembered() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=996c622c3ec9d087ef64173b29914acf",
-    "suppressions_lifted_on_record() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7540c386645fc72885b55d2f388b9264",
+    "suppressions_lifted_on_record() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=9adb7e3764ab92d74efcf7277f6a4da9",
     "suppressions_only_stricter() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=cf17d6220fd4198c5731e1ea3ac523d1",
     "uuidv7() owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=1f22a942b35f008cd333ac1c07195fab",
     "webauthn_challenges_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=cdc73a19174e01d259cd4a88e9b3e1b7"
@@ -2971,15 +3429,16 @@
     "sp_app DELETE live_status",
     "sp_app DELETE message_send_attempts",
     "sp_app DELETE oauth_identities",
+    "sp_app DELETE overlay_settings",
     "sp_app DELETE overlay_tokens",
     "sp_app DELETE payout_files",
     "sp_app DELETE payouts",
     "sp_app DELETE provider_events",
     "sp_app DELETE rate_limit_hits",
+    "sp_app DELETE recaps",
     "sp_app DELETE refresh_tokens",
     "sp_app DELETE sessions",
     "sp_app DELETE streams",
-    "sp_app DELETE support_threads",
     "sp_app DELETE suppressions",
     "sp_app DELETE videos",
     "sp_app DELETE visits",
@@ -2987,6 +3446,8 @@
     "sp_app DELETE websub_subscriptions",
     "sp_app DELETE youtube_broadcasts",
     "sp_app INSERT account_cases",
+    "sp_app INSERT account_news",
+    "sp_app INSERT account_news_told",
     "sp_app INSERT account_notices",
     "sp_app INSERT account_sightings",
     "sp_app INSERT alert_incidents",
@@ -2997,6 +3458,7 @@
     "sp_app INSERT answer_bank(replaces)",
     "sp_app INSERT answer_bank(topic)",
     "sp_app INSERT api_idempotency",
+    "sp_app INSERT assistant_questions",
     "sp_app INSERT audit_log",
     "sp_app INSERT badge_settings",
     "sp_app INSERT channel_checks",
@@ -3012,6 +3474,7 @@
     "sp_app INSERT dashboard_settings",
     "sp_app INSERT device_codes",
     "sp_app INSERT devices",
+    "sp_app INSERT dispute_answers",
     "sp_app INSERT disputes",
     "sp_app INSERT downloads",
     "sp_app INSERT email_harm",
@@ -3032,10 +3495,13 @@
     "sp_app INSERT games",
     "sp_app INSERT hold_events",
     "sp_app INSERT inbound_replies",
+    "sp_app INSERT launch_mails",
     "sp_app INSERT lead_waves",
     "sp_app INSERT leads",
+    "sp_app INSERT ledger_check_runs",
     "sp_app INSERT ledger_entries",
     "sp_app INSERT ledger_entry_groups",
+    "sp_app INSERT licence_cases",
     "sp_app INSERT licence_tokens",
     "sp_app INSERT live_status",
     "sp_app INSERT message_reactions",
@@ -3055,6 +3521,7 @@
     "sp_app INSERT notify_signups(uncounted)",
     "sp_app INSERT oauth_identities",
     "sp_app INSERT orders",
+    "sp_app INSERT overlay_settings",
     "sp_app INSERT overlay_tokens",
     "sp_app INSERT page_takedowns(creator_id)",
     "sp_app INSERT page_takedowns(part)",
@@ -3069,9 +3536,11 @@
     "sp_app INSERT payout_profiles",
     "sp_app INSERT payouts",
     "sp_app INSERT play_sessions",
+    "sp_app INSERT playtest_mails",
     "sp_app INSERT provider_events",
     "sp_app INSERT publishers",
     "sp_app INSERT rate_limit_hits",
+    "sp_app INSERT recaps",
     "sp_app INSERT referral_checks",
     "sp_app INSERT referrals",
     "sp_app INSERT refresh_tokens",
@@ -3095,8 +3564,21 @@
     "sp_app INSERT sign_in_codes(id)",
     "sp_app INSERT stream_followups",
     "sp_app INSERT streams",
+    "sp_app INSERT stripe_balance_reads",
+    "sp_app INSERT stripe_balance_transactions",
     "sp_app INSERT stripe_events",
-    "sp_app INSERT support_threads",
+    "sp_app INSERT support_messages",
+    "sp_app INSERT support_threads(began)",
+    "sp_app INSERT support_threads(buyer_user_id)",
+    "sp_app INSERT support_threads(created_at)",
+    "sp_app INSERT support_threads(entitlement_id)",
+    "sp_app INSERT support_threads(id)",
+    "sp_app INSERT support_threads(order_id)",
+    "sp_app INSERT support_threads(reference)",
+    "sp_app INSERT support_threads(status)",
+    "sp_app INSERT support_threads(topic)",
+    "sp_app INSERT support_threads(updated_at)",
+    "sp_app INSERT support_threads(waiting_since)",
     "sp_app INSERT suppressions",
     "sp_app INSERT terms_acceptances",
     "sp_app INSERT terms_announcements",
@@ -3110,11 +3592,14 @@
     "sp_app INSERT youtube_broadcasts",
     "sp_app INSERT youtube_quota",
     "sp_app SELECT account_cases",
+    "sp_app SELECT account_news",
+    "sp_app SELECT account_news_told",
     "sp_app SELECT account_notices",
     "sp_app SELECT account_sightings",
     "sp_app SELECT alert_incidents",
     "sp_app SELECT answer_bank",
     "sp_app SELECT api_idempotency",
+    "sp_app SELECT assistant_questions",
     "sp_app SELECT audit_log",
     "sp_app SELECT badge_settings",
     "sp_app SELECT channel_checks",
@@ -3130,6 +3615,7 @@
     "sp_app SELECT dashboard_settings",
     "sp_app SELECT device_codes",
     "sp_app SELECT devices",
+    "sp_app SELECT dispute_answers",
     "sp_app SELECT disputes",
     "sp_app SELECT downloads",
     "sp_app SELECT email_harm",
@@ -3146,10 +3632,13 @@
     "sp_app SELECT games",
     "sp_app SELECT hold_events",
     "sp_app SELECT inbound_replies",
+    "sp_app SELECT launch_mails",
     "sp_app SELECT lead_waves",
     "sp_app SELECT leads",
+    "sp_app SELECT ledger_check_runs",
     "sp_app SELECT ledger_entries",
     "sp_app SELECT ledger_entry_groups",
+    "sp_app SELECT licence_cases",
     "sp_app SELECT licence_tokens",
     "sp_app SELECT live_status",
     "sp_app SELECT message_reactions",
@@ -3158,7 +3647,9 @@
     "sp_app SELECT messages",
     "sp_app SELECT notify_signups",
     "sp_app SELECT oauth_identities",
+    "sp_app SELECT order_corrections",
     "sp_app SELECT orders",
+    "sp_app SELECT overlay_settings",
     "sp_app SELECT overlay_tokens",
     "sp_app SELECT page_takedowns",
     "sp_app SELECT passkey_credentials",
@@ -3168,9 +3659,11 @@
     "sp_app SELECT payout_profiles",
     "sp_app SELECT payouts",
     "sp_app SELECT play_sessions",
+    "sp_app SELECT playtest_mails",
     "sp_app SELECT provider_events",
     "sp_app SELECT publishers",
     "sp_app SELECT rate_limit_hits",
+    "sp_app SELECT recaps",
     "sp_app SELECT referral_checks",
     "sp_app SELECT referral_voids",
     "sp_app SELECT referrals",
@@ -3188,7 +3681,10 @@
     "sp_app SELECT sign_in_codes",
     "sp_app SELECT stream_followups",
     "sp_app SELECT streams",
+    "sp_app SELECT stripe_balance_reads",
+    "sp_app SELECT stripe_balance_transactions",
     "sp_app SELECT stripe_events",
+    "sp_app SELECT support_messages",
     "sp_app SELECT support_threads",
     "sp_app SELECT suppressions",
     "sp_app SELECT terms_acceptances",
@@ -3232,6 +3728,14 @@
     "sp_app UPDATE api_idempotency(key_version)",
     "sp_app UPDATE api_idempotency(response_sealed)",
     "sp_app UPDATE api_idempotency(status_code)",
+    "sp_app UPDATE assistant_questions(answer_id)",
+    "sp_app UPDATE assistant_questions(cost_microcents)",
+    "sp_app UPDATE assistant_questions(ended_at)",
+    "sp_app UPDATE assistant_questions(flow)",
+    "sp_app UPDATE assistant_questions(outcome)",
+    "sp_app UPDATE assistant_questions(reason)",
+    "sp_app UPDATE assistant_questions(requests)",
+    "sp_app UPDATE assistant_questions(sections)",
     "sp_app UPDATE badge_settings",
     "sp_app UPDATE channel_checks",
     "sp_app UPDATE channels",
@@ -3252,10 +3756,13 @@
     "sp_app UPDATE dashboard_settings",
     "sp_app UPDATE device_codes",
     "sp_app UPDATE devices",
+    "sp_app UPDATE dispute_answers(refusal)",
+    "sp_app UPDATE dispute_answers(sent_at)",
     "sp_app UPDATE disputes",
     "sp_app UPDATE email_preferences",
     "sp_app UPDATE entitlements(revoked_at)",
     "sp_app UPDATE entitlements(status)",
+    "sp_app UPDATE entitlements(stopped)",
     "sp_app UPDATE eventsub_subscriptions(attempts)",
     "sp_app UPDATE eventsub_subscriptions(confirmed_at)",
     "sp_app UPDATE eventsub_subscriptions(creator_id)",
@@ -3271,9 +3778,14 @@
     "sp_app UPDATE founder_queue_items(resolved_at)",
     "sp_app UPDATE founder_queue_items(resolved_by)",
     "sp_app UPDATE founder_queue_items(status)",
+    "sp_app UPDATE founders(shortcuts)",
     "sp_app UPDATE games(igdb_id)",
+    "sp_app UPDATE games(last_chapter)",
+    "sp_app UPDATE games(launch_mail_hours)",
+    "sp_app UPDATE games(launched_at)",
     "sp_app UPDATE games(platforms)",
     "sp_app UPDATE games(playtest_ends_at)",
+    "sp_app UPDATE games(playtest_told_at)",
     "sp_app UPDATE games(status)",
     "sp_app UPDATE games(stream_names)",
     "sp_app UPDATE games(title)",
@@ -3297,6 +3809,11 @@
     "sp_app UPDATE leads(name)",
     "sp_app UPDATE leads(status)",
     "sp_app UPDATE leads(wave_id)",
+    "sp_app UPDATE ledger_check_runs",
+    "sp_app UPDATE licence_cases(ended_at)",
+    "sp_app UPDATE licence_cases(looked_at)",
+    "sp_app UPDATE licence_cases(outcome)",
+    "sp_app UPDATE licence_cases(paused_at)",
     "sp_app UPDATE licence_tokens(revoked_at)",
     "sp_app UPDATE live_status",
     "sp_app UPDATE message_send_attempts",
@@ -3323,6 +3840,7 @@
     "sp_app UPDATE orders(paid_at)",
     "sp_app UPDATE orders(radar_risk_level)",
     "sp_app UPDATE orders(status)",
+    "sp_app UPDATE orders(streamer_live)",
     "sp_app UPDATE orders(stripe_balance_transaction_id)",
     "sp_app UPDATE orders(stripe_charge_id)",
     "sp_app UPDATE orders(stripe_checkout_session_id)",
@@ -3334,7 +3852,8 @@
     "sp_app UPDATE orders(total_cents)",
     "sp_app UPDATE orders(unsettled_since)",
     "sp_app UPDATE orders(withdrawal_consent_at)",
-    "sp_app UPDATE overlay_tokens",
+    "sp_app UPDATE overlay_settings",
+    "sp_app UPDATE overlay_tokens(revoked_at)",
     "sp_app UPDATE page_takedowns(put_back_at)",
     "sp_app UPDATE page_takedowns(put_back_by)",
     "sp_app UPDATE passkey_credentials(last_used_at)",
@@ -3356,6 +3875,7 @@
     "sp_app UPDATE provider_events(processed_at)",
     "sp_app UPDATE publishers(name)",
     "sp_app UPDATE rate_limit_hits",
+    "sp_app UPDATE recaps",
     "sp_app UPDATE refresh_tokens(revoked_at)",
     "sp_app UPDATE refresh_tokens(superseded_at)",
     "sp_app UPDATE refresh_tokens(used_at)",
@@ -3385,8 +3905,15 @@
     "sp_app UPDATE stream_followups(done_at)",
     "sp_app UPDATE stream_followups(due_at)",
     "sp_app UPDATE streams",
+    "sp_app UPDATE stripe_balance_reads",
     "sp_app UPDATE stripe_events(processed_at)",
-    "sp_app UPDATE support_threads",
+    "sp_app UPDATE support_threads(answered_by)",
+    "sp_app UPDATE support_threads(entitlement_id)",
+    "sp_app UPDATE support_threads(order_id)",
+    "sp_app UPDATE support_threads(status)",
+    "sp_app UPDATE support_threads(topic)",
+    "sp_app UPDATE support_threads(updated_at)",
+    "sp_app UPDATE support_threads(waiting_since)",
     "sp_app UPDATE suppressions(reason)",
     "sp_app UPDATE suppressions(source)",
     "sp_app UPDATE users",
@@ -3424,6 +3951,7 @@
     "sp_app UPDATE youtube_quota(refused_at)",
     "sp_app UPDATE youtube_quota(units)",
     "sp_definer DELETE account_cases",
+    "sp_definer DELETE account_news_told",
     "sp_definer DELETE account_sightings",
     "sp_definer DELETE badge_settings",
     "sp_definer DELETE command_hits",
@@ -3451,12 +3979,14 @@
     "sp_definer DELETE support_threads",
     "sp_definer DELETE visit_totals",
     "sp_definer INSERT audit_log",
+    "sp_definer INSERT order_corrections",
     "sp_definer INSERT referral_voids",
     "sp_definer INSERT referrals",
     "sp_definer INSERT users(deleted_at)",
     "sp_definer INSERT users(email)",
     "sp_definer INSERT users(email_normalized)",
     "sp_definer SELECT account_cases",
+    "sp_definer SELECT account_news_told",
     "sp_definer SELECT account_sightings",
     "sp_definer SELECT badge_settings",
     "sp_definer SELECT command_hits",
@@ -3479,10 +4009,12 @@
     "sp_definer SELECT leads",
     "sp_definer SELECT ledger_entries",
     "sp_definer SELECT ledger_entry_groups",
+    "sp_definer SELECT licence_cases",
     "sp_definer SELECT licence_tokens",
     "sp_definer SELECT message_send_attempts",
     "sp_definer SELECT messages",
     "sp_definer SELECT notify_signups",
+    "sp_definer SELECT order_corrections",
     "sp_definer SELECT orders",
     "sp_definer SELECT page_takedowns",
     "sp_definer SELECT play_sessions",
@@ -3514,6 +4046,8 @@
     "sp_definer UPDATE leads(creator_id)",
     "sp_definer UPDATE notify_signups(ip_hmac)",
     "sp_definer UPDATE notify_signups(ip_key_version)",
+    "sp_definer UPDATE orders(attribution)",
+    "sp_definer UPDATE orders(attribution_reasons)",
     "sp_definer UPDATE orders(card_fingerprint)",
     "sp_definer UPDATE orders(device_id)",
     "sp_definer UPDATE orders(ip_country)",

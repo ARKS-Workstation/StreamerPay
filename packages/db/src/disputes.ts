@@ -42,6 +42,8 @@ export async function followDisputes(
     }
     const taken = takenCents(dispute);
     const fees = transactions.map((transaction) => usCents(transaction, transaction.fee));
+    // A fee without any money moving is the one that Stripe takes for an answer (6.7).
+    const forAnswer = transactions.filter(({ amount, fee }) => amount === 0n && fee > 0n);
     const sum = (amounts: bigint[]) => amounts.reduce((total, amount) => total + amount, 0n);
     const stands = {
       status,
@@ -49,6 +51,7 @@ export async function followDisputes(
       taken_cents: taken.toString(),
       fee_cents: sum(fees.filter((fee) => fee > 0n)).toString(),
       fee_returned_cents: (-sum(fees.filter((fee) => fee < 0n))).toString(),
+      counter_fee_cents: sum(forAnswer.map((one) => usCents(one, one.fee))).toString(),
       outcome: outcomeOf(status, taken),
       reason: dispute.reason || null,
       answer_by: dispute.answerBy,
@@ -59,9 +62,11 @@ export async function followDisputes(
         ${tx({ ...about, ...stands, created_at: dispute.createdAt, updated_at: now })}
       ON CONFLICT (stripe_dispute_id) DO UPDATE SET ${tx(stands)}, updated_at = ${now}
       WHERE (disputes.status, disputes.amount_cents, disputes.taken_cents, disputes.fee_cents,
-             disputes.fee_returned_cents, disputes.reason, disputes.answer_by)
+             disputes.fee_returned_cents, disputes.counter_fee_cents, disputes.reason,
+             disputes.answer_by)
         IS DISTINCT FROM (excluded.status, excluded.amount_cents, excluded.taken_cents,
-          excluded.fee_cents, excluded.fee_returned_cents, excluded.reason, excluded.answer_by)
+          excluded.fee_cents, excluded.fee_returned_cents, excluded.counter_fee_cents,
+          excluded.reason, excluded.answer_by)
     `;
     changed ||= written.count > 0;
   }

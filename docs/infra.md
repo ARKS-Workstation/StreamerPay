@@ -18,8 +18,10 @@ against the rules below and prints the connection budget; CI runs it through its
 reaches it rather than a pnpm wrapper; `pnpm infra:check` enforces this. Each checks its settings,
 database CA and keys at start-up and exits if one is missing or malformed.
 
-People reach `web` and `api` on one origin: `/v1`, `/webhooks` and `/chat` go to `api` with their
-path kept, everything else to `web`. The session cookie is host-only (`__Host-`), so the api sees a
+People reach `web` and `api` on one origin: `/v1`, `/webhooks`, `/chat` and `/o` (the stream
+overlay) go to `api` with their path kept, everything else to `web`. No page of the web app starts
+with one of those four, since App Platform does not say whether its rule for `/o` takes `/orders` as
+well; `pnpm infra:check` enforces it. The session cookie is host-only (`__Host-`), so the api sees a
 session only this way. Staging deploys every push to `main`; production deploys only by hand (plan
 3.8).
 `PUBLIC_ORIGIN` is App Platform's `${APP_URL}`, which becomes the custom domain once it is added
@@ -77,13 +79,13 @@ anything, so such a deploy fails without a half-applied migration.
 
 Private Spaces, each with access keys of its own, so that a key opens one bucket only.
 
-| Bucket     | Holds                                                                     | Written by                                                       | Read by                                                                                                           |
-| ---------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| backups    | The weekly dumps for 90 days, and which accounts were closed in that time | the worker (`BACKUPS_*`)                                         | the worker                                                                                                        |
-| crash-logs | The logs that games send after a crash, for 90 days                       | the games, through links that the api signs (`CRASH_LOGS_*`)     | nobody yet                                                                                                        |
-| builds     | Game builds and their signed manifests, under their hash                  | `release-cli`, on a founder's computer (`BUILDS_*`), nobody else | the worker, and players through links that web and api sign; all three have a key that can only read (`BUILDS_*`) |
+| Bucket     | Holds                                                                       | Written by                                                       | Read by                                                                                                           |
+| ---------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| backups    | The weekly dumps for 90 days, and what a restore must not undo (docs/db.md) | the worker (`BACKUPS_*`)                                         | the worker                                                                                                        |
+| crash-logs | The logs that games send after a crash, for 90 days                         | the games, through links that the api signs (`CRASH_LOGS_*`)     | founders, in the console: the web app has a key that can only read (`CRASH_LOGS_*`)                               |
+| builds     | Game builds and their signed manifests, under their hash                    | `release-cli`, on a founder's computer (`BUILDS_*`), nobody else | the worker, and players through links that web and api sign; all three have a key that can only read (`BUILDS_*`) |
 
-- The builds bucket has two keys. No service ever gets the one that may write (docs/secrets.md, "Game builds").
+- The builds bucket has two keys. No service ever gets the one that may write (docs/secrets.md, "Game builds"). The crash-logs bucket has two as well: the api's may write, the web app's may only read.
 - Give the builds bucket a lifecycle rule that aborts multipart uploads left unfinished for 7 days. `release-cli` clears away an upload that fails or is stopped, but not one whose computer lost power, and its parts cost money until they go.
 - Put the rule in `infra/crash-logs-lifecycle.json` on the crash-logs bucket. It deletes each log 90 days after it came, as the Privacy Policy promises (16.6), and nothing else does. Then read it back, and look again after 90 days that the oldest logs are gone:
 

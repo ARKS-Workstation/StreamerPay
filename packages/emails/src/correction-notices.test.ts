@@ -5,10 +5,15 @@ import { describe, expect, it } from 'vitest';
 import {
   codeMovedNotice,
   codeReceivedNotice,
+  nameSales,
   referralGivenNotice,
+  referralReleasedNotice,
   referralTakenNotice,
   referralVoidedNotice,
+  salesCreditedNotice,
+  salesTakenBackNotice,
   type CodeMoved,
+  type NoSale,
   type OnePerson,
 } from './correction-notices';
 import { checkDraft } from './draft-check';
@@ -31,6 +36,8 @@ const told = [
   referralGivenNotice(),
   referralVoidedNotice({ by: 'told', origin }),
 ];
+/** All that somebody had asked for: nothing to object to, and no mistake to report. */
+const released = referralReleasedNotice({ common: ['payout name', 'device', 'internet address'] });
 
 describe('notices about a code or an invite that a founder put right', () => {
   it('a code that is somebody else’s name: why, the new one, and where to swap it (6.7, 6.8)', () => {
@@ -84,6 +91,14 @@ describe('notices about a code or an invite that a founder put right', () => {
     expect(theirs).not.toContain('we decided');
   });
 
+  it('two people after all: what we had asked, and that it holds nothing again (36.21, 36.24)', () => {
+    const { subject, body } = released;
+    expect(subject).toBe('Your referral shares are no longer on hold');
+    expect(body).toContain('have the same payout name, device and internet address.');
+    expect(body).toContain('you’re two different people');
+    expect(body).toContain('the same match won’t hold them again');
+  });
+
   it('a decision says how to object, and the rest whom to tell of a mistake', () => {
     for (const { body } of decided) {
       expect(body).toContain(`write to us at ${origin}/contact`);
@@ -96,12 +111,79 @@ describe('notices about a code or an invite that a founder put right', () => {
   });
 
   it('are plain sentences: nothing left unfilled, no link but ours, our words for an invite', () => {
-    for (const { subject, body } of [...decided, ...told]) {
+    for (const { subject, body } of [...decided, ...told, released]) {
       const text = `${subject}\n${body}`;
       expect(text).not.toMatch(/undefined|null|NaN|Invalid|\{\{|!|\n{3}|\s\s$/);
       expect(text).not.toMatch(/recruit|network|referred|level/i);
       expect(subject.length, subject).toBeLessThanOrEqual(80);
       expect(copyProblems(text)).toEqual([]);
+      const problems = checkDraft(body, { ourHosts: ourHosts({ PUBLIC_ORIGIN: origin }) });
+      expect(problems.filter(({ kind }) => kind === 'link')).toEqual([]);
+    }
+  });
+});
+
+describe('notices about sales that count after all, or do not', () => {
+  const sale = (day: number, game = 'Night Shift') => ({
+    game,
+    paidAt: new Date(Date.UTC(2027, 2, day, 18)),
+  });
+  const WHY: NoSale[] = ['stolen_card', 'software', 'paid_buyer', 'own_purchase'];
+  const taken = (why: NoSale, sales = [sale(4)]) =>
+    salesTakenBackNotice({ ...nameSales(sales), why, origin });
+
+  it('names them as the dashboard does: the game and the day, the first of them first', () => {
+    const first = (sales: ReturnType<typeof sale>[]) =>
+      salesCreditedNotice(nameSales(sales)).body.split('.')[0];
+    expect(first([sale(4)])).toBe(
+      'We had kept back your commission on a sale of Night Shift from Mar 4, 2027',
+    );
+    expect(first([sale(9, 'Hollow Creek'), sale(4), sale(6)])).toBe(
+      'We had kept back your commission on 3 sales: Night Shift from Mar 4, 2027, Night Shift from Mar 6, 2027 and Hollow Creek from Mar 9, 2027',
+    );
+    const many = Array.from({ length: 7 }, (_, day) =>
+      sale(4 + day, day === 6 ? 'Hollow Creek' : undefined),
+    );
+    expect(first(many)).toBe(
+      'We had kept back your commission on 7 sales of Night Shift and Hollow Creek, from Mar 4, 2027 to Mar 10, 2027',
+    );
+    expect(first(Array.from({ length: 7 }, () => sale(4)))).toMatch(
+      /7 sales of Night Shift, from Mar 4, 2027$/,
+    );
+    expect(() => nameSales([])).toThrow(RangeError);
+  });
+
+  it('say why, by which clause, and how to object to it (8.2, 8.6, 27.13, 28)', () => {
+    expect(taken('stolen_card').subject).toBe('We took back the commission on a sale');
+    expect(taken('stolen_card').body).toContain(
+      'It was paid with a stolen card, and orders like that earn no commission (Creator Terms 8.6).',
+    );
+    expect(taken('own_purchase', [sale(4), sale(5)])).toMatchObject({
+      subject: 'We took back the commission on 2 sales',
+      body: expect.stringContaining('We count them as your own purchases') as string,
+    });
+    expect(taken('own_purchase').body).toContain('(Creator Terms 8.2)');
+    for (const why of WHY) {
+      const { kind, body } = taken(why);
+      expect(kind).toBe('review');
+      expect(body).toContain('We never take money from your bank.');
+      expect(body).toContain('If you disagree, tell us');
+    }
+    expect(salesCreditedNotice(nameSales([sale(4)]))).toMatchObject({
+      subject: 'A sale counts for you after all',
+      body: expect.not.stringContaining('disagree') as string,
+    });
+  });
+
+  it('are plain sentences, with no link but ours', () => {
+    for (const { subject, body } of [
+      ...WHY.flatMap((why) => [taken(why), taken(why, [sale(4), sale(5)])]),
+      salesCreditedNotice(nameSales([sale(4)])),
+      salesCreditedNotice(nameSales([sale(4), sale(5)])),
+    ]) {
+      expect(copyProblems(`${subject}\n${body}`)).toEqual([]);
+      expect(`${subject}\n${body}`).not.toMatch(/undefined|null|NaN|Invalid|\{\{|!|\n{3}|\s\s$/);
+      expect(subject.length, subject).toBeLessThanOrEqual(80);
       const problems = checkDraft(body, { ourHosts: ourHosts({ PUBLIC_ORIGIN: origin }) });
       expect(problems.filter(({ kind }) => kind === 'link')).toEqual([]);
     }

@@ -1,10 +1,10 @@
 import type { StoreGamePage } from '@sp/db';
 import { gamePath } from '@sp/domain';
-import { Button, ButtonLink, PrivateText } from '@sp/ui/components';
+import { ButtonLink } from '@sp/ui/components';
 
-import { SIGN_OUT_PATH } from '../lib/paths';
 import { CHECKOUT_STEPS } from './checkout';
 import styles from './checkout.module.css';
+import { TheirEmail, UseAnotherEmail, type SignedIn } from '../sign-in-ui/signed-in';
 
 /**
  * What stands in the place of the steps while nobody can pay: why, that nothing was charged, and
@@ -18,8 +18,8 @@ export function NotOpen({
 }: {
   paused: boolean;
   game: Pick<StoreGamePage, 'slug' | 'title'>;
-  /** The checkout's own address, and who is at it; null for a visitor. */
-  signedIn: { page: string; email: string | null } | null;
+  /** Null for a visitor. */
+  signedIn: SignedIn | null;
 }) {
   return (
     <section
@@ -40,11 +40,7 @@ export function NotOpen({
         {signedIn ? (
           <>
             {' '}
-            You’re signed in as{' '}
-            <strong>
-              <PrivateText value={signedIn.email} label="Your email" />
-            </strong>
-            .
+            You’re signed in as <TheirEmail email={signedIn.email} />.
           </>
         ) : null}
       </p>
@@ -53,14 +49,7 @@ export function NotOpen({
           Back to {game.title}
         </ButtonLink>
       </div>
-      {signedIn ? (
-        <form method="post" action={SIGN_OUT_PATH} className={styles.other}>
-          <input type="hidden" name="returnTo" value={signedIn.page} />
-          <Button type="submit" variant="ghost" size="sm">
-            Use another email
-          </Button>
-        </form>
-      ) : null}
+      {signedIn ? <UseAnotherEmail page={signedIn.page} /> : null}
     </section>
   );
 }

@@ -1,0 +1,243 @@
+/* The library (design 7.2 Library item, 7.3): tokens only (2.5). Breakpoint: md 768px. */
+
+.library {
+  display: grid;
+  gap: var(--sp-space-32);
+  padding-block: var(--sp-space-32) var(--sp-space-64);
+}
+
+.library h1,
+.library h2,
+.library h3,
+.library p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+/* One field and its button, as at the checkout. */
+.signIn {
+  display: grid;
+  grid-template-columns: minmax(0, 480px);
+  justify-content: center;
+  padding-block: var(--sp-space-32) var(--sp-space-64);
+}
+
+.head {
+  display: grid;
+  gap: var(--sp-space-12);
+  max-width: 680px;
+}
+
+.list {
+  display: grid;
+  gap: var(--sp-space-24);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: var(--sp-space-16);
+  align-items: start;
+  padding: var(--sp-space-16);
+  background-color: var(--sp-surface-1);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+}
+
+/* The placeholder has the game's colour, as everywhere (3.3). */
+.thumb {
+  box-sizing: border-box;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  background-color: var(--sp-surface-2);
+  border: 1px solid var(--sp-border);
+  border-block-end: 2px solid var(--sp-game);
+  border-radius: var(--sp-radius-md);
+}
+
+.thumbArt {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.about {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+.name {
+  display: grid;
+  gap: var(--sp-space-4);
+}
+
+.name a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.name a:hover {
+  text-decoration: underline;
+}
+
+.extra {
+  display: grid;
+  gap: var(--sp-space-8);
+}
+
+.howTo summary {
+  width: fit-content;
+  color: var(--sp-text-2);
+  cursor: pointer;
+}
+
+.howTo[open] summary {
+  margin-block-end: var(--sp-space-12);
+}
+
+.download {
+  display: grid;
+  gap: var(--sp-space-12);
+  justify-items: start;
+}
+
+.download p {
+  margin: 0;
+}
+
+/* On a phone it is as wide as the checkout's buttons. */
+@media (max-width: 767.98px) {
+  .download > button {
+    width: 100%;
+  }
+}
+
+/* Nothing to say takes no room. */
+.download p:empty,
+.said:empty {
+  display: none;
+}
+
+.quiet {
+  color: var(--sp-text-2);
+}
+
+.problem {
+  color: var(--sp-danger);
+}
+
+.steps {
+  display: grid;
+  gap: var(--sp-space-12);
+  margin: 0;
+  padding-inline-start: var(--sp-space-24);
+}
+
+.steps li::marker {
+  color: var(--sp-text-2);
+}
+
+.foot {
+  display: grid;
+  gap: var(--sp-space-16);
+  padding-block-start: var(--sp-space-24);
+  border-block-start: 1px solid var(--sp-border);
+}
+
+.ofGame {
+  display: grid;
+  gap: var(--sp-space-8);
+  scroll-margin-block-start: var(--sp-space-96);
+}
+
+.devices {
+  display: grid;
+  gap: var(--sp-space-12);
+}
+
+/* A device's system, under its name. */
+.system {
+  display: block;
+  color: var(--sp-text-2);
+}
+
+/* The refund stands under everything else: the button, and what it takes. */
+.refund {
+  display: grid;
+  gap: var(--sp-space-8);
+  justify-items: start;
+}
+
+/* Its first letter stands where the lines above begin. */
+.refund > button {
+  margin-inline-start: calc(-1 * var(--sp-space-16));
+}
+
+/* In the dialog: what was said, then what can be done. */
+.flow {
+  display: grid;
+  gap: var(--sp-space-12);
+}
+
+.flow p,
+.wrong,
+.paths p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.paths {
+  display: grid;
+  gap: var(--sp-space-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.paths li {
+  display: grid;
+  gap: var(--sp-space-8);
+  justify-items: start;
+}
+
+.wrong {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: var(--sp-space-8);
+  align-items: baseline;
+  color: var(--sp-danger);
+}
+
+.wrong svg {
+  translate: 0 2px;
+}
+
+/* The focus comes here to have the answer read, or when the button is gone. */
+.refund:focus,
+.flow:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+/* The focus comes here when a row is gone; it is a place to read from, not a control. */
+.said:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+@media (min-width: 768px) {
+  .item {
+    grid-template-columns: 160px minmax(0, 1fr);
+    gap: var(--sp-space-32);
+    padding: var(--sp-space-24);
+  }
+
+  .foot {
+    grid-template-columns: auto 1fr;
+    gap: var(--sp-space-48);
+  }
+}

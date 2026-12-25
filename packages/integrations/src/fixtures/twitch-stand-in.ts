@@ -31,6 +31,8 @@ export interface ListedAccount {
   login?: string;
   displayName?: string;
   avatarUrl?: string;
+  /** None unless the test says so. */
+  followers?: number;
 }
 
 /** A live stream, as the test puts it on. */
@@ -41,6 +43,8 @@ export interface ListedStream {
   gameName: string;
   title: string;
   startedAt: Date;
+  /** Twelve unless the test says otherwise. */
+  viewers?: number;
 }
 
 /** A game as Twitch and IGDB have it. */
@@ -150,6 +154,12 @@ export class TwitchStandIn {
         const first = Number(url.searchParams.get('first') ?? 20);
         const data = videos.slice(0, first).map((at) => listedVideo(user, at));
         return answer(200, { data, pagination: {} });
+      }
+      case 'GET channels/followers': {
+        const account = this.accounts.get(url.searchParams.get('broadcaster_id') ?? '');
+        if (!account) return error(400, 'The ID in broadcaster_id is not valid.');
+        // Who they are is for the channel's moderators only.
+        return answer(200, { total: account.followers ?? 0, data: [], pagination: {} });
       }
       case 'POST eventsub/subscriptions':
         return this.create(JSON.parse(String(init.body)) as Record<string, unknown>);
@@ -285,7 +295,7 @@ const listedStream = ([userId, stream]: [string, ListedStream]) => ({
   game_name: stream.gameName,
   type: 'live',
   title: stream.title,
-  viewer_count: 12,
+  viewer_count: stream.viewers ?? 12,
   started_at: written(stream.startedAt),
   language: 'en',
   thumbnail_url: 'https://static-cdn.jtvnw.net/previews-ttv/fixture-{width}x{height}.jpg',

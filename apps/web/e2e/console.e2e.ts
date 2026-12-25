@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type CDPSession, type Page } from '@playwright/test';
 import { issueConsoleInvite } from '@sp/db';
 
-import { PLANNED_SECTIONS } from '../chrome/console-sections';
 import { CONSOLE_NAV } from '../chrome/nav';
 import { expectNoAxeViolations } from './support/axe';
 import { asFounder, E2E_PORT, e2eState, signedIn, withAdmin } from './support/db';
@@ -81,7 +80,7 @@ test('registers through an invite, asks for a second passkey, signs out and back
   await expect(page.getByRole('table', { name: 'Your passkeys' })).toContainText('Laptop');
   await expect(page.getByLabel('Name for the new passkey (optional)')).toBeFocused();
 
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page).toHaveURL(/\/console\/sign-in$/);
   await page.goto('/console/queue');
   await expect(page).toHaveURL(/\/console\/sign-in$/);
@@ -106,7 +105,7 @@ test('registers through an invite, asks for a second passkey, signs out and back
   await expect(page.locator('[data-passkey-notice]')).toHaveCount(0);
 
   // With two passkeys, sign-in goes straight to the queue.
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page).toHaveURL(/\/console\/sign-in$/);
   await press(page.getByRole('button', { name: 'Sign in with a passkey' }));
   await expect(page).toHaveURL(/\/console\/queue$/);
@@ -184,17 +183,12 @@ test('lets only founders with a passkey session in', async ({ browser }) => {
   await founder.close();
 });
 
-test('every sidebar section has its page, or says which task brings it', async ({ browser }) => {
+test('every sidebar section has its page', async ({ browser }) => {
   const context = await asFounder(browser, { viewport: DESKTOP });
   const page = await context.newPage();
   for (const item of CONSOLE_NAV) {
     await page.goto(item.href);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(item.label);
-    if (item.href.replace('/console/', '') in PLANNED_SECTIONS) {
-      await expect(page.locator('main')).toContainText(/Arrives in M\d/);
-    } else {
-      await expect(page.locator('main')).not.toContainText('Arrives in');
-    }
     await expect(page.getByRole('link', { name: item.label })).toHaveAttribute(
       'aria-current',
       'page',
@@ -254,6 +248,65 @@ test('gives another owner a recovery link that registers their new passkey', asy
     `,
   );
   expect(issued).toEqual([expect.objectContaining({ reason: 'Lost their laptop on the train' })]);
+});
+
+test('takes a lost passkey away and signs an owner out everywhere, each with a reason', async ({
+  browser,
+}) => {
+  const page = await newPage(browser);
+  const email = await newOwner(page);
+  await page.goto('/console/account');
+  const mine = page.getByRole('table', { name: 'Your passkeys' });
+  // The only one stays: without it they would not get in again.
+  await expect(mine).toContainText('Add another first');
+  await expect(mine.getByRole('button')).toHaveCount(0);
+
+  const other = await newPage(browser);
+  const theirs = await newOwner(other);
+  await page.reload();
+  const row = page.getByRole('row').filter({ hasText: theirs });
+  await row.getByRole('button', { name: `Sign out everywhere: ${theirs}` }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Their passkeys keep working.');
+  await expectNoAxeViolations(page);
+  await dialog.getByRole('button', { name: 'Sign out everywhere' }).click();
+  await expect(dialog.getByText('Say why, for the audit log.')).toBeVisible();
+  await dialog.getByLabel('Reason').fill('Left it open in a café');
+  await dialog.getByRole('button', { name: 'Sign out everywhere' }).click();
+  await expect(dialog).toHaveCount(0);
+  await other.goto('/console/account');
+  await expect(other).toHaveURL(/\/console\/sign-in/);
+
+  await row.getByRole('button', { name: /^Revoke a passkey/ }).click();
+  await dialog.getByLabel('Reason').fill('Their laptop is gone');
+  await dialog.getByRole('button', { name: 'Revoke the passkey' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row.getByRole('button', { name: /^Revoke a passkey/ })).toHaveCount(0);
+  await other.context().close();
+
+  // Your own sessions end with it, this one too.
+  await page
+    .getByRole('row')
+    .filter({ hasText: `${email} (you)` })
+    .getByRole('button', { name: `Sign out everywhere: ${email}` })
+    .click();
+  await dialog.getByLabel('Reason').fill('To be safe');
+  await dialog.getByRole('button', { name: 'Sign out everywhere' }).click();
+  await expect(page).toHaveURL(/\/console\/sign-in/);
+  await page.context().close();
+  const audited = await withAdmin(
+    (sql) => sql<{ reason: string }[]>`
+      SELECT reason FROM audit_log
+      WHERE action IN ('console.sessions.revoke_all', 'console.passkey.revoke')
+        AND reason IN ('Left it open in a café', 'Their laptop is gone', 'To be safe')
+      ORDER BY at
+    `,
+  );
+  expect(audited.map(({ reason }) => reason)).toEqual([
+    'Left it open in a café',
+    'Their laptop is gone',
+    'To be safe',
+  ]);
 });
 
 test('makes a release token for release-cli, shows it once, and ends it', async ({ browser }) => {
@@ -385,6 +438,9 @@ test('no console page is wider than a phone', async ({ browser }) => {
     '/console/messages/terms',
     '/console/dev/terms?state=ready',
     '/console/dev/terms?state=announced',
+    '/console/messages/terms/privacy',
+    '/console/dev/news?state=ready',
+    '/console/messages/terms/transfer',
     '/console/metrics',
     '/console/switches',
     '/console/games',
@@ -395,7 +451,7 @@ test('no console page is wider than a phone', async ({ browser }) => {
   for (const path of paths) {
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto(path);
-    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: /^Account, / })).toBeVisible();
     // The second is a page at 400% on a desktop screen (WCAG 1.4.10).
     for (const screen of [375, 320]) {

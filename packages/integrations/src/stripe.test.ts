@@ -432,6 +432,85 @@ describe('a refund (plan 5.5, P4)', () => {
   });
 });
 
+describe('the answer to a dispute (plan 6.7)', () => {
+  const evidence = {
+    productDescription: 'Horror game, a video game for computers.',
+    serviceDate: 'October 1, 2027',
+    accessActivityLog: '2027-10-01 09:00  Paid.',
+    refundPolicyDisclosure: 'The policy gives the money back within 14 days.',
+    uncategorizedText: 'Order 1',
+  };
+  const disputed = async (inquiry = false) => {
+    const { id } = await stripe.createCheckout(order());
+    const dispute = standIn.dispute(standIn.pay(id).id, { inquiry });
+    return { dispute, disputeId: dispute.id };
+  };
+  const send = (disputeId: string, stage: 'inquiry' | 'dispute' = 'dispute') =>
+    stripe.answerDispute({ disputeId, stage, evidence });
+
+  it('goes to the bank at once, and only one time, however often it is sent', async () => {
+    const { dispute, disputeId } = await disputed();
+    standIn.loseAnswer(/POST .*disputes/);
+    expect(await send(disputeId)).toBeNull();
+    expect(await send(disputeId)).toBeNull();
+    expect(dispute).toMatchObject({
+      status: 'under_review',
+      evidence: {
+        product_description: evidence.productDescription,
+        service_date: evidence.serviceDate,
+        access_activity_log: evidence.accessActivityLog,
+        refund_policy_disclosure: evidence.refundPolicyDisclosure,
+        uncategorized_text: evidence.uncategorizedText,
+      },
+      evidence_details: { submission_count: 1 },
+    });
+  });
+
+  it('is another one once a bank that only asked takes the money', async () => {
+    const { dispute, disputeId } = await disputed(true);
+    expect(await send(disputeId, 'inquiry')).toBeNull();
+    expect(dispute.status).toBe('warning_under_review');
+    standIn.withdraw(disputeId);
+    expect(await send(disputeId)).toBeNull();
+    expect(dispute).toMatchObject({
+      ...{ status: 'under_review', evidence_details: { submission_count: 2 } },
+    });
+  });
+
+  it('can be that the buyer keeps the money: the dispute is lost at once', async () => {
+    const { dispute, disputeId } = await disputed();
+    expect(await stripe.acceptDispute(disputeId)).toBeNull();
+    expect(dispute.status).toBe('lost');
+  });
+
+  it('comes back with Stripe’s word when it is not taken, and throws when nobody answered', async () => {
+    const { dispute, disputeId } = await disputed();
+    standIn.loseDispute(disputeId);
+    expect(await send(disputeId)).toBe('refused');
+    expect(await stripe.acceptDispute(disputeId)).toBe('refused');
+    expect(await stripe.acceptDispute('du_nobody')).toBe('resource_missing');
+    expect(dispute.evidence_details.submission_count).toBe(0);
+
+    const { disputeId: another } = await disputed();
+    standIn.fail(503, /POST .*disputes/, { retry: false });
+    expect(await refusal(send(another))).toMatchObject({ status: 503 });
+    const wrongKey = stripeClient({ ...standIn.settings, secretKey: 'sk_test_another' });
+    expect(await refusal(wrongKey.acceptDispute(another))).toMatchObject({ status: 401 });
+  });
+
+  it('can cost a fee, which comes without any money moving', async () => {
+    const { disputeId, dispute } = await disputed();
+    standIn.counterFeeCents = 1500;
+    await send(disputeId);
+    standIn.counterFeeCents = 0;
+    const paid = await stripe.payment({ chargeId: String(dispute.charge) });
+    expect(paid?.disputes[0]?.transactions).toMatchObject([
+      { amount: -2699n, fee: 1500n },
+      { amount: 0n, fee: 1500n },
+    ]);
+  });
+});
+
 describe('what Stripe refuses, or does not answer', () => {
   it('says which error it was, and nothing of what was sent', async () => {
     const wrongKey = stripeClient({ ...standIn.settings, secretKey: 'sk_test_another' });
@@ -465,6 +544,32 @@ describe('what Stripe refuses, or does not answer', () => {
     const silent = await refusal(nowhere.checkout(id));
     expect(silent).toMatchObject({ status: null });
     expect(silent.message).toMatch(/^Stripe gave no answer \(\w+\)$/);
+  });
+});
+
+describe('what moved on our balance (plan 5.7)', () => {
+  it('comes page by page, the newest first, all of it or from a moment on', async () => {
+    const own = new StripeStandIn({ clock: () => now });
+    await own.listen();
+    try {
+      const early = Array.from({ length: 120 }, (_, i) => own.accountFee(i + 1).id);
+      now = later(24 * 60 * MINUTE);
+      const late = [own.payout(5000), own.accountFee(7)].map(({ id }) => id);
+      const client = stripeClient(own.settings);
+      const read = async (since: Date | null) => {
+        const pages: string[][] = [];
+        for await (const page of client.balanceTransactions(since)) {
+          pages.push(page.map(({ id }) => id));
+        }
+        return pages;
+      };
+      const all = [...early, ...late].reverse();
+      expect(await read(null)).toEqual([all.slice(0, 100), all.slice(100)]);
+      expect(await read(now)).toEqual([[...late].reverse()]);
+      expect(await read(later(48 * 60 * MINUTE))).toEqual([[]]);
+    } finally {
+      await own.close();
+    }
   });
 });
 

@@ -23,16 +23,19 @@ function Choice({
   type,
   label,
   note,
+  error,
   disabledReason,
   className,
   onClick,
   ...rest
-}: ChoiceText & { type: 'checkbox' | 'radio' } & Omit<
+}: ChoiceText & { type: 'checkbox' | 'radio'; error?: ReactNode } & Omit<
     InputHTMLAttributes<HTMLInputElement>,
     'type'
   >) {
-  const noteId = useId();
+  const id = useId();
   const text = disabledReason ?? note;
+  const noteId = text ? `${id}-note` : null;
+  const errorId = error ? `${id}-error` : null;
   return (
     <span
       className={[styles.choiceWrap, disabledReason ? styles.disabled : '', className ?? '']
@@ -45,7 +48,8 @@ function Choice({
           type={type}
           className={[styles.box, type === 'radio' ? styles.radio : ''].filter(Boolean).join(' ')}
           aria-disabled={disabledReason ? true : undefined}
-          aria-describedby={text ? noteId : undefined}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={[noteId, errorId].filter(Boolean).join(' ') || undefined}
           onClick={(event) => {
             if (disabledReason) event.preventDefault();
             else onClick?.(event);
@@ -54,16 +58,26 @@ function Choice({
         <span className={`t-body ${styles.label}`}>{label}</span>
       </label>
       {/* Outside the label: the note describes the choice, it is not part of its name. */}
-      {text ? (
+      {noteId ? (
         <span id={noteId} className={`t-body-sm ${styles.note}`}>
           {text}
+        </span>
+      ) : null}
+      {errorId ? (
+        <span id={errorId} className={`t-body-sm ${styles.note} ${styles.error}`}>
+          {error}
         </span>
       ) : null}
     </span>
   );
 }
 
-export function Checkbox(props: ChoiceText & Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+export function Checkbox(
+  props: ChoiceText & {
+    /** Why it has to be ticked, once a form was sent without. */
+    error?: ReactNode;
+  } & Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>,
+) {
   return <Choice {...props} type="checkbox" />;
 }
 
@@ -71,24 +85,34 @@ export function Radio(props: ChoiceText & Omit<InputHTMLAttributes<HTMLInputElem
   return <Choice {...props} type="radio" />;
 }
 
-/** Radios under one legend; an error is announced for the whole group. */
+/** Radios under one legend; a note and an error are announced for the whole group. */
 export function RadioGroup({
   legend,
+  note,
   error,
   children,
 }: {
   legend: string;
+  /** Why it is asked, under the legend. */
+  note?: string;
   error?: string;
   children: ReactNode;
 }) {
-  const errorId = useId();
+  const id = useId();
+  const noteId = note ? `${id}-note` : undefined;
+  const errorId = `${id}-error`;
   return (
     <fieldset
       className={styles.group}
-      aria-describedby={error ? errorId : undefined}
+      aria-describedby={[noteId, error && errorId].filter(Boolean).join(' ') || undefined}
       aria-invalid={error ? true : undefined}
     >
       <legend className={`t-label ${styles.legend}`}>{legend}</legend>
+      {noteId ? (
+        <p id={noteId} className={`t-body-sm ${styles.note}`}>
+          {note}
+        </p>
+      ) : null}
       {children}
       {error ? (
         <p id={errorId} className={`t-body-sm ${styles.error}`}>

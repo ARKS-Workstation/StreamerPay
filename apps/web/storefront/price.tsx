@@ -3,19 +3,26 @@ import { formatMoney } from '@sp/ui/format';
 
 import styles from './price.module.css';
 
-/** What a game costs a buyer (plan 5.2 step 2): the list price, or less with a creator code (T9). */
-export interface StorePrice {
+/** A price as a page shows it. */
+export interface ShownPrice {
   /** What is paid, before tax: "$26.99". */
   toPay: string;
   /** The list price, when a code makes it another: "$29.99". */
   list: string | null;
 }
 
+/** What a game costs a buyer (plan 5.2 step 2): the list price, or less with a creator code (T9). */
+export interface StorePrice extends ShownPrice {
+  /** What is paid, in cents. */
+  cents: bigint;
+}
+
 /** The price of a game for a buyer whose code gives `codeDiscountBps`; null without a code. */
 export function storePrice(listPriceCents: bigint, codeDiscountBps: number | null): StorePrice {
   const list = formatMoney(listPriceCents);
-  if (codeDiscountBps === null) return { toPay: list, list: null };
-  return { toPay: formatMoney(discountedPrice(listPriceCents, BigInt(codeDiscountBps))), list };
+  if (codeDiscountBps === null) return { toPay: list, cents: listPriceCents, list: null };
+  const cents = discountedPrice(listPriceCents, BigInt(codeDiscountBps));
+  return { toPay: formatMoney(cents), cents, list };
 }
 
 /**
@@ -27,7 +34,7 @@ export function Price({
   price,
   size,
 }: {
-  price: StorePrice;
+  price: ShownPrice;
   size: 't-mono-xl' | 't-mono-lg' | 't-mono';
 }) {
   return (

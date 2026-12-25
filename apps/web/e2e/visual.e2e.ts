@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 import { E2E_PORT } from './support/db';
-import { emptyQueue, openPage, PAGES, preparePages } from './support/pages';
+import { closePage, openPage, PAGES, preparePages } from './support/pages';
 
 /**
  * Screenshot baselines (UI check 2, docs/PROGRESS.md): every page built so far, at 375px and
@@ -78,8 +78,7 @@ for (const theme of ['dark', 'light'] as const) {
         } catch (error) {
           note(file, error);
         }
-        if (state.queue) await emptyQueue();
-        await page.context().close();
+        await closePage(page, state);
       });
     }
   }

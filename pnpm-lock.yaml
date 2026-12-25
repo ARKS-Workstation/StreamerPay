@@ -77,6 +77,9 @@ importers:
       '@sp/integrations':
         specifier: workspace:*
         version: link:../../packages/integrations
+      '@sp/overlay':
+        specifier: workspace:*
+        version: link:../../packages/overlay
       ajv-formats:
         specifier: ^3.0.1
         version: 3.0.1(ajv@8.20.0)
@@ -99,12 +102,21 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@axe-core/playwright':
+        specifier: ^4.14.1
+        version: 4.14.1(playwright-core@1.63.0)
+      '@playwright/test':
+        specifier: 1.63.0
+        version: 1.63.0
       '@sp/conformance':
         specifier: workspace:*
         version: link:../../sdks/conformance
       '@sp/testing':
         specifier: workspace:*
         version: link:../../packages/testing
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       tsup:
         specifier: ^9.0.0
         version: 9.0.0(postcss@8.5.34)(tsx@4.23.15)(typescript@6.0.3)(yaml@2.9.1)
@@ -398,6 +410,24 @@ importers:
 
   packages/ledger: {}
 
+  packages/overlay:
+    dependencies:
+      '@sp/config':
+        specifier: workspace:*
+        version: link:../config
+      '@sp/domain':
+        specifier: workspace:*
+        version: link:../domain
+      '@sp/ui':
+        specifier: workspace:*
+        version: link:../ui
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+      typebox:
+        specifier: 1.4.8
+        version: 1.4.8
+
   packages/testing:
     dependencies:
       postgres:
@@ -421,6 +451,9 @@ importers:
       '@radix-ui/react-tooltip':
         specifier: ^1.4.4
         version: 1.4.4(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      cmdk:
+        specifier: ^1.1.1
+        version: 1.1.1(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       lucide-react:
         specifier: 1.89.0
         version: 1.89.0(@types/react@19.3.3)(react@19.3.1)
@@ -532,6 +565,27 @@ importers:
         specifier: workspace:*
         version: link:../../packages/testing
 
+  tools/load:
+    dependencies:
+      '@sp/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@sp/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@sp/integrations':
+        specifier: workspace:*
+        version: link:../../packages/integrations
+      '@sp/overlay':
+        specifier: workspace:*
+        version: link:../../packages/overlay
+      '@sp/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      postgres:
+        specifier: ^4.2.0
+        version: 4.2.0
+
   tools/release-cli:
     dependencies:
       '@sp/api-contract':
@@ -553,6 +607,33 @@ importers:
       aws-sdk-client-mock:
         specifier: 4.1.0
         version: 4.1.0
+
+  tools/sim:
+    dependencies:
+      '@sp/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@sp/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@sp/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@sp/emails':
+        specifier: workspace:*
+        version: link:../../packages/emails
+      '@sp/integrations':
+        specifier: workspace:*
+        version: link:../../packages/integrations
+      '@sp/ledger':
+        specifier: workspace:*
+        version: link:../../packages/ledger
+      '@sp/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      postgres:
+        specifier: ^4.2.0
+        version: 4.2.0
 
 packages:
 
@@ -3051,6 +3132,12 @@ packages:
   cliui@9.0.1:
     resolution: {integrity: sha512-k7ndgKhwoQveBL+/1tqGJYNz097I7WOvwbmmU2AR5+magtbjPWQTS1C5vzGkBC8Ym8UWRzfKUzUUqFLypY4Q+w==}
     engines: {node: '>=20'}
+
+  cmdk@1.1.1:
+    resolution: {integrity: sha512-Vsv7kFaXm+ptHDMZ7izaRsP70GgrW9NBNGswt9OZaVBLlE0SNpDq8eu/VGXyF9r7M0azK3Wy7OlYXsuyYLFzHg==}
+    peerDependencies:
+      react: ^18 || ^19 || ^19.0.0-rc
+      react-dom: ^18 || ^19 || ^19.0.0-rc
 
   colord@2.14.1:
     resolution: {integrity: sha512-oAnRdUZtIoONz9y5JZEM/Ogg4m/eYIvpCvzFZIFOPfraLqVYTmevf61yeIhcLq/9EXztGOwF4O36pCu143BqGw==}
@@ -6947,6 +7034,18 @@ snapshots:
       string-width: 7.2.0
       strip-ansi: 7.2.0
       wrap-ansi: 9.0.2
+
+  cmdk@1.1.1(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+    dependencies:
+      '@radix-ui/react-compose-refs': 1.1.7(@types/react@19.3.3)(react@19.3.1)
+      '@radix-ui/react-dialog': 1.3.4(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@radix-ui/react-id': 1.1.6(@types/react@19.3.3)(react@19.3.1)
+      '@radix-ui/react-primitive': 2.2.3(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+    transitivePeerDependencies:
+      - '@types/react'
+      - '@types/react-dom'
 
   colord@2.14.1: {}
 

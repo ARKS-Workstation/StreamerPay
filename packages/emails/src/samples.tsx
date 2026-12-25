@@ -5,22 +5,41 @@ import { ANSWER_DRAFTS } from './answer-drafts';
 import { E1_DRAFT, E2_DRAFT, REPLY_SIGN_IN_DRAFT, type VariantText } from './lead-drafts';
 import { LINK_FIX_DRAFTS, type LinkFixPlatform } from './link-fix-drafts';
 import { newAddressConfirmation } from './new-address';
-import { suspensionNotice, termsNotice, type Notice } from './notices';
+import { plannedEndNotice } from './licence-notices';
+import { policyNotice, suspensionNotice, termsNotice, type Notice } from './notices';
 import { notifyConfirmation } from './notify';
-import { fillSlots, recipientSlotValues, termSlotValues } from './slots';
+import { NO_SALE_DRAFTS, STALL_NEXT_DRAFT, STALL_SOLD_DRAFT } from './nudge-drafts';
+import {
+  launchEmail,
+  playtestInviteWords,
+  playtestMovedWords,
+  playtestOverWords,
+  type LaunchWords,
+} from './playtest';
+import { launchWords } from './launch';
+import { E3_LAUNCH_DRAFT, LAUNCH_CODE_DRAFT, LAUNCH_DRAFT } from './launch-drafts';
+import { E3_PLAYTEST_DRAFT, PLAYTEST_INVITE_DRAFT } from './playtest-drafts';
+import { fillSlots, recipientSlotValues, termSlotValues, type SlotValues } from './slots';
 import { AnswerEmail } from './templates/answer';
+import { BankDetailsEmail } from './templates/bank-details';
 import { CodeEmail } from './templates/code';
 import { ConfirmEmail } from './templates/confirm';
 import { FounderDigestEmail } from './templates/digest';
+import { FirstSaleClearedEmail } from './templates/first-sale-cleared';
+import { LaunchEmail } from './templates/launch';
 import { LeadNote } from './templates/lead-note';
 import { linkFixWords } from './templates/link-fix';
 import { NoteEmail } from './templates/note';
 import { NoticeEmail } from './templates/notice';
-import { nudgeNote } from './templates/nudge';
+import { nudgeNote, type NudgeWords } from './templates/nudge';
 import { PayoutPaidEmail, type SentPayout } from './templates/payout-paid';
+import { RecapEmail, type RecapPart } from './templates/recap';
 import { ReceiptEmail, type ReceiptOrder, type ReceiptWithdrawal } from './templates/receipt';
 import { RefundEmail, type RefundedOrder } from './templates/refund';
+import { RefundDeclinedEmail } from './templates/refund-declined';
 import { RefundFailedEmail } from './templates/refund-failed';
+import { noSaleWords, stallWords, type StallFacts } from './templates/series';
+import { SupportEmail } from './templates/support';
 
 /**
  * One example of each template use, for the snapshot tests and the development previews
@@ -48,11 +67,12 @@ export interface EmailSample {
  * day, so the preview never changes with the calendar) and an example founder's first name; the
  * real one is the approving founder's (M1a.16).
  */
-function leadSample(draft: VariantText, origin: string): ReactElement {
+function leadSample(draft: VariantText, origin: string, own: SlotValues = {}): ReactElement {
   return (
     <LeadNote
       variant={{ ...draft, signature: 'Alex' }}
       values={{
+        ...own,
         ...termSlotValues(),
         ...recipientSlotValues({
           formDate: new Date('2026-11-12T00:00:00Z'),
@@ -91,6 +111,81 @@ function answerSample(origin: string): ReactElement {
   );
 }
 
+/** A founder's answer to a buyer whose game does not start. */
+function supportSample(origin: string): ReactElement {
+  return (
+    <SupportEmail
+      company={SAMPLE_COMPANY}
+      origin={origin}
+      subject="The game doesn’t work (#K7Q2MD)"
+      text={[
+        'Hi,',
+        'Thank you for the crash log: it stops while it loads the first level, because of the graphics driver. Please install the newest one from the maker’s own site and start the game again.',
+        `If that doesn’t help, you can have your money back: ${SAMPLE_ORIGIN}/help/refunds`,
+      ].join('\n\n')}
+      signature="Alex"
+      ourHosts={ourHosts({ PUBLIC_ORIGIN: SAMPLE_ORIGIN })}
+      answers={'It stops at the loading screen, every time.\nWindows 11, GeForce GTX 1060.'}
+    />
+  );
+}
+
+/** That we plan to end somebody's licence, as a founder sends it from their page. */
+function licenceSample(origin: string): ReactElement {
+  const { subject, body } = plannedEndNotice({
+    ...{ game: 'Horror', breach: 'copies', paused: false, bought: true, origin: SAMPLE_ORIGIN },
+    facts: 'The copy with your order number was uploaded to a file site on March 1.',
+    endsOn: new Date('2027-03-17T00:00:00Z'),
+  });
+  return (
+    <SupportEmail
+      company={SAMPLE_COMPANY}
+      origin={origin}
+      subject={`${subject} (#K7Q2MD)`}
+      text={body}
+      signature="Alex"
+      ourHosts={ourHosts({ PUBLIC_ORIGIN: SAMPLE_ORIGIN })}
+      answers={null}
+      notice
+    />
+  );
+}
+
+/** A nudge as it goes out. */
+const nudgeSample = (words: NudgeWords, origin: string): ReactElement => (
+  <NoteEmail
+    {...nudgeNote(words, {
+      company: SAMPLE_COMPANY,
+      origin,
+      unsubscribeUrl: `${origin}/unsubscribe?t=sample-unsubscribe-token`,
+    })}
+  />
+);
+
+/** What a streamer pastes in their chat about a game, as code writes it. */
+const chatSample = (game: string, slug: string, origin: string): string =>
+  `Get ${game} for less with code MAYA. I earn a commission when you buy with my code.\n${origin}/games/${slug}?code=MAYA&s=chat`;
+
+/** The email about a series that stopped (draft): one with sales, and one without. */
+const stallSample = (facts: Pick<StallFacts, 'sales' | 'cents'>, origin: string): ReactElement =>
+  nudgeSample(
+    stallWords(
+      { ...(facts.sales > 0 ? STALL_SOLD_DRAFT : STALL_NEXT_DRAFT), signature: 'Alex' },
+      { ...facts, game: sampleGame, nextGame: 'Cozy', text: chatSample('Cozy', 'cozy', origin) },
+      { origin },
+    ),
+    origin,
+  );
+
+/** The email after three streams without a sale (draft), with the first tip. */
+const noSaleSample = (origin: string): ReactElement => {
+  const [draft] = NO_SALE_DRAFTS;
+  if (!draft) throw new Error('there is a first draft');
+  const text = chatSample(sampleGame, 'horror', origin);
+  const wording = { ...draft, signature: 'Alex' };
+  return nudgeSample(noSaleWords(wording, { checked: 3, working: 2, text }, { origin }), origin);
+};
+
 /** The email about a missing link (draft), with the text to paste as code writes it. */
 function linkFixSample(platform: LinkFixPlatform, title: string, origin: string): ReactElement {
   const id = platform === 'youtube' ? 'sample-video' : 'sample-stream';
@@ -103,13 +198,33 @@ function linkFixSample(platform: LinkFixPlatform, title: string, origin: string)
     },
     { origin, ourHosts: ourHosts({ PUBLIC_ORIGIN: SAMPLE_ORIGIN }) },
   );
+  return nudgeSample(words, origin);
+}
+
+const sampleGame = 'Horror';
+const samplePlaytest = { game: sampleGame, endsAt: new Date('2027-03-21T18:00:00Z') };
+const sampleMoment = (origin: string) => ({
+  now: new Date('2027-03-01T09:00:00Z'),
+  libraryUrl: `${origin}/library`,
+});
+
+/** News of a game as a Launch; a game has no picture of its own until its art is there. */
+function launchSample(words: LaunchWords, origin: string, picture = false): ReactElement {
+  const keyArt = picture
+    ? // Any picture of ours: a game's own is in the `assets` bucket.
+      { url: `${origin}/apple-icon.png`, alt: 'Horror: a hall with one lamp' }
+    : null;
   return (
-    <NoteEmail
-      {...nudgeNote(words, {
-        company: SAMPLE_COMPANY,
-        origin,
-        unsubscribeUrl: `${origin}/unsubscribe?t=sample-unsubscribe-token`,
-      })}
+    <LaunchEmail
+      {...launchEmail(
+        words,
+        { game: samplePlaytest.game, keyArt },
+        {
+          company: SAMPLE_COMPANY,
+          origin,
+          unsubscribeUrl: `${origin}/unsubscribe?t=sample-unsubscribe-token`,
+        },
+      )}
     />
   );
 }
@@ -172,6 +287,26 @@ const samplePayout: SentPayout = {
   referralCents: 635n,
   takenBackCents: -762n,
 };
+
+/** One sale, one that came later, and one on the two streams before: the three in the bar. */
+const sampleRecap: RecapPart = {
+  ...{ platform: 'twitch', name: 'Night two', nothing: null, money: 'Pending' },
+  ...{ sales: 1, cents: 762n, notes: ['1 more sale came later, through its own link.'] },
+  average: { streams: 2, sales: 0.5, cents: 381n },
+};
+
+/** What every sample of the recap has. */
+const recapSample = (origin: string) => ({
+  company: SAMPLE_COMPANY,
+  origin,
+  bar: {
+    label: '1 more Horror sale to your payout',
+    facts: ['oldest sale turns 30 days on Feb 18, 2027'],
+    ...{ cleared: 0, total: 91, clearedCents: 0n, pendingCents: 2286n, minimumCents: 2500n },
+  },
+  dashboardUrl: `${origin}/dashboard`,
+  unsubscribeUrl: `${origin}/unsubscribe?t=sample-unsubscribe-token`,
+});
 
 /** What a streamer sends with their invite link; the worker takes it from the text kit. */
 const sampleInvite = (origin: string): string =>
@@ -236,6 +371,18 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       draft: true,
     },
     {
+      name: 'lead-e3',
+      description: 'E3, the third and last lead email, at the first playtest (draft), as a Note.',
+      element: leadSample(E3_PLAYTEST_DRAFT, origin, { game: samplePlaytest.game }),
+      draft: true,
+    },
+    {
+      name: 'lead-e3-launch',
+      description: 'E3 for leads who had none at a playtest, at a launch (draft), as a Note.',
+      element: leadSample(E3_LAUNCH_DRAFT, origin, { game: sampleGame }),
+      draft: true,
+    },
+    {
       name: 'lead-reply',
       description: 'The answer to a lead who wants in (draft), as a Note.',
       element: leadSample(REPLY_SIGN_IN_DRAFT, origin),
@@ -245,6 +392,16 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       name: 'answer',
       description: 'A founder’s answer to a question someone wrote back with.',
       element: answerSample(origin),
+    },
+    {
+      name: 'support',
+      description: 'A founder’s answer to somebody who wrote to support.',
+      element: supportSample(origin),
+    },
+    {
+      name: 'licence-planned-end',
+      description: 'We plan to end a licence: why, how to put it right, and until when.',
+      element: licenceSample(origin),
     },
     {
       name: 'note-lead',
@@ -279,6 +436,102 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       name: 'link-fix-stream',
       description: 'A stream whose link nobody used (draft), as a Note with the text to paste.',
       element: linkFixSample('twitch', 'First night in the Horror game', origin),
+      draft: true,
+    },
+    {
+      name: 'playtest-invite',
+      description: 'Launch: a playtest that a creator has the build of (draft).',
+      element: launchSample(
+        playtestInviteWords(PLAYTEST_INVITE_DRAFT, samplePlaytest, sampleMoment(origin)),
+        origin,
+      ),
+      draft: true,
+    },
+    {
+      name: 'playtest-moved',
+      description: 'Launch: the end of a playtest has moved, with the game’s key art.',
+      element: launchSample(
+        playtestMovedWords(
+          {
+            game: samplePlaytest.game,
+            endsAt: new Date('2027-03-28T18:00:00Z'),
+            toldEnd: samplePlaytest.endsAt,
+          },
+          sampleMoment(origin),
+        ),
+        origin,
+        true,
+      ),
+    },
+    {
+      name: 'notice-privacy',
+      description:
+        'Notice of a new Privacy Policy, for somebody who has an account and is no creator.',
+      element: (
+        <NoticeEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          dashboardUrl={null}
+          {...policyNotice({
+            startsOn: new Date('2027-03-01T00:00:00Z'),
+            whatIsNew: 'Another company sends our emails, so it gets your email address.',
+            why: 'It is in the EU, and the one we have now is not.',
+            origin: SAMPLE_ORIGIN,
+          })}
+          ourHosts={ourHosts({ PUBLIC_ORIGIN: SAMPLE_ORIGIN })}
+        />
+      ),
+    },
+    {
+      name: 'playtest-over',
+      description: 'Launch: a playtest that ended sooner than its creators were told.',
+      element: launchSample(
+        playtestOverWords(
+          { game: samplePlaytest.game, endsAt: new Date('2027-03-10T09:30:00Z') },
+          sampleMoment(origin),
+        ),
+        origin,
+      ),
+    },
+    {
+      name: 'stall-sold',
+      description:
+        'A series that stopped (draft): what it brought the streamer, and the next game.',
+      element: stallSample({ sales: 3, cents: 2286n }, origin),
+      draft: true,
+    },
+    {
+      name: 'stall-next',
+      description: 'A series that stopped without a sale (draft): the next game alone.',
+      element: stallSample({ sales: 0, cents: 0n }, origin),
+      draft: true,
+    },
+    {
+      name: 'no-sale',
+      description: 'Three streams without a sale (draft): a look at the links, and a tip.',
+      element: noSaleSample(origin),
+      draft: true,
+    },
+    {
+      name: 'launch-code',
+      description: 'Launch: a game is out, with the code of the streamer who brought them (draft).',
+      element: launchSample(
+        launchWords(
+          LAUNCH_CODE_DRAFT,
+          { game: sampleGame, code: 'MAYA' },
+          `${origin}/games/horror?code=MAYA`,
+        ),
+        origin,
+      ),
+      draft: true,
+    },
+    {
+      name: 'launch',
+      description: 'Launch: a game is out, for somebody whom no streamer brought (draft).',
+      element: launchSample(
+        launchWords(LAUNCH_DRAFT, { game: sampleGame, code: null }, `${origin}/games/horror`),
+        origin,
+      ),
       draft: true,
     },
     {
@@ -447,6 +700,102 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       ),
     },
     {
+      name: 'first-sale-cleared',
+      description: 'Numbers: the first sale that cleared, with its launch boost and the invite.',
+      element: (
+        <FirstSaleClearedEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          sale={{ game: 'Horror', commissionCents: 762n, boostCents: 508n, cents: 1270n }}
+          bar={{
+            ...{ label: '1 more Horror sale to your payout', cleared: 50, total: 81 },
+            facts: ['2 of 3 different buyers', 'oldest sale turns 30 days on Feb 18, 2027'],
+            ...{ clearedCents: 1270n, pendingCents: 762n, minimumCents: 2500n },
+          }}
+          dashboardUrl={`${origin}/dashboard/money`}
+          invite={{ message: sampleInvite(origin) }}
+        />
+      ),
+    },
+    {
+      name: 'bank-details',
+      description: 'Numbers: money is pending, and we have no bank details to send it to.',
+      element: (
+        <BankDetailsEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          money={{ pendingCents: 762n, clearedCents: 0n }}
+          bar={{
+            ...{ label: '3 more Horror sales to your payout', cleared: 0, total: 30 },
+            facts: ['1 of 3 different buyers', 'oldest sale turns 30 days on Feb 18, 2027'],
+            ...{ clearedCents: 0n, pendingCents: 762n, minimumCents: 2500n },
+          }}
+          detailsUrl={`${origin}/dashboard/settings/payout-details`}
+        />
+      ),
+    },
+    {
+      name: 'bank-details-cleared',
+      description: 'Numbers: the same, once enough has cleared for a payout.',
+      element: (
+        <BankDetailsEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          money={{ pendingCents: 762n, clearedCents: 3810n }}
+          bar={{
+            label: 'You’re set for the Mar 1, 2027 batch once we have your bank details',
+            ...{ facts: [], cleared: 152, total: 182 },
+            ...{ clearedCents: 3810n, pendingCents: 762n, minimumCents: 2500n },
+          }}
+          detailsUrl={`${origin}/dashboard/settings/payout-details`}
+        />
+      ),
+    },
+    {
+      name: 'recap',
+      description: 'Numbers: the recap of a stream that sold something, with its averages.',
+      element: <RecapEmail {...recapSample(origin)} recaps={[sampleRecap]} links={[]} />,
+    },
+    {
+      name: 'recap-nothing',
+      description: 'Numbers: the recap of a stream without a sale, on which the link was missing.',
+      element: (
+        <RecapEmail
+          {...recapSample(origin)}
+          recaps={[
+            {
+              ...{ ...sampleRecap, name: 'Night three', sales: 0, cents: 0n, notes: [] },
+              nothing: 'No sales from this one yet. Sales can arrive for days after a stream.',
+            },
+          ]}
+          links={[
+            {
+              ...{ platform: 'twitch', title: 'Night three' },
+              text: `Get 10% off Horror with my code: ${origin}/games/horror?code=MAYA`,
+            },
+          ]}
+        />
+      ),
+    },
+    {
+      name: 'recap-several',
+      description: 'Numbers: one recap of a stream and a video of the same day.',
+      element: (
+        <RecapEmail
+          {...recapSample(origin)}
+          recaps={[
+            {
+              ...{ platform: 'youtube', name: 'Horror, part four', money: 'Pending', notes: [] },
+              nothing: 'No sales from this one yet. Sales can arrive for days after a video.',
+              ...{ sales: 0, cents: 0n, average: null },
+            },
+            sampleRecap,
+          ]}
+          links={[]}
+        />
+      ),
+    },
+    {
       name: 'receipt',
       description: 'Receipt: a purchase with a streamer’s code, with the game’s picture.',
       element: (
@@ -515,6 +864,11 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       element: refundSample(origin, { cause: 'fraud_warning' }),
     },
     {
+      name: 'refund-account-deleted',
+      description: 'Refund: the payment came after the buyer had deleted their account.',
+      element: refundSample(origin, { cause: 'account_deleted' }),
+    },
+    {
       name: 'refund-failed',
       description: 'Refund: the buyer’s bank sent it back.',
       element: (
@@ -523,6 +877,25 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
           origin={origin}
           refund={sampleRefund(origin, { keepsGame: true })}
           libraryUrl={`${origin}/library`}
+        />
+      ),
+    },
+    {
+      name: 'refund-declined',
+      description: 'A refund request that a founder declined, with the reason.',
+      element: (
+        <RefundDeclinedEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          refund={{
+            id: sampleOrder(origin).id,
+            game: sampleOrder(origin).game,
+            capsuleUrl: null,
+            askedAt: new Date('2027-04-20T20:05:00Z'),
+            why: 'The game’s own records show 31 hours of play since March, on two computers and without a crash. Version 1.0.3 fixes the save problem that you wrote about.',
+          }}
+          libraryUrl={`${origin}/library`}
+          rightsUrl={`${origin}/terms/buyer#s23`}
         />
       ),
     },

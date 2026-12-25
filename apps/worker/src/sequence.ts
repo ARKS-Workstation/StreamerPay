@@ -1,4 +1,4 @@
-import { E2_AFTER_E1_DAYS } from '@sp/config';
+import { E2_AFTER_E1_DAYS, E3_AFTER_E2_DAYS, E3_PER_HOUR } from '@sp/config';
 import {
   approvedSequenceVariants,
   autoPauseWaves,
@@ -8,7 +8,11 @@ import {
   waveTime,
   type AutoPause,
   dueSequenceLeads,
+  E3_STEPS,
   markLeadInSequence,
+  newsForLeads,
+  noteLaunchMail,
+  notePlaytestMail,
   queueMessage,
   SEQUENCE_PROBE_MINUTES,
   SEQUENCE_STEP_ATTEMPTS,
@@ -16,25 +20,26 @@ import {
   sequenceStepGate,
   waitingSequenceLeads,
   type Alerter,
-  type DatedStep,
   type DueInput,
+  type SequenceStep,
   type SequenceVariant,
   type TransactionalQueue,
 } from '@sp/db';
-import { slotsIn, termSlotValues } from '@sp/emails';
+import { newsSlots, slotsIn, termSlotValues } from '@sp/emails';
 import type postgres from 'postgres';
 
 import { defineJob } from './jobs';
 
 /**
  * The pre-engagement sequence (plan 11.2, T31, P21). Every minute this job queues the emails that
- * are due: E2 four days after a lead's E1 was sent, and E1 to each lead whose wave has started. It
- * never queues E3, which waits for the first playtest or the launch (M3a.25), and never queues
- * anything for a lead whose sequence has stopped (engagement, sign-up, unsubscribe, bounce,
- * complaint, "not a streamer"), or whose reply still waits for what follows from it (11.3); the
- * send job checks that again as it sends. The `lead_waves` kill switch holds every step while it is
- * off, and a wave whose bounces or complaints pass their limit pauses itself and alerts the
- * founders (P21), its leads held until a founder resumes it.
+ * are due: E2 four days after a lead's E1 was sent, E1 to each lead whose wave has started, and E3
+ * once there is news: a game on sale, or a playtest that a founder has us tell people of. Every lead who
+ * had E2 is due that at once, so it goes to `E3_PER_HOUR` an hour. It never queues anything
+ * for a lead whose sequence has stopped (engagement, sign-up, unsubscribe, bounce, complaint, "not a
+ * streamer"), or whose reply still waits for what follows from it (11.3); the send job checks that
+ * again as it sends. The `lead_waves` kill switch holds every step while it is off, and a wave whose
+ * bounces or complaints pass their limit pauses itself and alerts the founders (P21), its leads held
+ * until a founder resumes it.
  */
 
 export const SEQUENCE_TICK_JOB = 'sequence-tick';
@@ -55,7 +60,7 @@ export interface SequenceDeps {
 
 export interface QueuedStep {
   leadId: string;
-  step: DatedStep;
+  step: SequenceStep;
   attempt: number;
   variantId: string;
   messageId: string;
@@ -66,17 +71,23 @@ export interface TickResult {
   paused: boolean;
   queued: QueuedStep[];
   /** Leads due a step that no approved variant of it can be filled for. */
-  waiting: Record<DatedStep, number>;
-  /** Steps held: a batch still on its way, or a failure until a probe goes out (`sequenceStepGate`). */
-  held: DatedStep[];
+  waiting: Record<SequenceStep, number>;
+  /**
+   * Steps held: a batch still on its way, as many as an hour takes, or a failure until a probe goes
+   * out (`sequenceStepGate`).
+   */
+  held: SequenceStep[];
   /** Waves that paused themselves on this run (bounces or complaints past their limit). */
   wavesPaused: AutoPause[];
 }
 
-const STEP_NAME = { 1: 'E1', 2: 'E2' } as const;
+const STEP_NAME = { 1: 'E1', 2: 'E2', 3: 'E3' } as const;
+
+/** Whose wordings the dated steps send, by their step in `message_variants`. E3's go by its news. */
+const WORDINGS = { 1: 'e1', 2: 'e2' } as const;
 
 /** The alert raised while leads wait for a variant of a step (plan 3.8). */
-export const waitingAlertKey = (step: DatedStep) => `sequence_waiting:e${step}`;
+export const waitingAlertKey = (step: SequenceStep) => `sequence_waiting:e${step}`;
 
 /** An approved variant that a lead can be sent, and what it needs from them beyond the terms. */
 export interface UsableVariant {
@@ -85,8 +96,12 @@ export interface UsableVariant {
 }
 
 /** Leaves out a variant with a slot no lead has (a ledger slot), which is never sent. */
-export function usableVariants(variants: readonly SequenceVariant[]): UsableVariant[] {
-  const termKeys = new Set(Object.keys(termSlotValues()));
+export function usableVariants(
+  variants: readonly SequenceVariant[],
+  /** Slots that the step fills for every lead. */
+  own: readonly string[] = [],
+): UsableVariant[] {
+  const termKeys = new Set([...Object.keys(termSlotValues()), ...own]);
   return variants.flatMap((variant): UsableVariant[] => {
     const needs = new Set(
       [variant.subject, variant.preheader, variant.body]
@@ -121,11 +136,12 @@ export async function runSequenceTick(deps: SequenceDeps, requestId: string): Pr
   const due: DueInput = {
     now,
     e2AfterE1Days: E2_AFTER_E1_DAYS,
+    e3AfterE2Days: E3_AFTER_E2_DAYS,
     maxAttempts: SEQUENCE_STEP_ATTEMPTS,
   };
   const result = await deps.sql.begin(async (tx): Promise<TickResult> => {
-    const waiting: Record<DatedStep, number> = { 1: 0, 2: 0 };
-    const held: DatedStep[] = [];
+    const waiting: Record<SequenceStep, number> = { 1: 0, 2: 0, 3: 0 };
+    const held: SequenceStep[] = [];
     // A wave whose bounces or complaints have passed their limit pauses before anything more of
     // it is queued (P21); bounces from earlier sends still count while the switch is off.
     const wavesPaused = await autoPauseWaves(tx, now);
@@ -134,12 +150,22 @@ export async function runSequenceTick(deps: SequenceDeps, requestId: string): Pr
     `;
     if (!waves?.is_on) return { paused: true, queued: [], waiting, held, wavesPaused };
 
-    const variants = await approvedSequenceVariants(tx, ['e1', 'e2']);
+    const news = await newsForLeads(tx, now);
+    const wordings = { ...WORDINGS, 3: news && E3_STEPS[news.about] };
+    const variants = await approvedSequenceVariants(
+      tx,
+      Object.values(wordings).filter((step) => step !== null),
+    );
     const queued: QueuedStep[] = [];
     // E2 first: those leads are mid-sequence and their day is set. Each step has its own batch,
-    // so neither can use up the other's.
-    for (const step of [2, 1] as const) {
-      const usable = usableVariants(variants.filter((v) => v.step === `e${step}`));
+    // so none can use up another's.
+    for (const step of [2, 1, 3] as const) {
+      const wording = wordings[step];
+      if (!wording) continue;
+      const usable = usableVariants(
+        variants.filter((v) => v.step === wording),
+        newsSlots(wording),
+      );
       // Leads no variant fits are counted, not read: they never hold up the leads behind them.
       if (usable.length === 0) {
         waiting[step] = await waitingSequenceLeads(tx, step, { ...due, only: 'all' });
@@ -153,6 +179,7 @@ export async function runSequenceTick(deps: SequenceDeps, requestId: string): Pr
         now,
         probeMinutes: SEQUENCE_PROBE_MINUTES,
         batch,
+        ...(step === 3 ? { perHour: E3_PER_HOUR } : {}),
       });
       if (gate.state === 'held') {
         held.push(step);
@@ -181,6 +208,10 @@ export async function runSequenceTick(deps: SequenceDeps, requestId: string): Pr
           requestId,
         });
         if (step === 1) await markLeadInSequence(tx, lead.leadId);
+        if (step === 3 && news) {
+          const note = news.about === 'launch' ? noteLaunchMail : notePlaytestMail;
+          await note(tx, { messageId: message.id, gameId: news.gameId });
+        }
         pick.uses += 1;
         queued.push({
           leadId: lead.leadId,
@@ -226,7 +257,7 @@ export async function runSequenceTick(deps: SequenceDeps, requestId: string): Pr
   // Alerts after the commit, from counts of every waiting lead, not only this run's batch: the
   // founders hear once while leads wait, and again only if it recurs.
   if (!result.paused) {
-    for (const step of [1, 2] as const) {
+    for (const step of [1, 2, 3] as const) {
       const count = result.waiting[step];
       if (count > 0) {
         await deps.alerter.raise({
@@ -261,6 +292,7 @@ export const sequenceTickJob = (deps: SequenceDeps) =>
           paused: result.paused,
           e1: result.queued.filter((q) => q.step === 1).length,
           e2: result.queued.filter((q) => q.step === 2).length,
+          e3: result.queued.filter((q) => q.step === 3).length,
           waiting: result.waiting,
           held: result.held,
           wavesPaused: result.wavesPaused.map((w) => w.waveId),

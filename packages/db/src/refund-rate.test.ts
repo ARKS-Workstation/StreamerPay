@@ -1,0 +1,97 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import type { SeededOrder, SeededStreamer } from './fixtures';
+import { codeRefunds } from './refund-rate';
+import { useSales } from './test-sales';
+
+/** Alerts are off for a code with too many refunds (plan 13, P28, T54; Creator Terms 21.3). */
+describe('the share of refunds of a code', () => {
+  const sales = useSales();
+  let maya: SeededStreamer;
+  let first: SeededOrder;
+
+  beforeEach(async () => {
+    sales.later(400);
+    maya = await sales.streamer();
+    first = await sales.sale({ code: maya.code });
+  });
+
+  const events = async () => {
+    const [row] = await sales.sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM sale_events WHERE creator_id = ${maya.creatorId}
+    `;
+    return row?.n;
+  };
+  /** How many alerts another sale with the code gives. */
+  const alertsOfOneMore = async (code = maya.code) => {
+    const before = (await events()) ?? 0;
+    const order = await sales.sale({ code });
+    expect(await sales.sums(order)).toMatchObject({ [maya.creatorId]: 762 });
+    return ((await events()) ?? 0) - before;
+  };
+  const daysAgo = (days: number) => ({
+    paid_at: new Date(sales.now.getTime() - days * 86_400_000).toISOString(),
+  });
+  const refunded = { status: 'refunded' };
+
+  it('more than 15% of at least 20 orders: the sale counts, and shows nowhere', async () => {
+    expect(await events()).toBe(1);
+    // 4 of 19, and the next is the 20th: 20%.
+    await sales.like(first, 14);
+    await sales.like(first, 4, refunded);
+    expect(await codeRefunds(sales.app, maya.creatorId, sales.now)).toEqual([
+      { code: maya.code, orders: 19, refunded: 4, alertsOff: false },
+    ]);
+    expect(await alertsOfOneMore()).toBe(0);
+    expect(await codeRefunds(sales.app, maya.creatorId, sales.now)).toEqual([
+      { code: maya.code, orders: 20, refunded: 4, alertsOff: true },
+    ]);
+    // Six more, and with the next it is 4 of 27: they are back.
+    await sales.like(first, 6);
+    expect(await alertsOfOneMore()).toBe(1);
+  });
+
+  it('exactly 15% is not more than that, and a part that went back is no refund', async () => {
+    await sales.like(first, 14);
+    await sales.like(first, 1, { status: 'partially_refunded' });
+    await sales.like(first, 3, refunded);
+    expect(await alertsOfOneMore()).toBe(1);
+  });
+
+  it('counts the last 30 days, and the last 20 orders if there were fewer in them', async () => {
+    // Of the last 30 days there are 41 with the next one, and 6 of them were refunded.
+    await sales.like(first, 6, { ...refunded, ...daysAgo(29) });
+    await sales.like(first, 33, daysAgo(20));
+    await sales.like(first, 20, { ...refunded, ...daysAgo(31) });
+    expect(await alertsOfOneMore()).toBe(1);
+    await sales.like(first, 1, refunded);
+    expect(await alertsOfOneMore()).toBe(0);
+  });
+
+  it('goes back as far as it takes for 20 orders', async () => {
+    await sales.like(first, 14, daysAgo(200));
+    await sales.like(first, 4, { ...refunded, ...daysAgo(250) });
+    // The four are among the last 20, however old they are.
+    expect(await alertsOfOneMore()).toBe(0);
+    await sales.like(first, 3, daysAgo(100));
+    // Now three of them are not.
+    expect(await alertsOfOneMore()).toBe(1);
+  });
+
+  it('is about one code: another of the same streamer goes on', async () => {
+    await sales.like(first, 10);
+    await sales.like(first, 10, refunded);
+    expect(await alertsOfOneMore()).toBe(0);
+    const code = `${maya.code}2`;
+    await sales.sql`
+      INSERT INTO creator_codes (creator_id, code, is_primary)
+      VALUES (${maya.creatorId}, ${code}, false)
+    `;
+    expect(await alertsOfOneMore(code)).toBe(1);
+    const both = await codeRefunds(sales.app, maya.creatorId, sales.now);
+    expect(both.map(({ code: one, alertsOff }) => [one, alertsOff])).toEqual([
+      [maya.code, true],
+      [code, false],
+    ]);
+  });
+});

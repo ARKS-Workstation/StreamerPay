@@ -30,8 +30,12 @@ type Sql = postgres.Sql | postgres.TransactionSql;
 /** Who the audit log names when the rule decides. */
 export const QUEUE_RULE_ACTOR = 'system:founder_queue';
 
+/** The resolution of an item that ended because what it was about is right again (0220). */
+const CLEARED = 'cleared';
+
 export interface QueueOutcome {
-  by: 'founder' | 'rule';
+  /** `itself`: nobody decided, since what was found by comparing the books is right again. */
+  by: 'founder' | 'rule' | 'itself';
   /** The deciding founder's address, while their account exists. */
   founderEmail: string | null;
   decision: string;
@@ -62,7 +66,7 @@ interface ItemRow {
   created_at: Date;
   default_action: string | null;
   default_at: Date | null;
-  status: 'open' | 'resolved' | 'defaulted';
+  status: 'open' | 'resolved' | 'defaulted' | 'cleared';
   resolution: string | null;
   resolved_at: Date | null;
   resolver_email: string | null;
@@ -71,6 +75,8 @@ interface ItemRow {
 /** A resolution is the decision's name, and its choice after a colon when it asks one. */
 const resolutionOf = (decision: string, choice: string | null) =>
   choice === null ? decision : `${decision}:${choice}`;
+
+const DECIDED_BY = { resolved: 'founder', defaulted: 'rule', cleared: 'itself' } as const;
 
 const toItem = (row: ItemRow): QueueItem => {
   const [decision = '', choice = null] = (row.resolution ?? '').split(':');
@@ -89,7 +95,7 @@ const toItem = (row: ItemRow): QueueItem => {
       row.status === 'open' || !row.resolved_at
         ? null
         : {
-            by: row.status === 'resolved' ? 'founder' : 'rule',
+            by: DECIDED_BY[row.status],
             founderEmail: row.resolver_email,
             decision,
             choice,
@@ -124,6 +130,14 @@ export async function liveEvidence(
   return (await kinds[item.kind].detail?.(sources, splitSubject(item.subject)[1])) ?? [];
 }
 
+/** How far there is to read about an item now (`QueueKind.readUpTo`); null for most kinds. */
+export const readUpTo = async (
+  sql: Sql,
+  item: Pick<QueueItem, 'kind' | 'subject'>,
+  kinds: QueueKinds = QUEUE_KINDS,
+): Promise<string | null> =>
+  (await kinds[item.kind].readUpTo?.(sql, splitSubject(item.subject)[1])) ?? null;
+
 /**
  * What a founder starts the email from that a decision on this item sends (`QueueDecision.letter`),
  * by the decision's name; null when no decision sends one, or nobody is left to write to.
@@ -151,7 +165,9 @@ export type QueueErrorCode =
   | 'reason_needed'
   | 'choice_needed'
   /** The decision sends an email that the founder writes, and there was none. */
-  | 'letter_needed';
+  | 'letter_needed'
+  /** There is more to read than the founder had seen (`QueueKind.readUpTo`). */
+  | 'more_to_read';
 
 /** A decision the queue does not take; nothing was changed. */
 export class QueueError extends Error {
@@ -238,6 +254,7 @@ async function decide(
     does: QueueDecision<unknown>;
     choice: string | null;
     letter?: LetterToSend | null;
+    reason?: string | null;
   },
   by: { founderId: string | null; at: Date },
 ) {
@@ -258,6 +275,7 @@ async function decide(
     choice: decision.choice,
     founderId: by.founderId,
     letter: decision.letter ?? null,
+    reason: decision.reason ?? null,
     now: by.at,
   });
   return {
@@ -283,6 +301,11 @@ export interface FounderDecision {
   /** The email, for a decision that sends one. */
   letter?: LetterToSend | null;
   reason?: string | null;
+  /**
+   * How far they had read (`readUpTo`), for a kind that goes on while its item is open; left out,
+   * nobody asks.
+   */
+  readUpTo?: string;
   now?: Date;
 }
 
@@ -318,7 +341,9 @@ export async function decideQueueItem(
       }
       const { decisions } = kinds[item.kind];
       const does = Object.hasOwn(decisions, input.decision) ? decisions[input.decision] : undefined;
-      if (!does) throw new QueueError('unknown_decision', 'this item offers no such decision');
+      if (!does || does.elsewhere) {
+        throw new QueueError('unknown_decision', 'this item offers no such decision');
+      }
       if (does.reason === 'required' && !reason) {
         throw new QueueError('reason_needed', 'this decision needs a reason');
       }
@@ -328,12 +353,19 @@ export async function decideQueueItem(
       if (Boolean(does.letter) !== Boolean(input.letter)) {
         throw new QueueError('letter_needed', 'only a decision that sends an email comes with one');
       }
+      const { readUpTo } = kinds[item.kind];
+      if (readUpTo && input.readUpTo !== undefined) {
+        const there = await readUpTo(tx, splitSubject(item.subject)[1]);
+        if (there !== input.readUpTo) {
+          throw new QueueError('more_to_read', 'there is more to read than the founder had seen');
+        }
+      }
       // A server whose clock is behind still decides after the item was opened.
       const at = now > item.openedAt ? now : item.openedAt;
       const change = await decide(
         tx,
         item,
-        { name: input.decision, does, choice, letter: input.letter ?? null },
+        { name: input.decision, does, choice, letter: input.letter ?? null, reason },
         { founderId: input.founderId, at },
       );
       const [decided] = await tx<ItemRow[]>`
@@ -381,6 +413,33 @@ export async function settleQueueItems(
     const actor = `founder:${founderId}`;
     await writeAudit(tx, { actor, action: 'founder_queue.decide', entity, before, after }, at);
   }
+}
+
+/**
+ * Closes an item because what it is about is right again, audited. Only what was found by comparing the
+ * books ends like this: a ledger check, and what one side had alone (0220). False when somebody has
+ * decided it, or does at this moment: then it is theirs.
+ */
+export function clearQueueItem(
+  sql: postgres.Sql,
+  id: string,
+  { actor, reason, now }: { actor: string; reason: string; now: Date },
+): Promise<boolean> {
+  const entry = { actor, action: 'founder_queue.clear', entity: `founder_queue_item:${id}` };
+  return withAudit(sql, { ...entry, reason, now }, async (tx) => {
+    const item = await lockItem(tx, id, true);
+    if (!item || item.outcome) return { before: null, after: null, result: false, unchanged: true };
+    const at = now > item.openedAt ? now : item.openedAt;
+    await tx`
+      UPDATE founder_queue_items SET status = 'cleared', resolution = ${CLEARED}, resolved_at = ${at}
+      WHERE id = ${id}
+    `;
+    const { kind, subject } = item;
+    return {
+      ...{ before: { status: 'open' }, after: { status: 'cleared', kind, subject } },
+      ...{ result: true, at },
+    };
+  });
 }
 
 export interface RuleDecision {
@@ -490,20 +549,23 @@ export async function applyQueueRules(
 
 /**
  * The items waiting for a founder: urgent ones first, then the nearest deadline, then the oldest.
- * `total` counts them all, whatever the limit.
+ * `total` counts them all, whatever the limit. Of some `kinds` only, if said.
  */
 export async function openQueueItems(
   sql: postgres.Sql,
-  options: { limit?: number } = {},
+  options: { limit?: number; kinds?: readonly FounderQueueKind[] } = {},
 ): Promise<{ items: QueueItem[]; total: number }> {
+  const waiting = options.kinds
+    ? sql`q.status = 'open' AND q.kind = ANY (${[...options.kinds]}::text[])`
+    : sql`q.status = 'open'`;
   const [rows, [count]] = await Promise.all([
     sql<ItemRow[]>`
-      SELECT ${itemColumns(sql)} FROM founder_queue_items q WHERE q.status = 'open'
+      SELECT ${itemColumns(sql)} FROM founder_queue_items q WHERE ${waiting}
       ORDER BY q.urgent DESC, q.default_at NULLS LAST, q.created_at, q.id
       LIMIT ${options.limit ?? 100}
     `,
     sql<{ total: number }[]>`
-      SELECT count(*)::int AS total FROM founder_queue_items WHERE status = 'open'
+      SELECT count(*)::int AS total FROM founder_queue_items q WHERE ${waiting}
     `,
   ]);
   return { items: rows.map(toItem), total: count?.total ?? 0 };

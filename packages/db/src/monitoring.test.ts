@@ -39,13 +39,19 @@ describe('monitoring, support and ops (plan 4.1, 3.8, 9.5, 9.7, 10, 13, 14.2)', 
   it('keeps one live overlay token per creator, stored only hashed', async () => {
     const { creatorId } = await seedCreator(db.sql, 'overlay');
     const token = () =>
-      db.sql`INSERT INTO overlay_tokens (creator_id, token_hash) VALUES (${creatorId}, ${hash()})`;
+      db.sql`
+        INSERT INTO overlay_tokens (creator_id, token_hash, key_version)
+        VALUES (${creatorId}, ${hash()}, 1)
+      `;
     await token();
     await expect(token()).rejects.toThrow(/overlay_tokens_one_live/);
     await db.sql`UPDATE overlay_tokens SET revoked_at = now() WHERE creator_id = ${creatorId}`;
     await token();
     await expect(
-      db.sql`INSERT INTO overlay_tokens (creator_id, token_hash) VALUES (${creatorId}, 'plain-token')`,
+      db.sql`
+        INSERT INTO overlay_tokens (creator_id, token_hash, key_version)
+        VALUES (${creatorId}, 'plain-token', 1)
+      `,
     ).rejects.toThrow(/overlay_tokens_token_hash_check/);
   });
 
@@ -55,6 +61,7 @@ describe('monitoring, support and ops (plan 4.1, 3.8, 9.5, 9.7, 10, 13, 14.2)', 
     >`SELECT name, is_on FROM runtime_switches ORDER BY name`;
     expect(rows.map((r) => r.name)).toEqual([
       'agent_nudges',
+      'assistant',
       'checkout:cozy',
       'checkout:horror',
       'checkout:szr',

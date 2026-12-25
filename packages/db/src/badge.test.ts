@@ -4,7 +4,14 @@ import { DATABASE_HOOK_TIMEOUT_MS } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { BADGE_DEFAULTS, badgeEvents, creatorBadge } from './badge';
+import {
+  BADGE_DEFAULTS,
+  badgeEvents,
+  badgeSettings,
+  creatorBadge,
+  saveBadgeSettings,
+  type BadgeChange,
+} from './badge';
 import { moveCodeAway, seedCreator, someoneWaits, useMigratedDatabase } from './test-helpers';
 
 describe('the in-game badge (plan 9.6, T38, P15)', () => {
@@ -61,16 +68,18 @@ describe('the in-game badge (plan 9.6, T38, P15)', () => {
         opacity: 90,
         saleFlash: false,
       });
+      expect(await badgeSettings(sql, creatorId)).toEqual(BADGE_DEFAULTS);
       // One change leaves the rest as it was.
-      await sql`INSERT INTO badge_settings (creator_id) VALUES (${creatorId})`;
-      expect(await creatorBadge(sql, copy)).toEqual({ code, ...BADGE_DEFAULTS });
-      await sql`
-        UPDATE badge_settings
-        SET enabled = false, corner = 'bottom_left', size = 'L', opacity = 80, sale_flash = true
-        WHERE creator_id = ${creatorId}
-      `;
-      const mine = { enabled: false, corner: 'bottom_left', size: 'L', opacity: 80 };
-      expect(await creatorBadge(sql, copy)).toEqual({ code, ...mine, saleFlash: true });
+      const save = (change: BadgeChange) =>
+        saveBadgeSettings(sql, creatorId, change, new Date('2027-03-01T10:00:00Z'));
+      await save({ size: 'L' });
+      expect(await creatorBadge(sql, copy)).toEqual({ code, ...BADGE_DEFAULTS, size: 'L' });
+      const mine = { enabled: false, corner: 'bottom_left', opacity: 80, saleFlash: true } as const;
+      await save(mine);
+      expect(await creatorBadge(sql, copy)).toEqual({ code, ...mine, size: 'L' });
+      // Back to the corner that each game picks.
+      await save({ corner: null });
+      expect(await badgeSettings(sql, creatorId)).toEqual({ ...mine, size: 'L', corner: null });
       const other = await streamer();
       expect(await creatorBadge(sql, other.copy)).toEqual({ code: other.code, ...BADGE_DEFAULTS });
     });

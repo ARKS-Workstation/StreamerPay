@@ -23,7 +23,14 @@ export type SignInProvider = 'twitch' | 'google';
  * The pages that ask for a sign-in of their own and get the person back afterwards, by name. A name
  * and never an address, so that no link can send someone who has just signed in to another site.
  */
-export const SIGN_IN_RETURNS = ['activate', 'new_address'] as const;
+export const SIGN_IN_RETURNS = [
+  'account',
+  'activate',
+  'library',
+  'new_address',
+  'support',
+  'ask',
+] as const;
 export type SignInReturn = (typeof SIGN_IN_RETURNS)[number];
 
 /** The page that is named, or null for anything else. */

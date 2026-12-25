@@ -270,10 +270,10 @@ async function applyPaid(
   facts: PaymentFacts,
 ): Promise<Applied> {
   const { tx, now } = applying;
-  const { changes, pages, sale } = await arrive(applying, order, others, facts);
+  const { changes, pages, sale, tooLate = false } = await arrive(applying, order, others, facts);
   const { paymentIntentId } = received(facts);
   const payment = { orderId: order.id, secondPaymentId: sale ? null : paymentIntentId };
-  const back = await goBack(applying, payment, facts);
+  const back = await goBack(applying, payment, facts, tooLate);
   changes.push(...back.changes);
   const { hasGame, change, pages: closing } = await followOrder(tx, order.id, now);
   if (change) changes.push(change);
@@ -302,6 +302,8 @@ async function applyPaid(
 interface Arrived extends Omit<Applied, 'refund'> {
   /** Whether this is the payment that the order's sale is of, and no second one. */
   sale: boolean;
+  /** The buyer had deleted their account by now, so there is nobody to have the game. */
+  tooLate?: boolean;
 }
 
 /** The money of a payment is there. An order has one payment: another one is money too much. */
@@ -325,11 +327,13 @@ async function arrive(
 /**
  * What became of the money since it arrived: refunds, disputes, and a card network's word that the
  * card was probably stolen. Then it goes back at once, before the bank asks for it with a fee (13).
+ * So does what came `tooLate` for somebody who has deleted their account (Buyer Terms 21.2).
  */
 async function goBack(
   { tx, now }: Applying,
   payment: PaymentOfOrder,
   facts: PaymentFacts,
+  tooLate: boolean,
 ): Promise<Pick<FollowedRefunds, 'changed' | 'arrived' | 'failed'> & Pick<Applied, 'changes'>> {
   const { arrived, failed, ...left } = await followRefunds(tx, payment, facts, now);
   const changed = (await followDisputes(tx, payment, facts.disputes, now)) || left.changed;
@@ -346,8 +350,13 @@ async function goBack(
     const decided = await refundByItself(tx, payment, { reason: 'fraud_warning', left, now });
     if (decided) changes.push('warned');
   }
+  // The game was paid for already, so all of this payment goes back, once.
+  const tooMuch =
+    payment.secondPaymentId !== null &&
+    (await refundByItself(tx, payment, { reason: 'paid_twice', left, now }));
+  if (tooLate) await refundByItself(tx, payment, { reason: 'account_deleted', left, now });
   // One that failed matters while its money is still with us, and does not go back some other way.
-  const stuck = left.leftCents > 0n && changes.length === 0 ? failed : [];
+  const stuck = left.leftCents > 0n && changes.length === 0 && !tooMuch ? failed : [];
   if (stuck.length > 0) changes.push('refund_failed');
   return { changes, changed, arrived, failed: stuck };
 }
@@ -436,9 +445,13 @@ function received(facts: PaymentFacts) {
 /**
  * The money is there. In one transaction the order is paid, the buyer has the game and their receipt
  * is queued (6.5). What the sale pays to whom comes after, and never holds this up.
+ *
+ * Whoever deleted their account on the way from the payment page gets no game with it, since nobody
+ * could ever open that library, and their money goes back (`goBack`). Deleting an account holds its
+ * orders, as this does: it comes first and is seen here, or finds the game and ends it.
  */
 async function confirm(
-  { tx }: Applying,
+  { tx, now }: Applying,
   order: OrderRow,
   /** Another order the same buyer has open for this game, which nobody paid for. */
   open: OrderRow | null,
@@ -449,13 +462,21 @@ async function confirm(
   await tx`
     UPDATE orders SET ${tx(columns)}, status = 'paid', paid_at = ${paidAt} WHERE id = ${order.id}
   `;
+  const [buyer] = await tx<{ gone: boolean }[]>`
+    SELECT u.deleted_at IS NOT NULL AS gone FROM users u JOIN orders o ON o.buyer_user_id = u.id
+    WHERE o.id = ${order.id}
+  `;
+  const tooLate = buyer?.gone ?? false;
   await tx`
-    INSERT INTO entitlements (user_id, game_id, kind, order_id)
-    SELECT buyer_user_id, game_id, 'purchase', id FROM orders WHERE id = ${order.id}
+    INSERT INTO entitlements (user_id, game_id, kind, order_id, status, revoked_at)
+    SELECT buyer_user_id, game_id, 'purchase', id, ${tooLate ? 'revoked' : 'active'},
+      CASE WHEN ${tooLate} THEN GREATEST(${now}, now()) END
+    FROM orders WHERE id = ${order.id}
   `;
   return {
     changes: ['paid'],
     sale: true,
+    tooLate,
     // The buyer is done: no other page of theirs for this game may take money.
     pages: [order.checkoutId, open?.checkoutId ?? null].filter(
       (page): page is string => page !== null && page !== facts.checkout.id,
@@ -465,43 +486,23 @@ async function confirm(
 
 /**
  * The buyer had paid for this game already, with another order or on another page of this one. The
- * payment gives no licence and is no sale, and the money goes back (6.4, Refund Policy 13.1).
- *
- * M2.8 refunds it by itself, with `refundByItself` where a stolen card is (`goBack`): the payments with
- * a `secondPaymentId` are these. Until then a founder does, from the queue.
+ * payment gives no licence and is no sale, and the money goes back by itself (6.4, AT-12, Refund
+ * Policy 13.1): `goBack` decides that, for every payment with a `secondPaymentId`.
  */
 async function paidTwice(
-  { tx, now }: Applying,
+  { tx }: Applying,
   order: OrderRow,
   /** The order whose payment stands. */
   standingId: string,
   facts: PaymentFacts,
 ): Promise<Arrived> {
   const { columns, ...payment } = received(facts);
-  const { paidAt, paymentIntentId, totalCents } = payment;
   // An order keeps the first payment it got, whether that one stands or not.
   if (!order.paidAt && !order.duplicateOf) {
     await tx`UPDATE orders SET ${tx(columns)}, duplicate_of = ${standingId} WHERE id = ${order.id}`;
   }
   const first = await recordSecondPayment(tx, { orderId: order.id, ...payment });
-  if (!first) return { changes: [], pages: [], sale: false };
-  await openQueueItem(tx, {
-    kind: 'reconciliation',
-    subject: `stripe:${paymentIntentId}`,
-    evidence: {
-      side: 'stripe',
-      summary: 'A buyer paid twice for the same game. Refund this payment in full at Stripe.',
-      facts: [
-        { label: 'Payment to refund', value: { code: paymentIntentId } },
-        { label: 'Amount', value: { cents: Number(totalCents) } },
-        { label: 'Paid', value: { at: paidAt.toISOString() } },
-        { label: 'Its order', value: { code: order.id } },
-        { label: 'The order that stands', value: { code: standingId } },
-      ],
-    },
-    now,
-  });
-  return { changes: ['paid_twice'], pages: [], sale: false };
+  return { changes: first ? ['paid_twice'] : [], pages: [], sale: false };
 }
 
 /** Closes the pages, and says which could not be. A second payment there would go back (6.4). */
@@ -551,6 +552,23 @@ export async function unpaidPages(
     SELECT id AS "orderId", stripe_checkout_session_id AS "checkoutId" FROM orders
     WHERE status = 'created' AND created_at < ${before} AND stripe_checkout_session_id IS NOT NULL
     ORDER BY sync_seq, created_at LIMIT ${limit}
+  `;
+}
+
+/**
+ * The payment pages that are still open for somebody who has deleted their account (Buyer Terms 21.2).
+ * The order waits for what Stripe says when the page is closed, since it may be paid by then.
+ */
+export async function pagesOfDeleted(
+  sql: postgres.Sql,
+  limit: number,
+): Promise<{ orderId: string; checkoutId: string }[]> {
+  return sql<{ orderId: string; checkoutId: string }[]>`
+    SELECT o.id AS "orderId", o.stripe_checkout_session_id AS "checkoutId"
+    FROM orders o JOIN users u ON u.id = o.buyer_user_id
+    WHERE o.status = 'created' AND u.deleted_at IS NOT NULL
+      AND o.stripe_checkout_session_id IS NOT NULL
+    ORDER BY o.sync_seq, o.created_at LIMIT ${limit}
   `;
 }
 

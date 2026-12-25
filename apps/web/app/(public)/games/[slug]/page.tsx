@@ -1,4 +1,4 @@
-import { isPreLaunch } from '@sp/db';
+import { isPreLaunch, liveSellers } from '@sp/db';
 import { gamePath, gamePreviewPath, storeLinks } from '@sp/domain';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
@@ -6,6 +6,7 @@ import { notFound } from 'next/navigation';
 
 import { botCheckWidget } from '../../../../lib/bot-check';
 import { pageCode } from '../../../../lib/creator-code';
+import { webSql } from '../../../../lib/db';
 import { sharedPageMetadata } from '../../../../lib/metadata';
 import { offerTo } from '../../../../lib/sales';
 import { soldGame } from '../../../../lib/store';
@@ -42,9 +43,10 @@ export default async function GameRoute({
   if (!sold) notFound();
   const { game, terms } = sold;
   const [from, search] = await Promise.all([headers(), searchParams]);
-  const [code, offer] = await Promise.all([
+  const [code, offer, live] = await Promise.all([
     pageCode(from, search),
     isPreLaunch(game) ? null : offerTo(from, game.slug),
+    game.status === 'retired' ? [] : liveSellers(webSql(), game.slug),
   ]);
   return (
     <GamePage
@@ -52,6 +54,7 @@ export default async function GameRoute({
       terms={terms}
       code={code}
       offer={offer}
+      live={live}
       notify={{ botCheck: botCheckWidget(), again: search[NOTIFY_PARAM] === NOTIFY_AGAIN }}
       links={storeLinks}
     />
