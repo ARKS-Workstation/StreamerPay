@@ -27,6 +27,8 @@ export interface Wave {
   complaints: number;
   /** Leads the sequence may still email (no stop, a step still to go out and tries left). */
   remaining: number;
+  /** Leads who had E1 and E2, and get E3 with the next news: a playtest or a launch. */
+  waitForNews: number;
   pausedAt: Date | null;
   pauseReason: string | null;
   /** The founder who paused it, and their address; null when it paused itself or runs. */
@@ -76,6 +78,10 @@ async function selectWaves(sql: Sql, ids: readonly string[] | null): Promise<Wav
                AND s.e1_refused < ${SEQUENCE_STEP_ATTEMPTS}
                AND s.e2_refused < ${SEQUENCE_STEP_ATTEMPTS}
            )::int AS remaining,
+           count(l.id) FILTER (
+             WHERE lead_sequence_stop(l.id) IS NULL AND s.e2_sent AND NOT s.e3_over
+               AND s.e3_refused < ${SEQUENCE_STEP_ATTEMPTS}
+           )::int AS "waitForNews",
            w.cancelled_at IS NULL AND NOT coalesce(bool_or(s.any_message), false) AS unschedulable
     FROM lead_waves w
     LEFT JOIN users pu ON pu.id = w.paused_by
@@ -100,7 +106,10 @@ async function selectWaves(sql: Sql, ids: readonly string[] | null): Promise<Wav
         coalesce(bool_or(m.sequence_step = 1 AND m.sent_at IS NULL AND m.cancel_reason IS NOT NULL
           AND m.cancel_reason NOT IN ('refused', 'paused')), false) AS e1_ended,
         count(*) FILTER (WHERE m.sequence_step = 1 AND m.cancel_reason = 'refused') AS e1_refused,
-        count(*) FILTER (WHERE m.sequence_step = 2 AND m.cancel_reason = 'refused') AS e2_refused
+        count(*) FILTER (WHERE m.sequence_step = 2 AND m.cancel_reason = 'refused') AS e2_refused,
+        coalesce(bool_or(m.sequence_step = 3 AND (m.sent_at IS NOT NULL
+          OR m.cancel_reason NOT IN ('refused', 'paused'))), false) AS e3_over,
+        count(*) FILTER (WHERE m.sequence_step = 3 AND m.cancel_reason = 'refused') AS e3_refused
       FROM messages m WHERE m.lead_id = l.id
     ) s ON true
     WHERE ${ids === null} OR w.id = ANY(${ids ?? []}::uuid[])
@@ -447,8 +456,9 @@ const percent = (count: number, of: number) => `${((count / of) * 100).toFixed(1
 /**
  * Pauses every running wave whose bounces pass 3% or complaints pass 0.1% of the leads it has
  * emailed (P21), audited as the sequence job; returns the waves it paused. A wave with nothing more
- * to send has nothing to pause. Rates are counted in whole basis points, so no rounding lets a wave
- * through.
+ * to send has nothing to pause, and one that is done still has E3 to send, once there is news: most
+ * complaints about E2 come after the last of them went. Rates are counted in whole basis points, so no
+ * rounding lets a wave through.
  */
 export async function autoPauseWaves(
   tx: postgres.TransactionSql,
@@ -468,7 +478,7 @@ export async function autoPauseWaves(
   const paused: AutoPause[] = [];
   for (const wave of waves) {
     const emailed = wave.e1Sent;
-    if (emailed === 0 || wave.remaining === 0) continue;
+    if (emailed === 0 || wave.remaining + wave.waitForNews === 0) continue;
     // Past the limit, and with a bounce or complaint the founders have not yet seen on a resume.
     const over = (count: number, acknowledged: number, bps: number) =>
       count > acknowledged && count * 10_000 > emailed * bps;

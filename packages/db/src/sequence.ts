@@ -338,6 +338,14 @@ export async function sequenceStepGate(
 
 export type SequenceHold = 'switch' | 'wave' | 'reply' | 'news';
 
+/** Whether `lead_waves` lets out what leaves from the lead-mail subdomain (3.8): also launches and playtests. */
+export async function leadMailRuns(sql: Sql): Promise<boolean> {
+  const [row] = await sql<{ on: boolean }[]>`
+    SELECT is_on AS on FROM runtime_switches WHERE name = 'lead_waves'
+  `;
+  return row?.on ?? false;
+}
+
 /**
  * Why a lead's sequence emails are held back for now, or null: the `lead_waves` kill switch is
  * off, the lead's wave is paused, they wrote to us and it is not settled yet what follows from it

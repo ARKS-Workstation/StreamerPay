@@ -83,6 +83,7 @@ export default async function LeadsPage({
       starts: when(w.startsAt),
       started: w.startsAt.getTime() <= now.getTime(),
       unschedulable: w.unschedulable,
+      waitForNews: w.waitForNews,
       leads: w.leads,
       e1Sent: w.e1Sent,
       e2Sent: w.e2Sent,

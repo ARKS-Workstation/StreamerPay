@@ -1,6 +1,6 @@
-import { normalizeEmail } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { accountKeys } from './accounts';
 import { balances } from './balances';
 import type { EvidenceRow, EvidenceSection } from './queue-kinds';
 
@@ -23,16 +23,16 @@ export interface KeptAccount {
 
 /** The closed accounts whose address this is, the last closed first; none for any other address. */
 export async function keptAccounts(sql: Sql, address: string): Promise<KeptAccount[]> {
-  let normalized: string;
+  let keys: string[];
   try {
-    normalized = normalizeEmail(address);
+    keys = accountKeys(address);
   } catch {
     return [];
   }
   const accounts = await sql<KeptAccount[]>`
     SELECT u.id, u.deleted_at AS "closedAt", c.id AS "creatorId"
     FROM users u LEFT JOIN creators c ON c.user_id = u.id AND c.status = 'closed'
-    WHERE u.deleted_at IS NOT NULL AND u.email_normalized = ${normalized}
+    WHERE u.deleted_at IS NOT NULL AND u.email_normalized = ANY (${keys})
     ORDER BY u.deleted_at DESC, u.id
   `;
   return [...accounts];

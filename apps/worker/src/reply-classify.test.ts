@@ -933,6 +933,51 @@ describe('what follows from a reply (plan 11.3, P23)', () => {
     });
   });
 
+  describe('from a lead who changes their mind while an answer waits', () => {
+    const later = (hours: number) => new Date(WROTE.getTime() + hours * HOUR);
+    /** They want in, or do not stream, and the wording of the sign-in email is not approved. */
+    const wrote = async (email: string, category: ReplyCategory, hours: number) => {
+      const id = await store(email, {}, { receivedAt: later(hours) });
+      return classifyStoredReply(says({ category }), id, first);
+    };
+    const waitingFor = async (work: () => Promise<void>) => {
+      const approved = await db.sql<{ id: string }[]>`
+        SELECT id FROM message_variants WHERE step = ${REPLY_SIGN_IN_STEP} AND status = 'approved'
+      `;
+      for (const { id } of approved) {
+        await retireVariant(db.sql, id, { founderId, reason: 'Too long' });
+      }
+      await work();
+      const { id } = await saveVariantDraft(db.sql, REPLY_SIGN_IN_DRAFT, {
+        ...{ founderId, reason: 'Again' },
+      });
+      await approve(id);
+      const acted = await act();
+      await sendAll();
+      return acted;
+    };
+
+    it('sends no sign-in email to who said since that they do not stream (policy 6.5)', async () => {
+      const { email } = await lead();
+      const acted = await waitingFor(async () => {
+        expect(await wrote(email, 'interested', 0)).toBe('waiting');
+        expect(await wrote(email, 'not_a_streamer', 1)).toBe('settled');
+      });
+      expect(acted).toEqual({ settled: 1 });
+      expect(sentTo(email)).toEqual([]);
+    });
+
+    it('sends it to who wants in after all', async () => {
+      const { email } = await lead();
+      const acted = await waitingFor(async () => {
+        expect(await wrote(email, 'not_a_streamer', 0)).toBe('settled');
+        expect(await wrote(email, 'interested', 1)).toBe('waiting');
+      });
+      expect(acted).toEqual({ answering: 1 });
+      expect(sentTo(email)).toHaveLength(1);
+    });
+  });
+
   describe('from someone who is no lead', () => {
     it('never answers a streamer who has signed up: a founder does', async () => {
       const [creator] = await db.sql<{ id: string }[]>`
@@ -1135,7 +1180,7 @@ describe('what follows from a reply (plan 11.3, P23)', () => {
       const often = await lead();
       for (let i = 0; i < REPLIES_READ_PER_SENDER; i += 1) await store(often.email);
       const over = await store(often.email);
-      expect((await standing(over)).founder).toMatch(/^This address wrote over/);
+      expect((await standing(over)).founder).toMatch(/^They wrote over/);
       await decide(over, 'question');
       expect((await act()).founder).toBe(1);
       expect(await standing(over)).toMatchObject({ lead: 'engaged', settled: true });

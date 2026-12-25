@@ -451,16 +451,43 @@ describe('lead waves (plan 11.2, P21)', () => {
     expect((await autoPause(now)).map((p) => p.waveId)).toEqual([id]);
   });
 
-  it('pauses while its last emails are on their way, and never once it is done', async () => {
+  it('pauses once it is done, too, while its leads may still get E3', async () => {
     const now = new Date('2027-08-30T12:00:00Z');
     const { id: done, leads } = await emailedWave(100, new Date('2027-08-26T09:00:00Z'));
+    const [first = '', second = '', third = ''] = leads;
     await sendE2(leads, now);
-    await resendEvent(leads[0] ?? '', 'complaint', emailId(leads[0] ?? '', 2));
     const wave = await getWave(db.sql, done);
-    expect(wave).toMatchObject({ complaints: 1, remaining: 0 });
+    expect(wave).toMatchObject({ complaints: 0, remaining: 0, waitForNews: 100 });
     expect(wave && waveStatus(wave, now)).toBe('done');
     expect(await autoPause(now)).toEqual([]);
+    await resendEvent(first, 'complaint', emailId(first, 2));
+    expect((await autoPause(now)).map((p) => p.waveId)).toEqual([done]);
+    const f = await founder('wave_done');
+    await setWavePaused(db.sql, done, false, { founderId: f, reason: 'One complaint', now });
 
+    // With E3 it is over: sent, refused for good, or for whoever has joined.
+    await joins(second, 'wave_done_joined');
+    await db.sql`
+      INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id, idempotency_key,
+                            sent_at, cancelled_at, cancel_reason)
+      SELECT email, id, 'sequence', 3, 'lead.e3', 'sequence:e3:' || id,
+             CASE WHEN id <> ${third} THEN ${now}::timestamptz END,
+             CASE WHEN id = ${third} THEN ${now}::timestamptz END,
+             CASE WHEN id = ${third} THEN 'paused' END
+      FROM leads WHERE wave_id = ${done} AND id <> ALL (${[first, second]}::uuid[])
+    `;
+    // One that was held back goes later.
+    expect(await getWave(db.sql, done)).toMatchObject({ remaining: 0, waitForNews: 1 });
+    await db.sql`
+      UPDATE messages SET cancel_reason = 'opted_out' WHERE lead_id = ${third} AND sequence_step = 3
+    `;
+    expect(await getWave(db.sql, done)).toMatchObject({ remaining: 0, waitForNews: 0 });
+    await resendEvent(third, 'complaint', emailId(third, 2));
+    expect(await autoPause(now)).toEqual([]);
+  });
+
+  it('pauses while its last emails are on their way', async () => {
+    const now = new Date('2027-08-30T12:00:00Z');
     // The last E2 of this one is queued: a pause still holds it back.
     const { id: last, leads: others } = await emailedWave(100, new Date('2027-08-26T09:00:00Z'));
     await sendE2(others.slice(1), now);

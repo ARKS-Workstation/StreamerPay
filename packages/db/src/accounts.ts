@@ -44,6 +44,21 @@ export const accountKeys = (address: string): [written: string, simplified: stri
 ];
 
 /**
+ * How the addresses are spelled that we write to and that count as this one: Resend's own list has them
+ * so, whatever spelling somebody answers from.
+ */
+export async function addressesWeWriteTo(sql: Sql, address: string): Promise<string[]> {
+  const keys = accountKeys(address);
+  const rows = await sql<{ email: string }[]>`
+    SELECT email FROM users WHERE email_normalized = ANY (${keys}) AND deleted_at IS NULL
+    UNION SELECT email FROM leads WHERE email_normalized = ${keys[1]}
+    UNION SELECT email FROM notify_signups WHERE email_normalized = ${keys[1]}
+    ORDER BY email
+  `;
+  return rows.map(({ email }) => email);
+}
+
+/**
  * The open account whose mailbox this address is; null when nobody has one, and for what is no address.
  * An address that only counts as the account's, `maya+x@` as `maya@`, is another person's mailbox at some
  * providers (`sameMailbox`), so it opens nothing of that account and is not its owner's voice.

@@ -1,11 +1,13 @@
 import type { Keyring, SupportAuthor, SupportTopic } from '@sp/domain';
 import type postgres from 'postgres';
 
-import { dollars, type Dollars } from './export-money';
 import { minutesIn } from './play';
 import { refundCause, type RefundCause } from './refunds';
 import { supportMessages } from './support';
 import { recipientState, type EmailPreferences, type SuppressionReason } from './suppressions';
+
+/** Dollars and cents as a text, "29.99": a file has no slots, and a number would lose its zeros. */
+type Dollars = string;
 
 /**
  * What somebody gets when they export the data of their account (plan 14.1; policy 22.2, Buyer Terms
@@ -94,6 +96,9 @@ function byOwner<Row extends object>(rows: readonly Owned<Row>[]): (owner: strin
 
 /** More than anybody writes, and the end of whatever a program does. */
 const MESSAGES_OF_A_THREAD = 1000;
+
+const dollars = (sql: postgres.TransactionSql, cents: postgres.Fragment) =>
+  sql`to_char(${cents}::numeric / 100, 'FM999999999999990.00')`;
 
 /** All of it as of one moment. Null for an account that was deleted. */
 export async function exportBuyer(

@@ -26,6 +26,8 @@ export interface WaveRow {
   started: boolean;
   /** Nothing of it has been queued or sent, so it can be unscheduled. */
   unschedulable: boolean;
+  /** Its leads who had E1 and E2, and get E3 with the next news. */
+  waitForNews: number;
   leads: number;
   e1Sent: number;
   e2Sent: number;
@@ -52,6 +54,9 @@ const leadsCount = (n: number) => (n === 1 ? '1 lead' : `${n} leads`);
 /** What each action does, restated in its confirm (design 7.2). */
 function restatement(row: WaveRow, action: WaveAction, switchOn: boolean): string {
   if (action === 'pause') {
+    if (row.status === 'done') {
+      return `The ${leadsCount(row.waitForNews)} of the wave of ${row.starts} who had both emails get none about the next playtest or launch until it is resumed.`;
+    }
     return row.started
       ? `The wave of ${row.starts} sends nothing more until it is resumed. Emails already sent stay sent.`
       : `The wave of ${row.starts} will not start until it is resumed.`;
@@ -84,6 +89,8 @@ function actionsFor(row: WaveRow): WaveAction[] {
       return ['pause'];
     case 'paused':
       return ['resume', ...unschedule];
+    case 'done':
+      return row.waitForNews > 0 ? ['pause'] : [];
     default:
       return [];
   }
@@ -92,7 +99,8 @@ function actionsFor(row: WaveRow): WaveAction[] {
 /**
  * The waves (plan 11.2, P21), latest first: when each starts, its leads, what has gone, its
  * bounces and complaints, and its state; a running wave can be paused, a paused one resumed, and
- * one that has not started unscheduled, each with a reason for the audit log.
+ * one that has not started unscheduled, each with a reason for the audit log. One that is done can be
+ * paused as well, while its leads may still get E3.
  */
 export function WaveTable({ rows, switchOn }: { rows: readonly WaveRow[]; switchOn: boolean }) {
   const router = useRouter();

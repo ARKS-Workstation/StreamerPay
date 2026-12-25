@@ -550,7 +550,7 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
       {
         subject: `inbound_reply:${over.id}`,
         evidence: {
-          why: `This address wrote over ${REPLIES_READ_PER_SENDER} times in a day; later ones wait unread`,
+          why: `They wrote over ${REPLIES_READ_PER_SENDER} times in a day; later ones wait unread`,
           category: null,
           topics: [],
         },
@@ -559,6 +559,38 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
     // Once it has been quiet for a day it is read again, and another address was never held up.
     expect(await store(sender, at(44 * 3600 + 300))).toMatchObject({ next: 'classify' });
     expect(await store('calm@streams.example')).toMatchObject({ next: 'classify' });
+  });
+
+  it('reads so many a day from one person, however they spell their address', async () => {
+    const { creatorId, userId } = await seedCreator(db.sql, 'many_ways');
+    await db.sql`
+      UPDATE users SET email = 'many.ways@gmail.com', email_normalized = 'manyways@gmail.com'
+      WHERE id = ${userId}
+    `;
+    const leadId = await lead('kim.plays@streams.example');
+    const day = Date.parse('2026-12-02T10:00:00Z');
+    const at = (i: number) => ({ receivedAt: new Date(day + i * 1000) });
+    for (const [spelling, theirs] of [
+      [(i: number) => `kim.plays+${i}@streams.example`, { lead_id: leadId }],
+      [(i: number) => `m.anyways+${i}@googlemail.com`, { creator_id: creatorId }],
+    ] as const) {
+      // Anybody can write in their name, and then only that is left unread.
+      const forged = { senderCheck: 'fail' } as const;
+      for (let i = 0; i < REPLIES_READ_PER_SENDER; i += 1) {
+        const sent = await stored(store(spelling(i), { ...at(i), ...forged }));
+        expect(sent).toMatchObject({ next: 'classify', row: theirs });
+      }
+      for (const [i, first] of [
+        [100, true],
+        [101, false],
+      ] as const) {
+        expect(await stored(store(spelling(i), { ...at(i), ...forged }))).toMatchObject({
+          next: 'over_limit',
+          row: { model: 'sender_limit', settled_at: first ? null : NOW },
+        });
+      }
+      expect(await store(spelling(0), at(200))).toMatchObject({ next: 'classify' });
+    }
   });
 
   it('reads so many a day from people we do not know, all together, then says so once', async () => {

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { expect } from '@playwright/test';
-import { setSwitch } from '@sp/db';
+import { createLeadWave, setSwitch } from '@sp/db';
 
 import { expectNoAxeViolations } from './support/axe';
 import { e2eState, withAdmin } from './support/db';
@@ -441,6 +441,60 @@ test('schedules a wave of the leads waiting, pauses, resumes and unschedules it'
     'lead_wave.resume',
     'lead_wave.unschedule',
   ]);
+});
+
+test('pauses a wave whose emails have all gone, for as long as its leads may get E3', async ({
+  page,
+}) => {
+  const email = `done.e2e.${process.pid}_${test.info().workerIndex}_${Date.now()}@example.com`;
+  const at = (day: string) => new Date(`2025-10-${day}T15:00:00Z`);
+  const { leadId, waveId } = await withAdmin(async (sql) => {
+    const [lead] = await sql<{ id: string }[]>`
+      INSERT INTO leads (email, email_normalized, import_batch_id, mx_ok)
+      VALUES (${email}, ${email}, '01900000-0000-7000-8000-0000000000e3', true) RETURNING id
+    `;
+    const id = lead?.id ?? '';
+    const wave = await sql.begin((tx) =>
+      createLeadWave(tx, {
+        ...{ startsAt: at('06'), leadIds: [id], createdBy: null, now: at('05') },
+      }),
+    );
+    for (const [step, day] of [
+      [1, '06'],
+      [2, '10'],
+    ] as const) {
+      await sql`
+        INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id,
+                              idempotency_key, sent_at)
+        VALUES (${email}, ${id}, 'sequence', ${step}, ${`lead.e${step}`}, ${`had:${step}:${id}`},
+                ${at(day)})
+      `;
+    }
+    await sql`UPDATE leads SET status = 'in_sequence' WHERE id = ${id}`;
+    return { leadId: id, waveId: wave.id };
+  });
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/console/leads');
+  const row = page.locator(`tr[data-row="${waveId}"]`);
+  await expect(row.getByText('Done', { exact: true })).toBeVisible();
+  await row.getByRole('button', { name: 'Pause' }).click();
+  const pause = page.getByRole('dialog', { name: 'Pause this wave?' });
+  await expect(pause).toContainText('get none about the next playtest or launch');
+  await pause.getByLabel('Reason').fill('UI check: too many complaints');
+  await pause.getByRole('button', { name: 'Pause' }).click();
+  await expect(pause).toBeHidden();
+  await expect(row.getByText('Paused', { exact: true })).toBeVisible();
+  await row.getByRole('button', { name: 'Resume' }).click();
+  const resume = page.getByRole('dialog', { name: 'Resume this wave?' });
+  await resume.getByLabel('Reason').fill('UI check: go on');
+  await resume.getByRole('button', { name: 'Resume' }).click();
+  await expect(row.getByText('Done', { exact: true })).toBeVisible();
+
+  // Once nobody in it can get E3, there is nothing to pause.
+  await withAdmin((sql) => sql`UPDATE leads SET status = 'not_a_streamer' WHERE id = ${leadId}`);
+  await page.reload();
+  await expect(row.getByText('Done', { exact: true })).toBeVisible();
+  await expect(row.getByRole('button')).toHaveCount(0);
 });
 
 test('stops emails to an address for somebody who asked, and says what happened', async ({

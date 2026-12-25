@@ -17,6 +17,7 @@ import {
 import type postgres from 'postgres';
 import { z } from 'zod';
 
+import { addressesWeWriteTo } from './accounts';
 import { answerEvidence, answerStart, draftState, sendAnswer } from './answers';
 import { caseForQueue, markCaseLooked } from './case-record';
 import type { CrashLogReader } from './copy-details';
@@ -1027,11 +1028,19 @@ export const QUEUE_KINDS = {
     }),
     title: () => 'Take an address off Resend’s list',
     detail: async ({ sql }, id) => {
-      const address = (await getReply(sql, id))?.sender ?? (await supportAddress(sql, id));
+      const sender = (await getReply(sql, id))?.sender ?? (await supportAddress(sql, id));
+      if (!sender) return [{ heading: 'The address', text: 'Their email is no longer here.' }];
+      const row = (label: string, address: string) => ({ label, value: { code: address } });
+      const ours = await addressesWeWriteTo(sql, sender);
+      const other = ours.length > 0 && !ours.includes(sender);
       return [
-        address
-          ? { heading: 'The address', rows: [{ label: 'Address', value: { code: address } }] }
-          : { heading: 'The address', text: 'Their email is no longer here.' },
+        {
+          heading: 'The address',
+          rows: [
+            ...(ours.length > 0 ? ours : [sender]).map((address) => row('Address', address)),
+            ...(other ? [row('They wrote from', sender)] : []),
+          ],
+        },
       ];
     },
     show: ({ because }) => [
