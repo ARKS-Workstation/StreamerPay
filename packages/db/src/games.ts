@@ -72,6 +72,20 @@ export const byStoreOrder = (a: { slug: string }, b: { slug: string }): number =
 export const isPreLaunch = (game: Pick<StoreGamePage, 'status'>): boolean =>
   game.status === 'announced' || game.status === 'playtest';
 
+/** Sold from its launch until it leaves the store. */
+export const isOnSale = (game: Pick<StoreGamePage, 'status'>): boolean => game.status === 'on_sale';
+
+/** Whether the game that goes by `slug` is sold now; not, when there is no such game. */
+export async function gameOnSale(
+  sql: postgres.Sql | postgres.TransactionSql,
+  slug: string,
+): Promise<boolean> {
+  const [game] = await sql<Pick<StoreGamePage, 'status'>[]>`
+    SELECT status FROM games WHERE slug = ${slug}
+  `;
+  return game !== undefined && isOnSale(game);
+}
+
 export async function listStoreGames(
   sql: postgres.Sql | postgres.TransactionSql,
 ): Promise<StoreGame[]> {

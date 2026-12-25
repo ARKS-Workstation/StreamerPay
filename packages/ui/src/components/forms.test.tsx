@@ -326,6 +326,20 @@ describe('the code of a game’s screen (design 7.2, 7.3)', () => {
     expect(typedEarly('wdjb-mjht').value).toBe('WDJB-MJHT');
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
+
+  it('never puts the caret before a letter that was typed while the scripts loaded', () => {
+    const container = document.body.appendChild(document.createElement('div'));
+    const field = <CodeInput kind="activation" label="Code" />;
+    container.innerHTML = renderToString(field);
+    const input = container.querySelector('input') as HTMLInputElement;
+    input.focus();
+    input.value = 'WDJBM';
+    // Where the next letter would go, however soon it comes.
+    const puts = vi.spyOn(input, 'setSelectionRange');
+    render(field, { container, hydrate: true });
+    expect(puts.mock.calls).toEqual([[6, 6]]);
+    expect(input.selectionStart).toBe(6);
+  });
 });
 
 describe('checkbox, radio and switch (design 7.2)', () => {

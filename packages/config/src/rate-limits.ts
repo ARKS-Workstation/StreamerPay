@@ -16,10 +16,10 @@ export interface RouteLimits {
 }
 
 export const ROUTE_LIMITS = {
-  'email_code.send': {
-    ip: { limit: 10, windowSeconds: 900 },
-    account: { limit: 5, windowSeconds: 900 },
-  },
+  'email_code.send': { ip: { limit: 10, windowSeconds: 900 } },
+  // Codes to one address. Counted once the bot check has passed, so that no script uses them up and
+  // keeps their owner out.
+  'email_code.address': { account: { limit: 5, windowSeconds: 900 } },
   'email_code.verify': {
     ip: { limit: 30, windowSeconds: 900 },
     account: { limit: 10, windowSeconds: 900 },

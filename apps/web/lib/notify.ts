@@ -24,7 +24,6 @@ import {
   type Logger,
 } from '@sp/domain';
 import { isDisposableEmail } from '@sp/domain/disposable';
-import { verifyTurnstile, type TurnstileResult } from '@sp/integrations';
 import type postgres from 'postgres';
 
 import {
@@ -35,12 +34,11 @@ import {
   NOTIFY_PARAM,
   type NotifyAnswer,
 } from '../storefront/notify-me';
-import { turnstileSettings } from './bot-check';
+import { botCheckOf, type CheckBot } from './bot-check-token';
 import { requestClientIp } from './client-ip';
 import { currentCode } from './creator-code';
 import { webRateLimiter, webSql } from './db';
-import { webPublicOrigin } from './env';
-import { readFormBody } from './http';
+import { byScript, goTo, readFormBody } from './http';
 import { requestLogger } from './log';
 import { webMessageQueue } from './message-queue';
 import { tokenQuery } from './unsubscribe';
@@ -60,7 +58,7 @@ export interface NotifyDeps {
   /** The IP-hash key (plan 10.6). */
   ipHash: Keyring;
   clientIp: (headers: Headers) => string | null;
-  checkBot: (token: string | null, ip: string | null) => Promise<TurnstileResult>;
+  checkBot: CheckBot;
   clock?: () => Date;
   logger?: Logger;
 }
@@ -79,17 +77,7 @@ const webDeps = (): NotifyDeps => {
     sealing: keyrings.sealing,
     ipHash: keyrings.ipHash,
     clientIp: requestClientIp,
-    checkBot: async (token, ip) => {
-      const { TURNSTILE_SECRET_KEY: secret, TURNSTILE_ORIGIN: origin } = turnstileSettings();
-      if (!secret) return { success: false, reason: 'misconfigured' };
-      return verifyTurnstile(token, {
-        secret,
-        remoteIp: ip,
-        expectedAction: NOTIFY_ACTION,
-        expectedHostname: new URL(webPublicOrigin()).hostname,
-        ...(origin ? { origin } : {}),
-      });
-    },
+    checkBot: botCheckOf(NOTIFY_ACTION),
   };
 };
 
@@ -101,13 +89,6 @@ const answer = (body: NotifyAnswer): Response =>
       ...(body.status === 'rate_limited' ? { 'Retry-After': String(body.retryAfterSeconds) } : {}),
     },
   });
-
-const goTo = (path: string): Response =>
-  new Response(null, { status: 303, headers: { Location: path, 'Cache-Control': 'no-store' } });
-
-/** Whether our own script sent the form, rather than the browser by itself. */
-const byScript = (request: Request) =>
-  (request.headers.get('accept') ?? '').includes('application/json');
 
 /** The notify-me route handlers, for `app/notify`. */
 export function notifyRoutes(getDeps: () => NotifyDeps = webDeps) {

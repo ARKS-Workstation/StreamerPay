@@ -15,6 +15,7 @@ import {
   rateLimitPruneJob,
   refreshTokenPruneJob,
   sessionPruneJob,
+  signInCodePruneJob,
 } from './maintenance';
 import { createBoss, stopGracefully } from './queue';
 
@@ -135,6 +136,20 @@ describe('worker (plan 3.1, 3.3, 3.8)', () => {
     await prune.handler({}, { log } as unknown as JobContext);
     const left = await db.sql<{ key: string }[]>`SELECT key FROM api_idempotency`;
     expect(left.map((row) => row.key)).toEqual(['today']);
+  });
+
+  it('prunes sign-in codes before they are a day old (Privacy Policy 8.1), hourly', async () => {
+    await db.sql`
+      INSERT INTO sign_in_codes (id, email, email_normalized, code_hash, created_at)
+      SELECT gen_random_uuid(), name || '@example.com', name || '@example.com', repeat('c', 64),
+             now() - age
+      FROM (VALUES ('old', interval '23 hours'), ('new', interval '21 hours')) AS code (name, age)
+    `;
+    const prune = signInCodePruneJob(db.sql);
+    expect(prune.cron).toBe('47 * * * *');
+    await prune.handler({}, { log } as unknown as JobContext);
+    const left = await db.sql<{ email: string }[]>`SELECT email FROM sign_in_codes`;
+    expect(left.map((row) => row.email)).toEqual(['new@example.com']);
   });
 
   it('prunes activation codes a day after they expired (plan 8.2), hourly', async () => {

@@ -1,5 +1,5 @@
 import { TURNSTILE_ORIGIN } from '@sp/config';
-import { migrate } from '@sp/db';
+import { createSessionStore, migrate } from '@sp/db';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -11,7 +11,7 @@ import { contentSecurityPolicy } from './lib/security-headers';
  * opens for them, on the pages that have a form it protects and on no other. Through the real
  * proxy, as the app role.
  */
-describe('the policy of a page with the notify-me form', () => {
+describe('the policy of a page with a form that the bot check protects', () => {
   const db = useTestDatabase();
   const appUrl = () => {
     const url = new URL(db.url);
@@ -46,9 +46,9 @@ describe('the policy of a page with the notify-me form', () => {
     }
     const { proxy } = await import('./proxy');
     clients.push((await import('./lib/db')).webSql());
-    return async (path: string, method = 'GET') => {
+    return async (path: string, method = 'GET', headers: Record<string, string> = {}) => {
       const response = await proxy(
-        new NextRequest(`https://streamerpay.example${path}`, { method }),
+        new NextRequest(`https://streamerpay.example${path}`, { method, headers }),
       );
       const said = response.headers.get('content-security-policy') ?? '';
       // The page reads the nonce from the same policy on its own request.
@@ -93,6 +93,13 @@ describe('the policy of a page with the notify-me form', () => {
       '/notify/confirm?t=x',
       '/unsubscribe?t=x',
       '/privacy',
+      '/activate/find',
+      '/sign-in/email',
+      '/checkout',
+      '/checkout/nope',
+      // No game is sold yet, so the page leads back to the game's own.
+      '/checkout/horror',
+      '/library',
     ]) {
       expect(await policy(path), path).toBe(plain);
     }
@@ -113,11 +120,49 @@ describe('the policy of a page with the notify-me form', () => {
     }
   });
 
+  it('opens where a buyer signs in by email: the checkout until they are, and /activate', async () => {
+    const policy = await server();
+    const opened = await policy('/games/horror');
+    const [user] = await db.sql<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized) VALUES ('b@example.com', 'b@example.com')
+      RETURNING id
+    `;
+    const sessions = createSessionStore(db.sql);
+    const { token } = await sessions.signIn({
+      userId: user?.id ?? '',
+      method: 'email_code',
+      presentedToken: null,
+    });
+    const signedIn = { cookie: `__Host-sp_session=${token}` };
+    try {
+      await db.sql`UPDATE games SET status = 'on_sale' WHERE slug = 'horror'`;
+      expect(await policy('/checkout/horror')).toBe(opened);
+      expect(await policy('/checkout/Horror/?sent=x')).toBe(opened);
+      // The form is gone once they are signed in, and so is the opening.
+      expect(await policy('/checkout/horror', 'GET', signedIn)).toBe(plain);
+      expect(await policy('/checkout/cozy')).toBe(plain);
+      // Somebody who is signed in can change accounts here.
+      expect(await policy('/activate')).toBe(opened);
+      expect(await policy('/activate', 'GET', signedIn)).toBe(opened);
+
+      await sessions.revoke(token);
+      expect(await policy('/checkout/horror', 'GET', signedIn)).toBe(opened);
+      await db.sql`UPDATE games SET status = 'retired' WHERE slug = 'horror'`;
+      expect(await policy('/checkout/horror')).toBe(plain);
+    } finally {
+      await db.sql`UPDATE games SET status = 'announced' WHERE slug = 'horror'`;
+    }
+  });
+
   it('stays closed with no keys, and when the database does not answer', async () => {
     const without = await server({ TURNSTILE_SITE_KEY: '', TURNSTILE_SECRET_KEY: '' });
-    expect(await without('/games/horror')).toBe(plain);
+    for (const path of ['/games/horror', '/checkout/horror', '/activate']) {
+      expect(await without(path), path).toBe(plain);
+    }
     const alone = await server({ DATABASE_URL: 'postgres://nobody@127.0.0.1:1/none' });
-    expect(await alone('/games/horror')).toBe(plain);
+    for (const path of ['/games/horror', '/checkout/horror']) {
+      expect(await alone(path), path).toBe(plain);
+    }
   });
 
   it('follows the UI checks’ stand-in, which production refuses', async () => {

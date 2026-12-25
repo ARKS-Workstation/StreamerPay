@@ -156,6 +156,8 @@ export {
 } from './youtube-channel';
 export { channelAvatarUrl } from './avatars';
 export {
+  checkoutPath,
+  checkoutSlugOf,
   CODE_PARAM,
   creatorAvatarPath,
   creatorHandleOf,
@@ -436,3 +438,4 @@ export { BADGE_DISCLOSURE } from './disclosure';
 export { refundEligibility, type RefundEligibility, type RefundOrder } from './refund-eligibility';
 export { VARIANT_HARMS, variantHarms, type VariantHarm, type VariantResults } from './variant-harm';
 export { differentBuyers, sameBuyer, type BuyerTraits } from './buyers';
+export { isSignInCode, newSignInCodeHash, readSignInCode, signInCode } from './sign-in-code';

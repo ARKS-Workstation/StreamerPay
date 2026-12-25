@@ -192,6 +192,7 @@
 
 /* A chip as the system's are: pill, 24 high, body-sm 500. */
 .codeChip {
+  margin: 0;
   display: inline-flex;
   gap: 0.5ch;
   align-items: center;

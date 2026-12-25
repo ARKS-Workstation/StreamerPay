@@ -1,0 +1,64 @@
+/* Signing in with an email address and a code (design 7.2 Checkout steps). Tokens only (2.5). */
+
+.signIn {
+  position: relative;
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+/* Nothing in it is ever seen, so it takes no row. */
+.botCheck {
+  position: absolute;
+}
+
+.signIn p,
+.signIn h1 {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+/* The focus moves here with some steps; it is a place to read from, not a control. */
+.signIn h1:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.quiet {
+  color: var(--sp-text-2);
+}
+
+/* An address can be one long word. */
+.quiet strong {
+  color: var(--sp-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* On its own, not in a sentence: a finger reaches it above and below its words (design 5.2). */
+.alone {
+  position: relative;
+}
+
+.alone::after {
+  position: absolute;
+  inset: calc(-1 * var(--sp-space-16)) 0;
+  content: '';
+}
+
+.form {
+  display: grid;
+  gap: var(--sp-space-16);
+  margin-block-start: var(--sp-space-8);
+}
+
+.problem {
+  color: var(--sp-danger);
+}
+
+/* Beside each other where both fit. Their words line up with the field's edge. */
+.other {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-space-8);
+  margin-inline-start: calc(-1 * var(--sp-space-16) - 1px);
+}

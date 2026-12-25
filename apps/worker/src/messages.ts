@@ -96,6 +96,8 @@ export interface MessageTemplate {
   kind: Exclude<MessageKind, NudgeKind>;
   /** For an answer: when the person wrote what it answers, which `sendPolicy` goes by. */
   askedAt?: (message: QueuedMessage, sql: postgres.TransactionSql) => Promise<Date | null>;
+  /** For mail that helps nobody later: one that waited this long is not sent, and we hear of it. */
+  staleAfterSeconds?: number;
   render(message: QueuedMessage, context: RenderContext): Promise<RenderedMessage>;
 }
 
@@ -253,6 +255,10 @@ export async function sendQueuedMessage(
       if (!template) return refuse(`no template ${message.templateId}`);
       if (STORED_MESSAGE_KIND[template.kind] !== message.kind) {
         return refuse(`template ${message.templateId} sends ${template.kind}, not ${message.kind}`);
+      }
+      const staleAfter = 'staleAfterSeconds' in template ? template.staleAfterSeconds : undefined;
+      if (staleAfter && now.getTime() - message.createdAt.getTime() >= staleAfter * 1000) {
+        return refuse(`it waited for ${staleAfter} seconds or more, and is of no use by now`);
       }
 
       // A sequence email goes only while the lead's sequence runs (11.2): checked here, in the

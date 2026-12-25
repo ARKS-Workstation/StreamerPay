@@ -44,6 +44,7 @@ import {
   rateLimitPruneJob,
   refreshTokenPruneJob,
   sessionPruneJob,
+  signInCodePruneJob,
 } from './maintenance';
 import { HOLD_RECHECK_SECONDS, messageSendJob } from './messages';
 import { createBoss, stopGracefully } from './queue';
@@ -178,6 +179,7 @@ await registerJobs(
     idempotencyPruneJob(sql),
     deviceCodePruneJob(sql),
     refreshTokenPruneJob(sql),
+    signInCodePruneJob(sql),
     freeCopiesJob(sql),
     retentionJob(sql),
     resendEventJob(sql),

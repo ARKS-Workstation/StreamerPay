@@ -14,6 +14,14 @@ export function errorResponse(
   );
 }
 
+/** Sends the browser on to a page of ours after a post. */
+export const goTo = (path: string): Response =>
+  new Response(null, { status: 303, headers: { Location: path, 'Cache-Control': 'no-store' } });
+
+/** Whether a page's own script sent a form, rather than the browser by itself. */
+export const byScript = (request: Request): boolean =>
+  (request.headers.get('accept') ?? '').includes('application/json');
+
 export type JsonBody = { ok: true; value: unknown } | { ok: false; response: Response };
 
 /**

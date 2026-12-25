@@ -37,6 +37,15 @@ export function CodeButton({
   );
 }
 
+/** The code that applies and what it takes off: "Code MAYA · 10% off". */
+export function CodeOff({ code, off }: { code: string; off: string }) {
+  return (
+    <p className={`t-body-sm ${styles.codeChip}`}>
+      Code <span className={styles.codeText}>{code}</span> · {off} off
+    </p>
+  );
+}
+
 /** What the page says about a code that its address brings and that is not the one applied. */
 function Brought({
   slug,
@@ -96,9 +105,7 @@ export function CreatorCode({
     <div className={styles.code} data-creator-code={applied?.code ?? ''}>
       {applied ? (
         <div className={styles.codeRow}>
-          <p className={`t-body-sm ${styles.codeChip}`}>
-            Code <span className={styles.codeText}>{applied.code}</span> · {off} off
-          </p>
+          <CodeOff code={applied.code} off={off} />
           <CodeButton action={links.removeCode} returnTo={page}>
             Remove code
           </CodeButton>

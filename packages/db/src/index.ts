@@ -242,7 +242,7 @@ export {
   type WaveErrorCode,
   type WaveStatus,
 } from './waves';
-export { isPreLaunch, listStoreGames, type StoreGame } from './games';
+export { gameOnSale, isOnSale, isPreLaunch, listStoreGames, type StoreGame } from './games';
 export {
   recordJoinClick,
   recordLeadEngaged,
@@ -850,3 +850,15 @@ export {
   type TermsAnnouncement,
   type TermsAnnouncementProblem,
 } from './terms-announcements';
+export {
+  addSignInCode,
+  forgetSignInCodes,
+  readSentCode,
+  redeemSignInCode,
+  SIGN_IN_CODE_TEMPLATE_ID,
+  signInCodeHash,
+  type NewSignInCode,
+  type SentSignInCode,
+  type SignInCodeResult,
+} from './sign-in-codes';
+export { accountEmail } from './accounts';

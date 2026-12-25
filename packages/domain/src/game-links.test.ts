@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  checkoutPath,
+  checkoutSlugOf,
   creatorAvatarPath,
   creatorHandleOf,
   creatorPagePath,
@@ -62,6 +64,16 @@ describe('game page addresses (T10, P13)', () => {
     for (const bad of ['', 'ab', 'ma ya', 'maya/', 'måya', 'x'.repeat(21)]) {
       expect(readCreatorHandle(bad), bad).toBeNull();
     }
+  });
+
+  it('puts buying a game at /checkout/<slug>, and knows it from every other path', () => {
+    expect(checkoutPath('horror')).toBe('/checkout/horror');
+    expect(checkoutSlugOf('/checkout/horror')).toBe('horror');
+    expect(checkoutSlugOf('/checkout/Horror/')).toBe('horror');
+    for (const other of ['/checkout', '/checkout/', '/checkout/horror/pay', '/games/horror', '/']) {
+      expect(checkoutSlugOf(other), other).toBeNull();
+    }
+    expect(gameSlugOf(checkoutPath('horror'))).toBeNull();
   });
 
   it('invites another streamer by the one’s code, at the page every sign-up starts on (P26)', () => {

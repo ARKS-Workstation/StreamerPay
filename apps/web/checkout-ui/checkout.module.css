@@ -1,0 +1,117 @@
+/*
+ * The checkout up to the payment (design 7.2 Checkout steps, 7.3): tokens only (2.5). Breakpoint:
+ * lg 1024px. Nothing here moves (6.3).
+ */
+
+.checkout {
+  display: grid;
+  grid-template-columns: minmax(0, 480px);
+  gap: var(--sp-space-32);
+  justify-content: center;
+  padding-block: var(--sp-space-24) var(--sp-space-64);
+}
+
+/* On a phone: what is being bought in one row over the steps. */
+.order {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: var(--sp-space-16);
+  align-items: center;
+  padding-block-end: var(--sp-space-24);
+  border-block-end: 1px solid var(--sp-border);
+}
+
+.capsule {
+  box-sizing: border-box;
+  display: flex;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  background-color: var(--sp-surface-2);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+}
+
+/* The placeholder: a 2px rule in the game's colour (3.3); its title needs the larger capsule. */
+.capsule:has(.capsuleTitle) {
+  align-items: flex-end;
+  padding: var(--sp-space-12);
+}
+
+.capsuleTitle {
+  flex: 1;
+  height: 0;
+  overflow: hidden;
+  border-block-end: 2px solid var(--sp-game);
+}
+
+.capsuleArt {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.what {
+  display: grid;
+  gap: var(--sp-space-8);
+  justify-items: start;
+}
+
+.what p,
+.step p,
+.step h1 {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.quiet {
+  color: var(--sp-text-2);
+}
+
+.step {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+/* An address can be one long word. */
+.quiet strong {
+  color: var(--sp-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* A ghost's words line up with the text over it; its own edge reaches out on hover. */
+.other {
+  margin-inline-start: calc(-1 * var(--sp-space-16) - 1px);
+}
+
+/* Beside the steps, with the capsule at its size. */
+@media (min-width: 1024px) {
+  .checkout {
+    grid-template-columns: minmax(0, 480px) 288px;
+    gap: var(--sp-space-96);
+    align-items: start;
+    padding-block: var(--sp-space-64) var(--sp-space-96);
+  }
+
+  .order {
+    grid-column: 2;
+    grid-row: 1;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0;
+    border: 0;
+  }
+
+  .capsule {
+    border-radius: var(--sp-radius-lg);
+  }
+
+  .capsule:has(.capsuleTitle) {
+    padding: var(--sp-space-24);
+  }
+
+  .capsuleTitle {
+    height: auto;
+    padding-block-end: var(--sp-space-8);
+  }
+}

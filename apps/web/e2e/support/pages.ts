@@ -23,7 +23,8 @@ import { askedLink, stopMail, tellWith } from './account-news';
 import { addStream, addVideo, connectYouTube } from './content';
 import { publish, streams, unlockInvites } from './creator';
 import { asFounder, e2eState, signedIn, withAdmin } from './db';
-import { codeField, giveCopy, startGame, typeCode } from './game';
+import { askForCode, emailCodeField, wrongCodeFor } from './email-code';
+import { codeField, giveCopy, startGame, typeCode, whileOnSale } from './game';
 import { leadWithHistory } from './leads';
 import { withMetrics } from './metrics';
 import { signupLink } from './notify';
@@ -97,10 +98,23 @@ export interface PageState {
   signedInAgo?: boolean;
   /** Opened through the link in an email to the new address of a creator (`?t=`). */
   newAddressLink?: boolean;
+  /** With this game on sale. */
+  onSale?: string;
+  /** Signed in as somebody who has an account and nothing else. */
+  buyer?: boolean;
+  /** Signing in with a code from an email, taken as far as this step. */
+  emailSignIn?: EmailSignInStep;
 }
 
 /** A text's list of sections, which marks where the reader is once its script runs (from `xl`). */
 const SECTION_LIST = { selector: 'nav [aria-current="location"]', from: 1280 };
+
+/** Buying the horror game, by a streamer's link. */
+const CHECKOUT = {
+  path: '/checkout/horror',
+  onSale: 'horror',
+  after: '/games/horror?code=MAYA',
+} as const;
 
 export const PAGES: readonly PageState[] = [
   { name: 'design', path: '/dev/design' },
@@ -168,11 +182,17 @@ export const PAGES: readonly PageState[] = [
     mask: '[data-version]',
   },
   { name: 'activate-sign-in', path: '/activate' },
+  { name: 'activate-email-code', path: '/activate', emailSignIn: 'code' },
   { name: 'activate-code', path: '/activate', activate: 'code' },
   { name: 'activate-wrong-code', path: '/activate', activate: 'wrong code' },
   { name: 'activate-approve', path: '/activate', activate: 'approve' },
   { name: 'activate-approved', path: '/activate', activate: 'approved' },
   { name: 'activate-devices', path: '/activate', activate: 'devices' },
+  { name: 'checkout-email', ...CHECKOUT },
+  { name: 'checkout-code', ...CHECKOUT, emailSignIn: 'code' },
+  { name: 'checkout-wrong-code', ...CHECKOUT, emailSignIn: 'wrong code' },
+  { name: 'checkout-code-ended', ...CHECKOUT, emailSignIn: 'ended' },
+  { name: 'checkout-closed', ...CHECKOUT, buyer: true },
   { name: 'dashboard-home', path: '/dashboard', creator: 'agreed' },
   {
     name: 'dashboard-controls',
@@ -346,6 +366,9 @@ export const PAGES: readonly PageState[] = [
 type ChannelCheckStep = 'link' | 'code';
 
 type ActivateStep = 'code' | 'wrong code' | 'approve' | 'approved' | 'devices';
+
+/** A code went out; a wrong one was typed; it has no tries left. */
+type EmailSignInStep = 'code' | 'wrong code' | 'ended';
 
 /** Where a notify-me sign-up's link stands: its button to press, pressed, or too old. */
 type NotifyLinkState = 'waiting' | 'listed' | 'expired';
@@ -608,23 +631,46 @@ async function channelChecker(sql: Sql, step: ChannelCheckStep): Promise<string>
   return userId;
 }
 
-/** Someone with a copy of the horror game, played on `devices`. */
-async function player(name: string, devices: readonly string[]): Promise<string> {
-  const email = `visual.${name}@example.test`;
+/** The account with this address; a server kept between local runs has it already. */
+async function account(email: string): Promise<{ id: string; made: boolean }> {
   const [made] = await withAdmin(
     (sql) => sql<{ id: string }[]>`
       INSERT INTO users (email, email_normalized) VALUES (${email}, ${email})
       ON CONFLICT (email_normalized) WHERE deleted_at IS NULL DO NOTHING RETURNING id
     `,
   );
-  if (made) {
-    await giveCopy(made.id, { devices, lastSeen: new Date('2025-09-03T12:00:00Z') });
-    return made.id;
-  }
+  if (made) return { id: made.id, made: true };
   const [user] = await withAdmin(
     (sql) => sql<{ id: string }[]>`SELECT id FROM users WHERE email_normalized = ${email}`,
   );
-  return user?.id ?? '';
+  return { id: user?.id ?? '', made: false };
+}
+
+/** Someone with a copy of the horror game, played on `devices`. */
+async function player(name: string, devices: readonly string[]): Promise<string> {
+  const { id, made } = await account(`visual.${name}@example.test`);
+  if (made) await giveCopy(id, { devices, lastSeen: new Date('2025-09-03T12:00:00Z') });
+  return id;
+}
+
+/** Signs in with a code from an email, as far as `step`. */
+async function emailSignInUntil(page: Page, step: EmailSignInStep): Promise<void> {
+  // One address in every picture, which may be sent five codes in 15 minutes.
+  await withAdmin((sql) => sql`DELETE FROM rate_limit_hits WHERE bucket LIKE 'email_code.%'`);
+  await askForCode(page, BUYER);
+  if (step === 'code') return;
+  if (step === 'ended')
+    // Of the codes that still work: one that ended in another picture never changes again.
+    await withAdmin(
+      (sql) => sql`
+        UPDATE sign_in_codes SET wrong_tries = 4
+        WHERE email = ${BUYER} AND wrong_tries < 4 AND used_at IS NULL
+      `,
+    );
+  await page.keyboard.type(await wrongCodeFor(BUYER));
+  if (step === 'ended')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Get a new code');
+  else await expect(emailCodeField(page)).toHaveAttribute('aria-invalid', 'true');
 }
 
 /** Types a code on `/activate` and presses on, as far as `step`. */
@@ -761,6 +807,9 @@ const replies = { legal: '', question: '' };
 const variantIds = new Map<string, string>();
 const checkers = new Map<ChannelCheckStep, string>();
 const players = { free: '', full: '' };
+/** Who buys something in the pictures. */
+const BUYER = 'maya.buys@example.com';
+let buyerId = '';
 const creators = new Map<Agreed | 'referred', string>();
 const notifyLinks = new Map<NotifyLinkState, string>();
 let newAddressLink = '';
@@ -826,6 +875,7 @@ export async function preparePages(): Promise<void> {
   newAddressLink = await askedLink(stopped?.id ?? '', 'visual.maya.new@example.test');
   creators.set('referred', await cameThroughInvite());
   await boughtGame(creators.get('told') ?? '');
+  buyerId = (await account(BUYER)).id;
   players.free = await player('player', []);
   players.full = await player('player.full', ['Living room', 'DESKTOP-7Q2M4XK', 'Old laptop']);
   await creatorPages(creators.get('live') ?? '');
@@ -876,7 +926,17 @@ export async function preparePages(): Promise<void> {
  * Opens a page in its state, in a browser context of its own, and waits until it looks as it will
  * stay. Motion is reduced and the clock's zone fixed, so nothing moves between runs.
  */
-export async function openPage(
+export function openPage(
+  browser: Browser,
+  state: PageState,
+  look: { width: number; theme: 'dark' | 'light'; touch?: boolean },
+): Promise<Page> {
+  return state.onSale
+    ? whileOnSale(state.onSale, () => openInState(browser, state, look))
+    : openInState(browser, state, look);
+}
+
+async function openInState(
   browser: Browser,
   state: PageState,
   { width, theme, touch }: { width: number; theme: 'dark' | 'light'; touch?: boolean },
@@ -897,7 +957,9 @@ export async function openPage(
           userId: players[state.activate === 'devices' ? 'full' : 'free'],
           method: 'google' as const,
         }
-      : { userId: state.creator && creators.get(state.creator), method: 'twitch' as const };
+      : state.buyer
+        ? { userId: buyerId, method: 'email_code' as const }
+        : { userId: state.creator && creators.get(state.creator), method: 'twitch' as const };
   const context = state.founder
     ? await asFounder(browser, { ...options, cookies })
     : person.userId
@@ -955,6 +1017,7 @@ export async function openPage(
   if (state.invite)
     await expect(page.getByRole('button', { name: 'Create passkey' })).toBeVisible();
   if (state.activate) await activateUntil(page, state.activate);
+  if (state.emailSignIn) await emailSignInUntil(page, state.emailSignIn);
   if (state.repliesRead) await readOldReplies(page);
   const { press, opens } = state;
   if (press || opens) {

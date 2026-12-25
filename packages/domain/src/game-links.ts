@@ -59,6 +59,17 @@ export function gameSlugOf(pathname: string): string | null {
   return slug ? readGameSlug(slug) : null;
 }
 
+/** Buying a game: the steps up to the payment (plan 6.1). */
+export function checkoutPath(slug: string): string {
+  return `/checkout/${slug}`;
+}
+
+/** The slug of the game whose checkout `pathname` is; null for every other path. */
+export function checkoutSlugOf(pathname: string): string | null {
+  const [, slug] = /^\/checkout\/([^/]+)\/?$/.exec(pathname) ?? [];
+  return slug ? readGameSlug(slug) : null;
+}
+
 /**
  * A streamer's own page: every game with their code applied (plan 9.9, T41). With a tag,
  * `/c/maya?s=profile` (T10).

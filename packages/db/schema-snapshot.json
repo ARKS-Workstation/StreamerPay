@@ -1307,7 +1307,8 @@
         "created_at timestamptz not null default now()",
         "cancel_reason text",
         "notify_signup_id uuid",
-        "order_id uuid"
+        "order_id uuid",
+        "sign_in_code_id uuid"
       ],
       "constraints": [
         "messages_answer_by_founder: TRIGGER DEFERRABLE INITIALLY DEFERRED",
@@ -1315,7 +1316,7 @@
         "messages_cancel_reason_check: CHECK ((cancel_reason = ANY (ARRAY['streamer_action'::text, 'unsubscribed'::text, 'opted_out'::text, 'bounce'::text, 'complaint'::text, 'manual'::text, 'nudge_gap'::text, 'refused'::text, 'not_a_streamer'::text, 'refused_maybe_sent'::text, 'send_failed'::text, 'paused'::text, 'switched_off'::text, 'account_not_open'::text, 'maybe_sent'::text])))",
         "messages_check: CHECK (((kind = 'sequence'::text) = (sequence_step IS NOT NULL)))",
         "messages_check1: CHECK (((kind <> 'sequence'::text) OR (lead_id IS NOT NULL)))",
-        "messages_check2: CHECK (((kind = ANY (ARRAY['sequence'::text, 'launch'::text, 'reply'::text])) OR (creator_id IS NOT NULL) OR ((kind = 'service'::text) AND ((notify_signup_id IS NOT NULL) OR (order_id IS NOT NULL)))))",
+        "messages_check2: CHECK (((kind = ANY (ARRAY['sequence'::text, 'launch'::text, 'reply'::text])) OR (creator_id IS NOT NULL) OR ((kind = 'service'::text) AND ((notify_signup_id IS NOT NULL) OR (order_id IS NOT NULL))) OR ((kind = 'service'::text) AND (sign_in_code_id IS NOT NULL))))",
         "messages_check3: CHECK (((kind <> 'launch'::text) OR (creator_id IS NULL)))",
         "messages_check4: CHECK (((provider_id IS NULL) OR (sent_at IS NOT NULL)))",
         "messages_check5: CHECK (((cancelled_at IS NULL) OR (sent_at IS NULL)))",
@@ -1337,6 +1338,8 @@
         "messages_reply_to: CHECK (((kind <> 'reply'::text) OR (num_nonnulls(lead_id, creator_id) = 1)))",
         "messages_sequence_recipient: FOREIGN KEY (lead_id, recipient) REFERENCES leads(id, email)",
         "messages_sequence_step_check: CHECK (((sequence_step >= 1) AND (sequence_step <= 3)))",
+        "messages_sign_in_code: CHECK (((sign_in_code_id IS NULL) OR ((kind = 'service'::text) AND (creator_id IS NULL) AND (lead_id IS NULL) AND (notify_signup_id IS NULL) AND (order_id IS NULL))))",
+        "messages_sign_in_code_recipient: FOREIGN KEY (sign_in_code_id, recipient) REFERENCES sign_in_codes(id, email) ON DELETE CASCADE",
         "messages_template_id_check: CHECK ((template_id ~ '^[a-z0-9_.-]+$'::text))",
         "messages_variant_id_fkey: FOREIGN KEY (variant_id) REFERENCES message_variants(id)"
       ],
@@ -1351,6 +1354,7 @@
         "CREATE INDEX messages_order_id ON public.messages USING btree (order_id) WHERE (order_id IS NOT NULL)",
         "CREATE UNIQUE INDEX messages_pkey ON public.messages USING btree (id)",
         "CREATE UNIQUE INDEX messages_provider_id_key ON public.messages USING btree (provider_id)",
+        "CREATE INDEX messages_sign_in_code ON public.messages USING btree (sign_in_code_id) WHERE (sign_in_code_id IS NOT NULL)",
         "CREATE INDEX messages_template ON public.messages USING btree (template_id)",
         "CREATE INDEX messages_unsent ON public.messages USING btree (created_at) WHERE ((sent_at IS NULL) AND (cancelled_at IS NULL))",
         "CREATE INDEX messages_variant ON public.messages USING btree (variant_id, created_at) WHERE (variant_id IS NOT NULL)"
@@ -1360,7 +1364,8 @@
         "CREATE TRIGGER messages_gone AFTER DELETE ON public.messages REFERENCING OLD TABLE AS gone FOR EACH STATEMENT EXECUTE FUNCTION messages_gone()",
         "CREATE TRIGGER messages_nudge_gate BEFORE INSERT OR UPDATE ON public.messages FOR EACH ROW EXECUTE FUNCTION messages_nudge_gate()",
         "CREATE TRIGGER messages_order_recipient BEFORE INSERT OR UPDATE OF order_id, recipient ON public.messages FOR EACH ROW WHEN ((new.order_id IS NOT NULL)) EXECUTE FUNCTION messages_order_recipient()",
-        "CREATE TRIGGER messages_sent_fixed BEFORE UPDATE ON public.messages FOR EACH ROW EXECUTE FUNCTION messages_sent_fixed()"
+        "CREATE TRIGGER messages_sent_fixed BEFORE UPDATE ON public.messages FOR EACH ROW EXECUTE FUNCTION messages_sent_fixed()",
+        "CREATE TRIGGER messages_sign_in_code_fixed BEFORE UPDATE OF sign_in_code_id ON public.messages FOR EACH ROW WHEN ((new.sign_in_code_id IS DISTINCT FROM old.sign_in_code_id)) EXECUTE FUNCTION messages_sign_in_code_fixed()"
       ]
     },
     "notify_signups": {
@@ -2193,6 +2198,33 @@
         "CREATE TRIGGER sessions_revoked_final BEFORE UPDATE ON public.sessions FOR EACH ROW EXECUTE FUNCTION sessions_revoked_final()"
       ]
     },
+    "sign_in_codes": {
+      "columns": [
+        "id uuid not null",
+        "email text not null",
+        "email_normalized text not null",
+        "code_hash text not null",
+        "wrong_tries int2 not null default 0",
+        "created_at timestamptz not null",
+        "used_at timestamptz"
+      ],
+      "constraints": [
+        "sign_in_codes_code_hash_check: CHECK ((code_hash ~ '^[0-9a-f]{64}$'::text))",
+        "sign_in_codes_email_check: CHECK (((email = lower(email)) AND (email ~~ '%_@_%'::text)))",
+        "sign_in_codes_email_normalized_check: CHECK (((email_normalized = lower(email_normalized)) AND (email_normalized ~~ '%_@_%'::text)))",
+        "sign_in_codes_id_email: UNIQUE (id, email)",
+        "sign_in_codes_pkey: PRIMARY KEY (id)",
+        "sign_in_codes_wrong_tries_check: CHECK (((wrong_tries >= 0) AND (wrong_tries <= 5)))"
+      ],
+      "indexes": [
+        "CREATE INDEX sign_in_codes_created ON public.sign_in_codes USING btree (created_at)",
+        "CREATE UNIQUE INDEX sign_in_codes_id_email ON public.sign_in_codes USING btree (id, email)",
+        "CREATE UNIQUE INDEX sign_in_codes_pkey ON public.sign_in_codes USING btree (id)"
+      ],
+      "triggers": [
+        "CREATE TRIGGER sign_in_codes_spent BEFORE UPDATE ON public.sign_in_codes FOR EACH ROW EXECUTE FUNCTION sign_in_codes_spent()"
+      ]
+    },
     "stream_followups": {
       "columns": [
         "stream_id uuid not null",
@@ -2641,6 +2673,7 @@
     "forget_queue_items(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=b3071be7f9e7915584aa3bb8848813b1",
     "forget_replies(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=47bb734fe5ad0f65bb3ef7ee432f1b08",
     "forget_sightings(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=e2bab3e6903a6377ca9f2e0f6de12dc4",
+    "forget_sign_in_codes() owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=43bdb87db3a5227437cb22f051fc161c",
     "forget_signup_networks(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=f62b6d4f739a6d5d88e734c02531a74e",
     "forget_unconfirmed_signups(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=b4664a7d60dab8f395dbf38f435427a0",
     "founder_queue_items_audited() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=adb1025f564e3fb1b9ff4b81ab582415",
@@ -2669,6 +2702,7 @@
     "messages_nudge_gate() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=bbf0699cb3725a04d5c851d3902cde8d",
     "messages_order_recipient() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=636159460bb47b629e998f88bd0408a5",
     "messages_sent_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=b9b21af2a355ae3ea9b07bb344eade8b",
+    "messages_sign_in_code_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=241814e3b68984525af0be0958229494",
     "notify_signups_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=eb8fdb370b7740ce4b13a1a7f9693153",
     "nudge_min_gap_days() owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=b8450bc7f70ee96d01d1cd3d32c02aa5",
     "order_is_open(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=6b76a5881b046b2165104c7651778963",
@@ -2704,6 +2738,7 @@
     "sale_events_number() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f6c71014de7088196b21171646987948",
     "sale_referrer(uuid,timestamp with time zone) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=7fb50edc8acf6cb7d1d275acda1f7c28",
     "sessions_revoked_final() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7d585c6626c8a83f1fae1f7c11699ec4",
+    "sign_in_codes_spent() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=8fe58ef3053edb33710ddfa995aa3a91",
     "streamer_safe_when_live() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3e528c06f15eb9b963bc7c0efeb44202",
     "suppressions_complaint_remembered() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=996c622c3ec9d087ef64173b29914acf",
     "suppressions_lifted_on_record() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7540c386645fc72885b55d2f388b9264",
@@ -2834,6 +2869,11 @@
     "sp_app INSERT sale_events(is_test)",
     "sp_app INSERT sale_events(kind)",
     "sp_app INSERT sessions",
+    "sp_app INSERT sign_in_codes(code_hash)",
+    "sp_app INSERT sign_in_codes(created_at)",
+    "sp_app INSERT sign_in_codes(email)",
+    "sp_app INSERT sign_in_codes(email_normalized)",
+    "sp_app INSERT sign_in_codes(id)",
     "sp_app INSERT stream_followups",
     "sp_app INSERT streams",
     "sp_app INSERT stripe_events",
@@ -2921,6 +2961,7 @@
     "sp_app SELECT runtime_switches",
     "sp_app SELECT sale_events",
     "sp_app SELECT sessions",
+    "sp_app SELECT sign_in_codes",
     "sp_app SELECT stream_followups",
     "sp_app SELECT streams",
     "sp_app SELECT stripe_events",
@@ -3094,6 +3135,8 @@
     "sp_app UPDATE sessions(idle_expires_at)",
     "sp_app UPDATE sessions(last_seen_at)",
     "sp_app UPDATE sessions(revoked_at)",
+    "sp_app UPDATE sign_in_codes(used_at)",
+    "sp_app UPDATE sign_in_codes(wrong_tries)",
     "sp_app UPDATE stream_followups(done_at)",
     "sp_app UPDATE stream_followups(due_at)",
     "sp_app UPDATE streams",
@@ -3157,6 +3200,7 @@
     "sp_definer DELETE refresh_tokens",
     "sp_definer DELETE reply_answers",
     "sp_definer DELETE sale_events",
+    "sp_definer DELETE sign_in_codes",
     "sp_definer DELETE support_threads",
     "sp_definer DELETE visit_totals",
     "sp_definer INSERT audit_log",
@@ -3200,6 +3244,7 @@
     "sp_definer SELECT refunds",
     "sp_definer SELECT reply_answers",
     "sp_definer SELECT sale_events",
+    "sp_definer SELECT sign_in_codes",
     "sp_definer SELECT support_threads",
     "sp_definer SELECT terms_acceptances",
     "sp_definer SELECT users",

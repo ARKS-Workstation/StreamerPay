@@ -1,7 +1,7 @@
 import { terms } from '@sp/config';
 import { describe, expect, it } from 'vitest';
 
-import { freeCopies, getStoreGame, isPreLaunch, listStoreGames } from './games';
+import { freeCopies, gameOnSale, getStoreGame, isPreLaunch, listStoreGames } from './games';
 import { asApp, useMigratedDatabase } from './test-helpers';
 
 /** The store's games (plan 9.1, T6, design 7.2 Game card), read as the app role. */
@@ -39,6 +39,25 @@ describe('store games', () => {
         ),
       ).rejects.toThrow(/check constraint/);
     }
+  });
+
+  it('sells a game from its launch until it leaves the store', async () => {
+    await asApp(db.sql, async (tx) => {
+      for (const [status, sold] of [
+        ['announced', false],
+        ['playtest', false],
+        ['on_sale', true],
+        ['retired', false],
+      ] as const) {
+        await tx`
+          UPDATE games SET status = ${status},
+            playtest_ends_at = CASE WHEN ${status} = 'playtest' THEN now() + interval '1 day' END
+          WHERE slug = 'cozy'
+        `;
+        expect(await gameOnSale(tx, 'cozy'), status).toBe(sold);
+      }
+      expect(await gameOnSale(tx, 'nope')).toBe(false);
+    });
   });
 
   it('knows which games a creator had for free, and never by a purchase (plan 9.9)', async () => {

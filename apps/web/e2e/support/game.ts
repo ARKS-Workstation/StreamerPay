@@ -68,6 +68,24 @@ export async function giveCopy(
   });
 }
 
+/**
+ * Puts a game on sale while `body` runs. Every store page shows the games, so a check that uses it
+ * is tagged `CHANGES_GAMES`.
+ */
+export async function whileOnSale<T>(slug: string, body: () => Promise<T>): Promise<T> {
+  const [before] = await withAdmin(
+    (sql) => sql<{ status: string }[]>`SELECT status FROM games WHERE slug = ${slug}`,
+  );
+  const set = (status: string) =>
+    withAdmin((sql) => sql`UPDATE games SET status = ${status} WHERE slug = ${slug}`);
+  await set('on_sale');
+  try {
+    return await body();
+  } finally {
+    await set(before?.status ?? 'announced');
+  }
+}
+
 export const codeField = (page: Page) => page.getByLabel('Code on your game’s screen');
 
 /** Types a code on `/activate`; its last letter sends it. */
