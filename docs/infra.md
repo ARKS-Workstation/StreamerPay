@@ -128,3 +128,8 @@ secrets too, so that no placeholder sits in the file.
   deploy (M0.33) builds it.
 - The pool binding syntax (`${db.apps.DATABASE_URL}`), the trusted client-IP header
   (`do-connecting-ip`) and the connection limit are checked on staging (M0.33, M0.35).
+- That what stands in front of the apps at DigitalOcean adds no cookie of its own, such as
+  Cloudflare's `__cf_bm`. The Cookie Notice (3.1) lists every cookie that comes from us, and our
+  tests see only our own servers. Check it on staging and again on the final domain (M0.33, M0.34):
+  `curl -sI https://<the site>/ | grep -i '^set-cookie'` has to print nothing. If it does, it is
+  turned off there, or the notice names it before sign-ups open.
