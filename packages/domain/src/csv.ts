@@ -87,3 +87,21 @@ export function parseCsv(text: string): CsvRecord[] {
   if (field !== '' || fieldStarted || fields.length > 0) endRecord();
   return records;
 }
+
+/**
+ * One value for a spreadsheet, whoever wrote it. A sheet can split at semicolons and tabs as well as at
+ * commas, whatever is in quotes for it, so somebody's name could put cells of its own under the
+ * headings: none of those is part of a value here, nor is a line break. And a sheet runs what begins
+ * like a formula, so such a value begins with an apostrophe instead.
+ */
+export const csvCell = (value: string): string => {
+  const line = value.replace(/[;\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim();
+  const safe = /^[=+\-@]/.test(line) ? `'${line}` : line;
+  return /[",]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+};
+
+/** What a file for spreadsheets begins with, so that they read it as UTF-8. */
+export const CSV_MARK = '\uFEFF';
+
+/** One line of such a file, of cells that are ready to be written. */
+export const csvLine = (cells: readonly string[]): string => `${cells.join(',')}\r\n`;

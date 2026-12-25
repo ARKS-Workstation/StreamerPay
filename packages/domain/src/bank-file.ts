@@ -1,3 +1,4 @@
+import { CSV_MARK, csvCell, csvLine } from './csv';
 import {
   batchName,
   type BankDetails,
@@ -50,18 +51,6 @@ const accountText = (bank: BankDetails): string => {
 };
 
 /**
- * One value for a spreadsheet. A payee types their own name. A sheet can split at semicolons and tabs as
- * well as at commas, whatever is in quotes for it, so a name could put an account and an amount of its
- * own under the headings: none of those is part of a name, nor is a line break. And a sheet runs what
- * begins like a formula, so such a value begins with an apostrophe instead.
- */
-const cell = (value: string): string => {
-  const line = value.replace(/[;\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim();
-  const safe = /^[=+\-@]/.test(line) ? `'${line}` : line;
-  return /[",]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
-};
-
-/**
  * A plain list of transfers for a founder to enter at the bank, until we know the format in which
  * our bank takes them (O8). Every value is text to a spreadsheet, whatever its country: one that
  * read an account number as a number would drop its zeros and round it, and 12.05 is a date to some.
@@ -71,8 +60,8 @@ export const csvFormat: BankFileFormat = {
   extension: 'csv',
   contentType: 'text/csv; charset=utf-8',
   write: (payouts, batch) =>
-    // The mark tells a spreadsheet that names are in UTF-8.
-    `\uFEFF${[
+    CSV_MARK +
+    [
       ['Payout', 'Payee', 'Country', 'Account', 'Amount', 'Reference'],
       ...payouts.map((payout) => [
         payout.payoutId,
@@ -83,8 +72,8 @@ export const csvFormat: BankFileFormat = {
         `StreamerPay ${batchName(batch.period)}`,
       ]),
     ]
-      .map((row) => `${row.map(cell).join(',')}\r\n`)
-      .join('')}`,
+      .map((row) => csvLine(row.map(csvCell)))
+      .join(''),
 };
 
 /** Every format that a batch may have been written in, by its name. */
