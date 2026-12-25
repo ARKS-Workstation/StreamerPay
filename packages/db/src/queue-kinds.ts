@@ -22,6 +22,7 @@ import { DecisionRefused } from './decision-refused';
 import type { CreatorLedgerFigures } from './ledger';
 import { licenceCaseForQueue, markLicenceLooked } from './licence-record';
 import type { TransactionalQueue } from './messages';
+import { faultNow } from './money-checks';
 import { followOrder } from './order-state';
 import { acceptMatches, caseEvidence, mayBeAsked, voidInvitation } from './referral-cases';
 import { partEvidence, refundByHand, refundEvidence } from './refunds';
@@ -841,7 +842,12 @@ export const QUEUE_KINDS = {
     title: ({ summary }) => summary,
     detail: async ({ sql }, id) =>
       (await matchedByNow(sql, id))
-        ? [{ heading: 'By now', text: 'Both sides have it. It came late, so you can close this.' }]
+        ? [
+            {
+              heading: 'By now',
+              text: 'Both sides have it: it only came late. This closes by itself within the hour.',
+            },
+          ]
         : [],
     show: ({ side, summary, facts: rows }) => [
       {
@@ -1150,19 +1156,30 @@ export const QUEUE_KINDS = {
     },
   }),
 
-  /** A ledger check failed (5.7); it alerts the founders too (3.8). */
+  /**
+   * A ledger check failed (5.7); it alerts the founders too (3.8). An item that a check of
+   * `money-checks.ts` opened closes by itself once the check finds nothing wrong any more.
+   */
   invariant: queueKind({
     label: 'Ledger check',
     subjects: ['invariant'],
     once: false,
     evidence: z.strictObject({ summary: evidenceLine(), facts }),
     title: ({ summary }) => summary,
+    detail: ({ sql }, subjectId) => faultNow(sql, subjectId),
     show: ({ summary, facts: rows }) => [{ heading: 'What the check found', text: summary, rows }],
     decisions: {
       resolve: {
         label: 'Mark as fixed',
         done: 'Fixed',
         says: () => 'This closes the item. If the check fails again, a new one opens.',
+        reason: 'required',
+      },
+      accept: {
+        label: 'Leave it as it is',
+        done: 'Left as it is',
+        says: () =>
+          'Nothing changes in the ledger, and nobody is told of this again unless the amounts change.',
         reason: 'required',
       },
     },

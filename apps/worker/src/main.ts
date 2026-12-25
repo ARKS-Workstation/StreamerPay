@@ -54,6 +54,7 @@ import {
   signInCodePruneJob,
 } from './maintenance';
 import { HOLD_RECHECK_SECONDS, messageSendJob } from './messages';
+import { moneyCheckJobs } from './money-checks';
 import { moneyNoticesJob } from './money-notices';
 import { payoutJobs } from './payouts';
 import { playtestMailJob } from './playtest-mail';
@@ -214,6 +215,7 @@ await registerJobs(
       queue: transactionalQueue(boss, [sendJob]),
     }),
     clearingJob(sql),
+    ...moneyCheckJobs({ sql, alerter, origin }),
     moneyNoticesJob({ sql, queue: mailQueue }),
     ...payoutJobs({
       ...{ sql, alerter, queue: mailQueue, origin },

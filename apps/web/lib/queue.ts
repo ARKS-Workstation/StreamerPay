@@ -64,6 +64,7 @@ const decisionOf = (item: QueueItem, name: string, kinds: QueueKinds) =>
 
 /** "Refund approved", with the answer the decision asked for when it asked one. */
 function outcomeText(item: QueueItem, outcome: QueueOutcome, kinds: QueueKinds): string {
+  if (outcome.by === 'itself') return 'Right again';
   const decision = decisionOf(item, outcome.decision, kinds);
   const done = decision?.done ?? outcome.decision;
   const answer = decision?.choice?.options.find((option) => option.value === outcome.choice);
@@ -71,7 +72,9 @@ function outcomeText(item: QueueItem, outcome: QueueOutcome, kinds: QueueKinds):
 }
 
 const decidedBy = (outcome: QueueOutcome): string =>
-  outcome.by === 'rule' ? 'its rule' : (outcome.founderEmail ?? 'a former founder');
+  outcome.by === 'founder'
+    ? (outcome.founderEmail ?? 'a former founder')
+    : { rule: 'its rule', itself: 'itself' }[outcome.by];
 
 /** An item's line in the list. */
 export interface QueueRow {
@@ -336,9 +339,12 @@ export function queueRoutes(
 ) {
   const message = (error: QueueError): string => {
     if (error.outcome) {
-      return error.outcome.by === 'rule'
+      const { by, founderEmail } = error.outcome;
+      return by === 'rule'
         ? 'The deadline passed, so its rule decided this first. Close this to see it.'
-        : `${error.outcome.founderEmail ?? 'Another founder'} decided this first. Close this to see it.`;
+        : by === 'itself'
+          ? 'This is right again, so there is nothing left to decide. Close this to see it.'
+          : `${founderEmail ?? 'Another founder'} decided this first. Close this to see it.`;
     }
     switch (error.code) {
       case 'not_found':

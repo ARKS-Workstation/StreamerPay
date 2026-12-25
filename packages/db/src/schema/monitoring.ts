@@ -301,7 +301,7 @@ export const founderQueueItems = pgTable('founder_queue_items', {
   evidence: jsonb('evidence').notNull().default({}),
   defaultAction: text('default_action'),
   defaultAt: at('default_at'),
-  status: text('status', { enum: ['open', 'resolved', 'defaulted'] })
+  status: text('status', { enum: ['open', 'resolved', 'defaulted', 'cleared'] })
     .notNull()
     .default('open'),
   resolution: text('resolution'),

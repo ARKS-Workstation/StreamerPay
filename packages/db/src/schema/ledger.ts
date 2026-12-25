@@ -1,10 +1,19 @@
 import { sql } from 'drizzle-orm';
-import { bigint, pgTable, primaryKey, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  integer,
+  pgTable,
+  primaryKey,
+  smallint,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 import { orders } from './commerce';
 import { creators } from './people';
 
-/** Typed views of the append-only tables created by migrations/0003_ledger.sql and 0190. */
+/** Typed views of the append-only tables created by migrations/0003_ledger.sql and 0190, and of 0220. */
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -124,4 +133,14 @@ export const holdEvents = pgTable('hold_events', {
   reason: text('reason', { enum: [...HOLD_REASONS, BUYERS_BY_HAND] }).notNull(),
   actor: text('actor').notNull(),
   createdAt: at('created_at').notNull().defaultNow(),
+});
+
+/** The last run of the checks of the money, one row for each kind of run (0220_ledger_checks). */
+export const ledgerCheckRuns = pgTable('ledger_check_runs', {
+  run: text('run', { enum: ['changed', 'all'] }).primaryKey(),
+  /** By the database's clock. */
+  beganAt: at('began_at').notNull(),
+  finishedAt: at('finished_at').notNull(),
+  orders: integer('orders').notNull(),
+  faults: integer('faults').notNull(),
 });
