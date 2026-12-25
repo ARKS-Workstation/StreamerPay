@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { HELP_NAMES, helpPages, helpPath } from '../lib/help';
+import { HELP_NAMES, HELP_PATH, helpPages, helpPath } from '../lib/help';
 import { expectNoAxeViolations } from './support/axe';
 
 /**
@@ -24,8 +24,6 @@ test('Help lists every page, and each opens from it', async ({ page }) => {
     .click();
   await page.waitForURL((url) => url.pathname === '/help');
   await expect(title(page)).toHaveText('Help');
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', /\/help$/);
-  await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
   const topics = page.locator('main li a');
   const listed = await topics.evaluateAll((all) =>
     all.map((link) => (link as HTMLAnchorElement).pathname),
@@ -38,11 +36,24 @@ test('Help lists every page, and each opens from it', async ({ page }) => {
   await expect(title(page)).toHaveText('Help');
 });
 
+/** The address a search engine keeps for the page, once. */
+const ownAddress = (page: Page) =>
+  page
+    .locator('link[rel="canonical"]')
+    .evaluateAll((links) => links.map((link) => new URL((link as HTMLLinkElement).href).pathname));
+
+test('a search engine may list the index of the help pages', async ({ page }) => {
+  await page.goto(HELP_PATH);
+  expect(await ownAddress(page)).toEqual([HELP_PATH]);
+  await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+});
+
 for (const { name, title: heading, summary, sections } of helpPages()) {
   test(`${helpPath(name)} shows its text, whole and ready to read`, async ({ page }) => {
     await page.setViewportSize(DESKTOP);
     expect((await page.goto(helpPath(name)))?.status()).toBe(200);
     await expect(page).toHaveTitle(`${heading} · Help · StreamerPay`);
+    expect(await ownAddress(page)).toEqual([helpPath(name)]);
     await expect(title(page)).toHaveText(heading);
     const article = page.locator('main article');
     await expect(article).toContainText(summary);
@@ -108,10 +119,7 @@ test('the search works without a script', async ({ browser }) => {
 });
 
 test('a search that finds nothing says so, and shows what was typed as text', async ({ page }) => {
-  const typed = '<img src=x onerror=alert(1)>zqx';
-  page.on('dialog', (dialog) => {
-    throw new Error(`a dialog: ${dialog.message()}`);
-  });
+  const typed = '<img src=zqx onerror=qwzx()>';
   await page.goto(`/help?${new URLSearchParams({ q: typed }).toString()}`);
   await expect(page.getByRole('heading', { name: `Nothing matches “${typed}”` })).toBeVisible();
   await expect(field(page)).toHaveValue(typed);

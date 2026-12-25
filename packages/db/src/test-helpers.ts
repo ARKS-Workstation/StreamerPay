@@ -71,13 +71,13 @@ export async function atOnce<T>(
   return Promise.all(results);
 }
 
-/** Resolves once something in this test's database waits for a lock that somebody else holds. */
-export async function someoneWaits(sql: postgres.Sql): Promise<void> {
+/** Resolves once something (or `many`) in this test's database waits for a lock somebody holds. */
+export async function someoneWaits(sql: postgres.Sql, many = 1): Promise<void> {
   const waiting = () => sql`
     SELECT 1 FROM pg_stat_activity
     WHERE datname = current_database() AND wait_event_type = 'Lock'
   `;
-  while ((await waiting()).length === 0) await new Promise((next) => setTimeout(next, 5));
+  while ((await waiting()).length < many) await new Promise((next) => setTimeout(next, 5));
 }
 
 /** The tables that hold one of these words anywhere, in the order of their names. */

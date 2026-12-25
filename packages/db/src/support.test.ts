@@ -36,7 +36,7 @@ import {
   type SupportRequest,
 } from './support';
 import { SUPPORT_TEMPLATE_ID, supportMail } from './support-answers';
-import { asApp, atOnce, seedCreator, useMigratedDatabase } from './test-helpers';
+import { asApp, atOnce, seedCreator, someoneWaits, useMigratedDatabase } from './test-helpers';
 
 const NOW = new Date('2027-03-02T10:00:00Z');
 const day = (n: number) => new Date(NOW.getTime() + n * 86_400_000);
@@ -157,8 +157,8 @@ describe('buyer support (M2.28)', () => {
       ({ author, words }) => `${author}: ${words?.text ?? '?'}`,
     );
   const logs = (read: CrashLogReader['readEnd']): CrashLogReader => ({ readEnd: read });
-  const reads = (item: QueueItem, crashLogs: CrashLogReader | null = null) =>
-    liveEvidence({ sql: app, sealing, crashLogs, now: NOW }, item);
+  const reads = (item: QueueItem, crashLogs: CrashLogReader | null = null, now = NOW) =>
+    liveEvidence({ sql: app, sealing, crashLogs, now }, item);
   const section = (sections: readonly EvidenceSection[], heading: string) =>
     sections.find((one) => one.heading === heading);
   const rowsOf = (sections: readonly EvidenceSection[], heading: string) =>
@@ -220,6 +220,14 @@ describe('buyer support (M2.28)', () => {
       const key = randomUUID();
       expect(await write(maya, { key })).toMatchObject({ status: 'sent' });
       expect(await write(bo, { key })).toEqual({ status: 'refused' });
+      // Two people with one key at the same moment: one of them is told, and nothing breaks.
+      const shared = randomUUID();
+      const both = await atOnce(
+        db.sql,
+        (tx) => tx`SELECT 1 FROM users WHERE id IN (${maya.userId}, ${bo.userId}) FOR UPDATE`,
+        [maya, bo].map((who) => () => write(who, { key: shared })),
+      );
+      expect(both.map(({ status }) => status).sort()).toEqual(['refused', 'sent']);
       // About no game at all.
       const other = await waiting(maya, { about: null, topic: 'other' });
       expect(other.item.evidence).toMatchObject({ game: null, order_id: null });
@@ -365,8 +373,8 @@ describe('buyer support (M2.28)', () => {
       // A crash after they wrote is theirs to send along with another message.
       await crash(maya, installId, { at: day(1), key: 'horror/later.log' });
       asked.length = 0;
-      await reads(along.item, reader);
-      expect(asked).not.toContain('horror/later.log');
+      await reads(along.item, reader, day(2));
+      expect(asked).toEqual(['horror/1.log', 'horror/2.log', 'horror/3.log']);
       // Without a key, or without an answer from the bucket, the rest still shows.
       const text = async (crashLogs: CrashLogReader | null) =>
         section(await reads(along.item, crashLogs), 'Crash log 1 of 4')?.text;
@@ -580,6 +588,26 @@ describe('buyer support (M2.28)', () => {
         const [open] = await itemsOf(thread.threadId);
         expect(open?.id === thread.item.id).toBe(decided.status === 'rejected');
       }
+      // In the order that could stop both: the email is about to open the item that a decision,
+      // which does not say how far it had read, holds and will not let go before the email is done.
+      const maya = await buyer();
+      const thread = await waiting(maya);
+      const running: Promise<unknown>[] = [];
+      await db.sql.begin(async (tx) => {
+        await tx`SELECT 1 FROM support_threads WHERE id = ${thread.threadId} FOR UPDATE`;
+        running.push(mail(maya.email, `Re: (#${thread.reference})`));
+        await someoneWaits(db.sql);
+        running.push(
+          decideQueueItem(app, thread.item.id, {
+            ...{ founderId: ada, decision: 'close', now: day(2) },
+          }),
+        );
+        await someoneWaits(db.sql, 2);
+      });
+      expect(await Promise.allSettled(running)).toMatchObject([
+        { status: 'fulfilled', value: { status: 'support' } },
+        { status: 'fulfilled' },
+      ]);
     });
   });
 
