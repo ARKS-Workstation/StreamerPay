@@ -111,6 +111,8 @@ export const dashboardSettings = pgTable('dashboard_settings', {
   shortcuts: boolean('shortcuts').notNull().default(true),
   streamerSafe: boolean('streamer_safe').notNull().default(false),
   streamerSafeAuto: boolean('streamer_safe_auto').notNull().default(true),
+  /** 0106: the milestones whose card they have seen. */
+  milestonesShown: text('milestones_shown').array().notNull().default([]),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

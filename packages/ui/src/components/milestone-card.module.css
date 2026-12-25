@@ -1,0 +1,85 @@
+/* Milestone card and the tile of an unlock (design 7.2, 3.1). */
+
+.card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sp-space-16);
+  align-items: start;
+  box-sizing: border-box;
+  width: min(360px, 100%);
+  padding: var(--sp-space-16);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  background-color: var(--sp-surface-2);
+  color: var(--sp-text);
+  box-shadow: var(--sp-shadow-float);
+}
+
+.tile {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-surface-3);
+  color: var(--sp-text);
+}
+
+.md {
+  width: 56px;
+  height: 56px;
+}
+
+.sm {
+  width: var(--sp-space-32);
+  height: var(--sp-space-32);
+}
+
+/* The brand pixel, with the edge that keeps it visible in the light theme (2.2). */
+.pixel {
+  position: absolute;
+  right: var(--sp-space-4);
+  bottom: var(--sp-space-4);
+  width: var(--sp-space-4);
+  height: var(--sp-space-4);
+  background-color: var(--sp-accent);
+  box-shadow: inset 0 0 0 1px var(--sp-accent-edge);
+  forced-color-adjust: none;
+}
+
+.md .pixel {
+  width: var(--sp-space-8);
+  height: var(--sp-space-8);
+}
+
+.text {
+  display: grid;
+  gap: var(--sp-space-4);
+  min-width: 0;
+}
+
+.text p {
+  margin: 0;
+}
+
+/* Beside the close button, which is drawn in the corner. */
+.eyebrow {
+  padding-right: var(--sp-space-32);
+  color: var(--sp-link);
+}
+
+.line {
+  color: var(--sp-text-2);
+  overflow-wrap: anywhere;
+}
+
+.action {
+  margin-top: var(--sp-space-4);
+}
+
+.close {
+  position: absolute;
+  top: var(--sp-space-8);
+  right: var(--sp-space-8);
+}
