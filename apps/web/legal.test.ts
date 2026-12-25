@@ -577,25 +577,21 @@ describe('the texts in content/legal (plan 9.1, 17.2)', () => {
 
 describe('the Cookie and Device Notice, beside the code (3.1, 4.1, 7.4)', () => {
   const ROOT = join(import.meta.dirname, '..', '..');
+  const LEFT_OUT =
+    /^(node_modules|\.next|\.turbo|dist|e2e|scripts|test-fixtures|test-results)$|\.test\.tsx?$/;
+  const sourcesIn = (folder: string): { file: string; text: string }[] =>
+    readdirSync(join(ROOT, folder), { withFileTypes: true })
+      .filter(({ name }) => !LEFT_OUT.test(name))
+      .flatMap((entry) => {
+        const file = `${folder}/${entry.name}`;
+        if (entry.isDirectory()) return sourcesIn(file);
+        return /\.tsx?$/.test(file) ? [{ file, text: readFileSync(join(ROOT, file), 'utf8') }] : [];
+      });
   /** Every source file that runs in a browser or answers one, without tests and what they use. */
   const sources = [
     ...['apps/web', 'apps/api/src', 'packages/ui', 'packages/overlay/src', 'packages/emails/src'],
     ...['packages/domain/src', 'packages/config/src', 'packages/api-contract/src'],
-  ].flatMap(function files(folder): { file: string; text: string }[] {
-    return readdirSync(join(ROOT, folder), { withFileTypes: true }).flatMap((entry) => {
-      const file = `${folder}/${entry.name}`;
-      if (entry.isDirectory()) {
-        return /^(node_modules|\.next|\.turbo|dist|e2e|scripts|test-fixtures|test-results)$/.test(
-          entry.name,
-        )
-          ? []
-          : files(file);
-      }
-      return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)
-        ? [{ file, text: readFileSync(join(ROOT, file), 'utf8') }]
-        : [];
-    });
-  });
+  ].flatMap((folder) => sourcesIn(folder));
   const having = (what: RegExp) =>
     sources.filter(({ text }) => what.test(text)).map(({ file }) => file);
 
