@@ -380,8 +380,7 @@ describe('the AI assistant on the site (M2.29)', () => {
     expect(answered('activate')).toEqual({
       ...{ text: 'A', sources: [], flow: { label: 'Approve a device', href: '/activate' } },
     });
-    // The library is M2.17, the account page M2.32: these fail once `NOT_THERE_YET` is empty.
-    expect(answered('library')?.flow).toBeNull();
-    expect(answered('account')?.flow).toBeNull();
+    expect(answered('library')?.flow?.href).toBe('/library');
+    expect(answered('account')?.flow?.href).toBe('/account');
   });
 });

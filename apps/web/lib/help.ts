@@ -83,12 +83,6 @@ export interface HelpPage {
   slots: string[];
 }
 
-/**
- * Pages of the site that the texts lead to and that another task builds, with where the link goes
- * until then: to a person. `help.test.ts` fails once the task is done and its line is still here.
- */
-export const NOT_THERE_YET: Readonly<Record<string, { task: string; until: string }>> = {};
-
 const SETTINGS = ['page', 'title', 'summary'] as const;
 
 /** Reads one page. An error names the file and the line, as for the legal texts. */
@@ -175,22 +169,9 @@ function checkLinks(pages: readonly HelpPage[]): void {
 
 function readAll(): readonly HelpPage[] {
   const folder = contentDirectory('help');
-  const pages = HELP_NAMES.map((name) =>
+  return HELP_NAMES.map((name) =>
     parseHelpPage(name, readFileSync(join(folder, `${name}.md`), 'utf8')),
   );
-  const open = (parts: Inline[]) =>
-    parts.map((part) =>
-      part.kind === 'link' && NOT_THERE_YET[part.href]
-        ? { ...part, href: NOT_THERE_YET[part.href]?.until ?? part.href }
-        : part,
-    );
-  return pages.map((page) => ({
-    ...page,
-    sections: page.sections.map((section) => ({
-      ...section,
-      blocks: section.blocks.map((block) => eachLine(block, open)),
-    })),
-  }));
 }
 
 let read: readonly HelpPage[] | undefined;

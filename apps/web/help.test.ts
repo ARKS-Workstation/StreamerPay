@@ -13,7 +13,6 @@ import {
   helpPage,
   helpPages,
   helpValues,
-  NOT_THERE_YET,
   parseHelpPage,
   plainLines,
   REQUIREMENTS_SLOT,
@@ -227,30 +226,13 @@ describe('the pages in content/help (plan 14.1)', () => {
       return new RegExp(`^${path.join('') || '/'}$`);
     });
 
-  it('lead only to pages that are there, or to a person until they are', () => {
-    const links = new Set(
-      HELP_NAMES.flatMap((name) => helpLinks(parseHelpPage(name, source(name)))),
-    );
-    const shown = new Set(helpPages().flatMap(helpLinks));
-    for (const link of links) {
+  it('lead only to pages that are there', () => {
+    for (const link of new Set(helpPages().flatMap(helpLinks))) {
       const path = link.split('#')[0] ?? '';
-      const there = routes.some((route) => route.test(path));
-      expect(there || path in NOT_THERE_YET, link).toBe(true);
-      expect(shown.has(link), link).toBe(!(link in NOT_THERE_YET));
-    }
-    // Each line of the table goes once its page is built: see the task's own page for its address.
-    const tracker = readFileSync(
-      join(import.meta.dirname, '..', '..', 'docs', 'PROGRESS.md'),
-      'utf8',
-    );
-    for (const [path, { task, until }] of Object.entries(NOT_THERE_YET)) {
-      expect(links.has(path), path).toBe(true);
       expect(
         routes.some((route) => route.test(path)),
-        `${path} is built: remove its line`,
-      ).toBe(false);
-      expect(tracker, `${task} is done: remove its line`).toContain(`- [ ] **${task}** `);
-      expect(routes.some((route) => route.test(until))).toBe(true);
+        link,
+      ).toBe(true);
     }
   });
 });

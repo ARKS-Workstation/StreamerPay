@@ -14,6 +14,7 @@ import {
   type SwitchReader,
 } from '@sp/db';
 import {
+  ACCOUNT_PATH,
   ACTIVATE_PATH,
   LIBRARY_PATH,
   readableText,
@@ -36,14 +37,7 @@ import { z } from 'zod';
 import { webClaude } from './claude';
 import { requestClientIp } from './client-ip';
 import { webRateLimiter, webSessionStore, webSql, webSwitches } from './db';
-import {
-  helpPages,
-  helpPath,
-  helpValues,
-  NOT_THERE_YET,
-  plainLines,
-  REQUIREMENTS_SLOT,
-} from './help';
+import { helpPages, helpPath, helpValues, plainLines, REQUIREMENTS_SLOT } from './help';
 import { errorResponse, readJsonBody } from './http';
 import { requestLogger } from './log';
 import { CONTACT_PATH, contactPath } from './paths';
@@ -123,7 +117,7 @@ const FLOWS: Readonly<Record<AssistantFlow, { label: string; href: string }>> = 
   refund: { label: 'Open your library', href: LIBRARY_PATH },
   devices: { label: 'Open your library', href: LIBRARY_PATH },
   activate: { label: 'Approve a device', href: ACTIVATE_PATH },
-  account: { label: 'Open your account', href: '/account' },
+  account: { label: 'Open your account', href: ACCOUNT_PATH },
   not_working: { label: 'Tell us what goes wrong', href: contactPath('not_working') },
 };
 
@@ -167,8 +161,7 @@ export function assistantView(talk: AssistantTalk): AssistantView {
         answer: {
           text: turn.answer ?? '',
           sources: turn.sections.flatMap((id) => pages.get(id) ?? []),
-          // A page that is not there yet is no place to send somebody.
-          flow: flow && !NOT_THERE_YET[flow.href] ? flow : null,
+          flow: flow ?? null,
         },
         person: null,
       };
