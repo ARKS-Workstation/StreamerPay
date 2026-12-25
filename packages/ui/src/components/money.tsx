@@ -21,13 +21,13 @@ import { Tooltip } from './tooltip';
 
 /**
  * A money figure (design 4.3, 7.2, 8.1): always `$` and two decimals from integer cents, in one of
- * four mono sizes. In streamer-safe mode it is masked before render: the mask is the same width
+ * four mono sizes, or small in the line under the payout bar. In streamer-safe mode it is masked before render: the mask is the same width
  * whatever the value, and the amount is in neither the markup nor the accessible name. `null` is
  * an amount the server kept back because the mode is on: it shows as the same mask. Zero shows
  * in text-3; a negative amount in danger with an icon and the sentence that explains it; a figure
  * with a `countUp` key counts up to a value that rose (6.2), never while masked.
  */
-export type MoneySize = 'mono' | 'mono-lg' | 'mono-xl' | 'mono-display';
+export type MoneySize = 'mono-sm' | 'mono' | 'mono-lg' | 'mono-xl' | 'mono-display';
 
 export interface MoneyProps {
   cents: bigint | null;

@@ -26,7 +26,13 @@ import { webCompany, webPublicOrigin } from '../../lib/env';
 import { fixLinkCards } from '../../lib/fix-links';
 import { creatorInvite } from '../../lib/invites';
 import { privatePageMetadata } from '../../lib/metadata';
-import { balanceView, creatorMoney, invitedView, saleRowView } from '../../lib/money';
+import {
+  balanceView,
+  creatorMoney,
+  invitedView,
+  payoutBarView,
+  saleRowView,
+} from '../../lib/money';
 import { takenDownWords } from '../../lib/page-takedowns';
 import { readerDateContext } from '../../lib/reader';
 
@@ -151,7 +157,12 @@ export default async function DashboardHome() {
       </section>
       <NotifyCounts counts={counts} />
       {canEarn ? (
-        <LatestMoney balance={balanceView(money.balances, reader)} rows={sales} handle={handle} />
+        <LatestMoney
+          balance={balanceView(money.balances, reader)}
+          bar={payoutBarView(money, reader)}
+          rows={sales}
+          handle={handle}
+        />
       ) : null}
       <LatestContent rows={latest.rows} dates={dates} />
       <InviteCard invite={invite} invited={invited} />

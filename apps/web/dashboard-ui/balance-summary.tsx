@@ -16,12 +16,11 @@ const SENT = {
 
 /**
  * What a creator's money is doing (plan 5.6, 9.4; design 7.2 Balance summary): what the next payout
- * comes to so far, beside it what is not theirs to have yet, then what was sent, and what is on hold
- * and why (Creator Terms 27.3). A figure that rose since this device last saw it counts up (6.2), on
- * whichever page shows it first.
+ * comes to so far, beside it what is not theirs to have yet, and then what was sent. A figure that
+ * rose since this device last saw it counts up (6.2), on whichever page shows it first.
  */
 export function BalanceSummary({
-  balance: { clearedCents, waiting, sent, holds },
+  balance: { clearedCents, waiting, sent },
   handle,
 }: {
   balance: BalanceView;
@@ -76,22 +75,6 @@ export function BalanceSummary({
             </li>
           ))}
         </ul>
-      ) : null}
-      {!safe && holds && holds.length > 0 ? (
-        <div className={styles.section} data-holds="">
-          <ul className={money.lines} aria-label="On hold">
-            {holds.map(({ cents, text }) => (
-              <li key={text}>
-                <Money cents={cents} />
-                <span className="t-body">{text}</span>
-              </li>
-            ))}
-          </ul>
-          <p className={`t-body-sm ${styles.quiet}`}>
-            There’s nothing to do unless we email you. A hold isn’t a penalty: when it ends without
-            a problem, the money goes out with your next payout.
-          </p>
-        </div>
       ) : null}
     </div>
   );

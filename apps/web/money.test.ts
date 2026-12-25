@@ -18,16 +18,20 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { BalanceSummary } from './dashboard-ui/balance-summary';
+import { HoldList } from './dashboard-ui/hold-list';
 import { InvitedMoney } from './dashboard-ui/invited-money';
 import { OwnPurchases } from './dashboard-ui/own-purchases';
+import { PayoutBar } from './dashboard-ui/payout-bar';
 import { SaleList } from './dashboard-ui/sale-list';
 import type { webSql } from './lib/db';
 import {
   balanceView,
   creatorMoney,
+  holdsView,
   invitedView,
   moneyFromInvited,
   ownPurchasesView,
+  payoutBarView,
   saleRowView,
   type CreatorMoney,
   type MoneyReader,
@@ -53,6 +57,8 @@ function page(money: CreatorMoney, reader = OPEN, safe = reader === SAFE): strin
   const invited = invitedView(money, reader);
   const parts: ReactNode[] = [
     createElement(BalanceSummary, { balance: balanceView(money.balances, reader), handle: 'maya' }),
+    createElement(PayoutBar, { bar: payoutBarView(money, reader), handle: 'maya' }),
+    createElement(HoldList, { holds: holdsView(money.balances, reader) }),
     createElement(SaleList, {
       rows: money.sales.rows.map((row) => saleRowView(row, reader)),
       label: 'Your sales',
@@ -249,6 +255,11 @@ const NOTHING: CreatorMoney = {
     ...{ inPayoutCents: 0n, paidCents: 0n, reversedCents: 0n },
     ...{ holds: [], firstPayout: { buyers: 0, byHand: false }, shares: null },
   },
+  progress: {
+    ...{ minimumCents: 2500n, clearedCents: 0n, pendingCents: 0n, sells: null },
+    ...{ first: { buyers: 0, byHand: false, oldEnoughOn: null }, onHold: false },
+    ...{ nextBatch: new Date('2027-04-01T00:00:00Z'), batch: null, payTo: 'nowhere' },
+  },
   sales: { rows: [], more: false },
   invited: { signedUp: 0, active: 0 },
   own: [],
@@ -293,12 +304,13 @@ describe('the balance summary', () => {
       ['reserved', null],
     ]);
     expect(view).toMatchObject({
-      ...{ clearedCents: null, holds: null },
+      clearedCents: null,
       sent: [
         { state: 'in_payout', cents: null },
         { state: 'paid', cents: null },
       ],
     });
+    expect(holdsView(all, SAFE)).toBeNull();
   });
 
   it('explains a balance below zero, and calls nothing ready then', () => {
@@ -318,8 +330,8 @@ describe('the balance summary', () => {
     }));
     const html = page(with_({ heldCents: 1045n, holds }));
     const list = said(/data-holds.*/s.exec(html)?.[0] ?? '');
-    expect(list.slice(1, 5)).toEqual([
-      '$1.00',
+    expect(list.slice(1, 6)).toEqual([
+      ...['On hold', '$1.00'],
       'On hold since Jan 26: the card processor rated the payment as higher risk.',
       '$1.01',
       'On hold since Jan 26: part of the payment was refunded.',
@@ -332,7 +344,10 @@ describe('the balance summary', () => {
       'On hold: we’re checking that you and a streamer you invited are two different people.',
     );
     // Every reason has its own words.
-    expect(new Set(list.filter((line) => line.startsWith('On hold'))).size).toBe(REASONS.length);
+    expect(new Set(list.filter((line) => line.startsWith('On hold '))).size).toBe(
+      REASONS.length - 1,
+    );
+    expect(list.filter((line) => line.startsWith('On hold:'))).toHaveLength(1);
     for (const reason of REASONS) expect(html).not.toContain(reason);
   });
 
@@ -356,6 +371,110 @@ describe('the balance summary', () => {
       expect(copyProblems(text), text).toEqual([]);
       expect(text).not.toMatch(/\b(recruit|team|downline|network|entitlement|attribution)/i);
     }
+  });
+});
+
+describe('the payout bar (plan 9.10)', () => {
+  const progress: CreatorMoney['progress'] = {
+    ...NOTHING.progress,
+    ...{ clearedCents: 762n, pendingCents: 1078n },
+    sells: { title: 'Night Shift', sales: 2, cents: 1524n },
+    first: { buyers: 2, byHand: false, oldEnoughOn: new Date('2027-03-25T23:30:00Z') },
+    payTo: 'their bank',
+  };
+  const with$ = (some: Partial<CreatorMoney['progress']>, heldCents = 0n) =>
+    with_({ heldCents }, { progress: { ...progress, ...some } });
+  const bar = (money: CreatorMoney, reader = OPEN, safe?: boolean) =>
+    /data-payout-bar.*?<\/div>(?=<(?:table|section))/s.exec(page(money, reader, safe))?.[0] ?? '';
+  const words = (html: string) => said(html).slice(1);
+
+  it('says how much there is of how much, and what it waits for', () => {
+    expect(words(bar(with$({})))).toEqual([
+      '1 more Night Shift sale to your payout',
+      '$18.40',
+      ' of $25.00 · 2 of 3 different buyers · oldest sale turns 30 days on Mar 25',
+    ]);
+    const later = { minimumCents: 5000n, first: null, clearedCents: 2000n, pendingCents: 0n };
+    expect(words(bar(with$(later)))).toEqual([
+      ...['4 more Night Shift sales to your payout', '$20.00'],
+      ' of $50.00 · next batch Apr 1',
+    ]);
+    // A batch is on a day of the calendar, and a sale at a moment.
+    const far = { ...DATES, timeZone: 'Asia/Tokyo' };
+    expect(payoutBarView(with$({}), { ...OPEN, dates: far }).facts[2]).toMatch(/Mar 26$/);
+    const west = { ...DATES, timeZone: 'Pacific/Pago_Pago' };
+    expect(payoutBarView(with$(later), { ...OPEN, dates: west }).facts[1]).toMatch(/Apr 1$/);
+  });
+
+  it('draws what the words say: how much has cleared, how much with what is pending', () => {
+    const widths = (html: string) =>
+      [...html.matchAll(/<rect[^>]*width="([\d.]+%)"[^>]*data-bar="(\w+)"/g)].map(
+        ([, width, part]) => [part, width],
+      );
+    const mark = (html: string) => /<rect x="([\d.]+%)"[^>]*data-bar="mark"/.exec(html)?.[1];
+    const drawn = (some: Partial<CreatorMoney['progress']>) => {
+      const html = renderToStaticMarkup(
+        createElement(PayoutBar, { bar: payoutBarView(with$(some), OPEN), handle: 'maya' }),
+      );
+      return [...widths(html), ['mark', mark(html)]];
+    };
+    expect(drawn({})).toEqual([
+      ...[
+        ['pending', '73%'],
+        ['cleared', '30%'],
+      ],
+      ['mark', '100%'],
+    ]);
+    // Beyond what a payout takes, the mark says where that was.
+    expect(drawn({ clearedCents: 2500n, pendingCents: 1250n })).toEqual([
+      ...[
+        ['pending', '100%'],
+        ['cleared', '66.7%'],
+      ],
+      ['mark', '66.7%'],
+    ]);
+    expect(drawn({ clearedCents: 0n, pendingCents: 0n })).toEqual([['mark', '100%']]);
+    expect(drawn({ clearedCents: -762n, pendingCents: 0n })).toEqual([['mark', '100%']]);
+    expect(drawn({ clearedCents: 1250n, pendingCents: 0n })).toEqual([
+      ...[['cleared', '50%']],
+      ['mark', '100%'],
+    ]);
+  });
+
+  it('says what is on hold, and asks for bank details once there is money', () => {
+    const held = bar(with$({}, 248n));
+    expect(words(held).slice(-3)).toEqual(['$2.48', ' is on hold. ', 'See why']);
+    expect(held).toContain('href="/dashboard/money#on-hold"');
+    expect(bar(with$({}))).not.toContain('on hold');
+
+    const nowhere = bar(with$({ payTo: 'nowhere' }));
+    expect(words(nowhere).at(-1)).toBe('Add bank details');
+    expect(nowhere).toContain('href="/dashboard/settings#payout-details"');
+    for (const some of [
+      ...[{ payTo: 'being checked' }, { payTo: 'their bank' }],
+      { payTo: 'nowhere', clearedCents: 0n, pendingCents: 0n },
+    ] as const) {
+      expect(bar(with$(some))).not.toContain('Add bank details');
+    }
+    // Below zero there is nothing to send, nor to show as theirs.
+    const below = bar(with$({ payTo: 'nowhere', clearedCents: -762n, pendingCents: 0n }));
+    expect(below).not.toContain('Add bank details');
+    expect(words(below)[1]).toBe('$0.00');
+  });
+
+  it('keeps its words and hides its amounts in streamer-safe mode (design 8.1)', () => {
+    const money = with$({}, 248n);
+    for (const html of [bar(money, SAFE), bar(money, OPEN, true)]) {
+      expect(words(html)).toEqual([
+        '1 more Night Shift sale to your payout',
+        MONEY_MASK,
+        ' of $25.00 · 2 of 3 different buyers · oldest sale turns 30 days on Mar 25',
+        ...[MONEY_MASK, ' is on hold. ', 'See why'],
+      ]);
+    }
+    expect(payoutBarView(money, SAFE)).toMatchObject({ cents: null, held: { cents: null } });
+    // Hidden and not there are two things.
+    expect(payoutBarView(with$({}), SAFE).held).toBeNull();
   });
 });
 
@@ -537,7 +656,8 @@ describe('with the real books', () => {
     for (const reader of [OPEN, SAFE]) {
       const sent = [
         ...money.sales.rows.map((row) => saleRowView(row, reader)),
-        ...[balanceView(money.balances, reader), invitedView(money, reader)],
+        ...[balanceView(money.balances, reader), holdsView(money.balances, reader)],
+        ...[payoutBarView(money, reader), invitedView(money, reader)],
         ownPurchasesView(money.own, reader),
       ];
       const text = JSON.stringify(sent, (_, value: unknown) =>
@@ -557,13 +677,15 @@ describe('with the real books', () => {
     const sent = JSON.stringify(
       [
         ...money.sales.rows.map((row) => saleRowView(row, SAFE)),
-        ...[balanceView(money.balances, SAFE), invitedView(money, SAFE)],
+        ...[balanceView(money.balances, SAFE), holdsView(money.balances, SAFE)],
+        ...[payoutBarView(money, SAFE), invitedView(money, SAFE)],
         ownPurchasesView(money.own, SAFE),
       ],
       (_, value: unknown) => (typeof value === 'bigint' ? `an amount: ${value}` : value),
     );
     expect(sent).not.toMatch(/an amount|part of the payment|SP-77|[Pp]urchase|"month"/);
-    const [open, safe] = [page(money), page(money, SAFE)];
+    // What a payout takes is the same for everybody.
+    const [open, safe] = [page(money), page(money, SAFE).replace('of $50.00', '')];
     const amounts = new Set(open.match(/\$[\d,]+\.\d\d/g));
     expect(amounts.size).toBeGreaterThan(8);
     expect(safe).not.toMatch(/\$\s?\d|\d\.\d\d|SP-77/);
@@ -578,7 +700,7 @@ describe('with the real books', () => {
       cells(open).map(([game, day, state]) => [game, day, state]),
     );
     // Turned on in an open page, before the server has answered: the same.
-    const inPage = page(money, OPEN, true);
+    const inPage = page(money, OPEN, true).replace('of $50.00', '');
     expect(inPage).not.toMatch(/\$\s?\d|\d\.\d\d|SP-77|part of the payment|purchase/);
   });
 

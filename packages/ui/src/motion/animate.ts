@@ -135,7 +135,11 @@ function pixelBurst(tile: HTMLElement): Animation[] {
  * A payout bar segment grows from its last-seen width to its current one (`transform: scaleX`,
  * origin left), after 200ms. Reduced: the final width at once.
  */
-export function growSegment(segment: HTMLElement, from: number, to: number): Animation[] {
+export function growSegment(
+  segment: HTMLElement | SVGElement,
+  from: number,
+  to: number,
+): Animation[] {
   segment.style.setProperty('transform', `scaleX(${to})`);
   if (reducedMotion() || from === to) return [];
   return [
@@ -149,7 +153,7 @@ export function growSegment(segment: HTMLElement, from: number, to: number): Ani
 }
 
 /** The payout bar's end cap pulses once on reaching the threshold. Reduced: no pulse. */
-export function pulseOnce(cap: HTMLElement): Animation[] {
+export function pulseOnce(cap: HTMLElement | SVGElement): Animation[] {
   if (reducedMotion()) return [];
   return [
     cap.animate([{ opacity: 1 }, { opacity: 0.4 }, { opacity: 1 }], {

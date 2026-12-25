@@ -1,17 +1,23 @@
 import Link from 'next/link';
 
-import type { BalanceView, SaleRowView } from '../lib/money';
+import type { BalanceView, PayoutBarView, SaleRowView } from '../lib/money';
 import { BalanceSummary } from './balance-summary';
 import styles from './dashboard.module.css';
+import { PayoutBar } from './payout-bar';
 import { SaleList } from './sale-list';
 
-/** A creator's money on Home (design 7.3): what it is doing, and their latest sales. */
+/**
+ * A creator's money on Home (design 7.3): what it is doing, how far it is to the next payout, and
+ * their latest sales.
+ */
 export function LatestMoney({
   balance,
+  bar,
   rows,
   handle,
 }: {
   balance: BalanceView;
+  bar: PayoutBarView;
   rows: readonly SaleRowView[];
   handle: string;
 }) {
@@ -21,6 +27,7 @@ export function LatestMoney({
         Your money
       </h2>
       <BalanceSummary balance={balance} handle={handle} />
+      <PayoutBar bar={bar} handle={handle} />
       {rows.length > 0 ? (
         <>
           <SaleList rows={rows} label="Your latest sales" />

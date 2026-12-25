@@ -1,4 +1,10 @@
-import { creatorContent, takenOffPage, type ContentItem, type GamePicture } from '@sp/db';
+import {
+  creatorContent,
+  isPreLaunch,
+  takenOffPage,
+  type ContentItem,
+  type GamePicture,
+} from '@sp/db';
 import {
   creatorPagePath,
   gamePath,
@@ -24,6 +30,8 @@ export interface ContentRow {
   at: Date | null;
   live: boolean;
   link: LinkHealth;
+  /** How many sales came from it. Null while it cannot have any: its game is not out yet. */
+  sales: number | null;
   /** Where to watch it. Null for a stream: on its channel it is gone once it is over. */
   url: string | null;
   /** Its own picture, at our address; a stream has the game's instead. */
@@ -41,8 +49,13 @@ export interface RowsOf {
   origin: string;
   code: string;
   handle: string;
-  /** The games that have a page. */
-  games: readonly { slug: string; title: string; capsule: GamePicture | null }[];
+  /** The games that have a page, and whether they can be bought there. */
+  games: readonly {
+    slug: string;
+    title: string;
+    capsule: GamePicture | null;
+    onSale: boolean;
+  }[];
   /** The creator's own page is there: nobody has taken it down. */
   hasPage: boolean;
 }
@@ -51,6 +64,7 @@ export function contentRow(item: ContentItem, of: RowsOf): ContentRow {
   const { platform, id, at, live, link } = item;
   const game = of.games.find(({ slug }) => slug === item.game?.slug);
   const video = platform === 'youtube';
+  const canSell = game ? game.onSale : item.game === null && of.games.some(({ onSale }) => onSale);
   const path = game
     ? gamePath(game.slug, { code: of.code, tag: id })
     : of.hasPage
@@ -58,6 +72,8 @@ export function contentRow(item: ContentItem, of: RowsOf): ContentRow {
       : null;
   return {
     ...{ platform, id, at, live, link },
+    // Links in a Short cannot be opened, so none of its sales can be told from others.
+    sales: item.sales > 0 || (canSell && link !== 'code_only') ? item.sales : null,
     title: shownVideoTitle(item.title),
     game: item.game?.title ?? null,
     url: video ? videoPageUrl(id) : null,
@@ -82,7 +98,10 @@ export async function contentRows(
   if (items.length === 0) return { rows: [], more };
   const [games, off] = await Promise.all([dashboardGames(), takenOffPage(sql, creatorId)]);
   const hasPage = !off.some(({ part }) => part === 'page');
-  const of: RowsOf = { origin: webPublicOrigin(), code, handle, games, hasPage };
+  const of: RowsOf = {
+    ...{ origin: webPublicOrigin(), code, handle, hasPage },
+    games: games.map((game) => ({ ...game, onSale: !isPreLaunch(game) })),
+  };
   return { rows: items.map((item) => contentRow(item, of)), more };
 }
 
