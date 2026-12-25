@@ -76,13 +76,6 @@
   gap: var(--sp-space-16);
 }
 
-/* An address can be one long word. */
-.quiet strong {
-  color: var(--sp-text);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
 /* The focus moves here when the page has something to say; it is a place to read from. */
 .notice:focus {
   outline: none;
@@ -160,11 +153,6 @@
   display: grid;
   gap: var(--sp-space-12);
   margin-block-start: var(--sp-space-8);
-}
-
-/* A ghost's words line up with the text over it; its own edge reaches out on hover. */
-.other {
-  margin-inline-start: calc(-1 * var(--sp-space-16) - 1px);
 }
 
 @media (min-width: 768px) {

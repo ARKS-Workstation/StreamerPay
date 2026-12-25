@@ -6,7 +6,7 @@ import { notFound, redirect } from 'next/navigation';
 
 import { Checkout, CHECKOUT_STEPS, priceToPay } from '../../../../checkout-ui/checkout';
 import { NotOpen } from '../../../../checkout-ui/not-open';
-import { Owned } from '../../../../checkout-ui/owned';
+import { Ended, Owned } from '../../../../checkout-ui/owned';
 import { NOTICE } from '../../../../checkout-ui/problems';
 import { Summary } from '../../../../checkout-ui/summary';
 import { earlierTry, seenNow, summaryTexts, whyBack } from '../../../../lib/checkout';
@@ -31,7 +31,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 /**
  * `/checkout/<slug>` (plan 6.1, design 7.3): who is buying comes first, with an email address and
  * the code it is sent, which makes an account for whoever has none (steps 1 and 2); somebody who is
- * signed in starts at step 3. Whoever has bought the game already is led to their library (AT-27).
+ * signed in starts at step 3. Whoever has bought the game already is led to their library (AT-27),
+ * and to a person where we ended their copy.
  * While nobody can pay, it says so and asks for nothing. A game that is not sold has no checkout:
  * its own page says why.
  */
@@ -58,10 +59,10 @@ export default async function CheckoutRoute({
     page,
     email: (await hidePrivate())(await accountEmail(webSql(), session.userId)),
   };
-  if (at && copy === 'bought') {
+  if (at && (copy === 'bought' || copy === 'ended')) {
     return (
       <Checkout game={game} toPay={null}>
-        <Owned game={game} at={at} />
+        {copy === 'bought' ? <Owned game={game} at={at} /> : <Ended game={game} at={at} />}
       </Checkout>
     );
   }

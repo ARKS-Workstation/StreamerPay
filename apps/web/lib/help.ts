@@ -29,7 +29,7 @@ import {
   WITHDRAWAL_DAYS,
   type Terms,
 } from '@sp/config';
-import { LIBRARY_PATH, SUPPORT_TOPICS } from '@sp/domain';
+import { SUPPORT_TOPICS } from '@sp/domain';
 import { formatMoney } from '@sp/ui/format';
 
 import { contentDirectory, LEGAL_NAMES, LEGAL_PLACES, legalTexts } from './legal';
@@ -88,7 +88,6 @@ export interface HelpPage {
  * until then: to a person. `help.test.ts` fails once the task is done and its line is still here.
  */
 export const NOT_THERE_YET: Readonly<Record<string, { task: string; until: string }>> = {
-  [LIBRARY_PATH]: { task: 'M2.17', until: CONTACT_PATH },
   '/account': { task: 'M2.32', until: CONTACT_PATH },
 };
 

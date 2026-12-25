@@ -272,7 +272,7 @@ export type ApprovalResult =
   | { status: 'not_found' }
   /** This account has no copy of the game. */
   | { status: 'no_licence' }
-  /** Its only copy is on hold, while its payment is disputed (plan 6.7). */
+  /** Its only copy is on hold: its payment is disputed (plan 6.7), or a founder paused it. */
   | { status: 'licence_suspended' }
   /** Every place is taken. Approving again works once one of these is removed. */
   | { status: 'device_limit'; limit: number; devices: ActiveDevice[] };
@@ -358,7 +358,7 @@ export async function approveActivation(
  * while the playtest runs, its builds go to no other copy, and it ends with them. A creator's shows
  * the badge, and a bought one counts playtime for a refund.
  */
-const LICENCE_ORDER: readonly LicenceKind[] = ['playtest', 'creator', 'purchase', 'review'];
+export const LICENCE_ORDER: readonly LicenceKind[] = ['playtest', 'creator', 'purchase', 'review'];
 
 /** Turns an activation down ("That's not me"). The game's next poll hears it and stops. */
 export async function denyActivation(

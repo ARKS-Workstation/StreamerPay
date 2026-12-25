@@ -4,8 +4,8 @@ import { ButtonLink } from '@sp/ui/components';
 
 import { ActivationSteps } from '../library-ui/activation-steps';
 import { Download } from '../library-ui/download';
+import { TheirEmail } from '../sign-in-ui/signed-in';
 import styles from './checkout.module.css';
-import { TheirEmail } from './signed-in';
 
 type Game = Pick<StoreGamePage, 'slug' | 'title'>;
 

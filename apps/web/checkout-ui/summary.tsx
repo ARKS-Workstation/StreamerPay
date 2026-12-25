@@ -7,7 +7,7 @@ import type { EarlierTry, Seen, SummaryTexts } from '../lib/checkout';
 import type { LegalPlace } from '../lib/legal-document';
 import styles from './checkout.module.css';
 import { LIVES, type Lives, type MissingAnswer } from './problems';
-import { TheirEmail, UseAnotherEmail, type AtCheckout } from './signed-in';
+import { TheirEmail, UseAnotherEmail, type SignedIn } from '../sign-in-ui/signed-in';
 
 const LABEL: Record<Lives, string> = {
   eu_uk: 'In the EU or the UK',
@@ -34,7 +34,7 @@ export function Summary({
 }: {
   /** "Step 3 of 3". */
   step: string;
-  at: AtCheckout;
+  at: SignedIn;
   /** Where the form is posted. */
   action: string;
   seen: Seen;

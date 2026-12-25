@@ -138,7 +138,7 @@ export function GamePage({
 }) {
   const preLaunch = isPreLaunch(game);
   const retired = game.status === 'retired';
-  const bought = offer?.copy === 'bought';
+  const bought = offer?.copy === 'bought' || offer?.copy === 'ended';
   const discount = code.applied && !bought ? storeTerms.code_discount_bps : null;
   const price = storePrice(game.listPriceCents, discount);
   return (
