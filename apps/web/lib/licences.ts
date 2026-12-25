@@ -100,8 +100,8 @@ export function licenceActions(
   const unsent = because
     ? ` Nothing can be sent to them now, because ${because}. What we write stays in the conversation.`
     : '';
-  const done = (then: string, unheard: string) =>
-    because ? `${unheard} They got no email.` : then;
+  /** What to say once it is done; `unheard` where that says too much for somebody who got no email. */
+  const done = (then: string, unheard = then) => (because ? `${unheard} They got no email.` : then);
   const bought = licence.order !== null;
   const disputed = licence.order?.status === 'disputed';
   const read = thread?.messages ?? 0;
@@ -129,7 +129,7 @@ export function licenceActions(
           ? `The game is in their library again.${unsent}`
           : 'The game is in their library again, and they get an email.',
         submit: 'Give it back',
-        done: done('They have the licence again.', 'They have the licence again.'),
+        done: done('They have the licence again.'),
         body: { read },
         choice: {
           field: 'why',
@@ -152,7 +152,7 @@ export function licenceActions(
       ? `Only if they asked us to in writing (Game Licence 14.6). The game leaves their library. It is not a refund.${unsent}`
       : 'Only if they asked us to in writing (Game Licence 14.6). The game leaves their library, and they get an email. It is not a refund.',
     submit: 'Give it up',
-    done: done('The licence has ended, as they asked.', 'The licence has ended, as they asked.'),
+    done: done('The licence has ended, as they asked.'),
     destructive: true,
     body: {},
     notice: open ? here(gaveUpNotice({ game, bought })) : seen(gaveUpNotice({ game, bought })),
