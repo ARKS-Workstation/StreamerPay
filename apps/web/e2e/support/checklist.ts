@@ -291,8 +291,10 @@ export async function touchTargets(page: Page): Promise<string[]> {
       'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="switch"], [role="tab"], [role="checkbox"], [role="radio"], [role="menuitem"], [role="combobox"]',
     );
     // It lies over the page for some seconds, and a tap closes it: what is under it is measured as
-    // if it had gone.
-    const card = document.querySelector<HTMLElement>('[data-milestone-card]');
+    // if it had gone, and with it the place that it stands in, which is as large.
+    const card = document
+      .querySelector('[data-milestone-card]')
+      ?.closest<HTMLElement>('[role="status"]');
     for (const el of targets) {
       if (card) card.style.pointerEvents = card.contains(el) ? '' : 'none';
       if (!el.checkVisibility({ visibilityProperty: true })) continue;
