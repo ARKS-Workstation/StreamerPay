@@ -255,6 +255,7 @@ describe('release-cli', () => {
       'generate',
       'licence-secret',
       'publish',
+      'renew',
       'rollback',
     ]);
     // No sticks here, so none can be carried out; 2 would mean that the command was not understood.

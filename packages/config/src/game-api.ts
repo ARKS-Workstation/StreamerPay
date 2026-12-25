@@ -72,6 +72,9 @@ export const BUILDS_AT_CDN: boolean = true;
  */
 export const MANIFEST_VALID_DAYS = 365;
 
+/** The console asks for a new signature this long before a manifest that players have expires. */
+export const MANIFEST_RENEW_DAYS = 30;
+
 /** The largest crash log the server takes; the plan asks for a cap and names no size (8.2). */
 export const CRASH_LOG_MAX_BYTES = 5 * 1024 * 1024;
 

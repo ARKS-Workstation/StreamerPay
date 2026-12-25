@@ -1,0 +1,59 @@
+/* The console's releases (plan 8.4, 14.2): what players have, and every signed build. */
+
+/* The game, by its dot and name, with the version and what else there is to say below. */
+.release {
+  display: grid;
+  gap: var(--sp-space-4);
+  justify-items: start;
+  min-width: 180px;
+  padding-block: var(--sp-space-8);
+}
+
+.name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-4) var(--sp-space-8);
+  align-items: center;
+}
+
+.dot {
+  flex: none;
+  width: var(--sp-space-8);
+  height: var(--sp-space-8);
+  border-radius: var(--sp-radius-pill);
+  background-color: var(--sp-game, var(--sp-text-3));
+  forced-color-adjust: none;
+}
+
+/* A chip or a day, with a sentence below it. */
+.stack {
+  display: grid;
+  gap: var(--sp-space-4);
+  justify-items: start;
+  min-width: 120px;
+  max-width: 260px;
+  padding-block: var(--sp-space-8);
+}
+
+/* What the players read, with its lines. Long notes scroll here, so the reason stays in view. */
+.notes {
+  box-sizing: border-box;
+  max-height: 160px;
+  margin: 0;
+  padding: var(--sp-space-8) var(--sp-space-12);
+  overflow-y: auto;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-bg);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.block {
+  display: grid;
+  gap: var(--sp-space-8);
+}
+
+.block h3 {
+  margin: 0;
+}

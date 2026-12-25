@@ -16,6 +16,7 @@ import { SIGNING_PUBLIC_KEYS } from '@sp/config';
 import { Type, type Static, type TSchema } from 'typebox';
 import { Value } from 'typebox/value';
 
+import { verifyManifest, type ReleaseTarget } from './manifests';
 import { readPublicKeys, TrustedKeys, type ListedKey } from './signing-keys';
 
 /**
@@ -119,6 +120,8 @@ export const readReleaseListing = reader(ReleaseListing);
 
 /** The company's release keys, by what they are good for. */
 export interface ReleaseKeys {
+  /** The ID of the key that signs now; null before the key ceremony. */
+  current: string | null;
   /** What a new manifest may be signed with: the current and the next key, which the games have. */
   signing: TrustedKeys;
   /** What an older manifest was signed with: the former ones as well. */
@@ -128,5 +131,62 @@ export interface ReleaseKeys {
 export function loadReleaseKeys(list: unknown = SIGNING_PUBLIC_KEYS): ReleaseKeys {
   const { release } = readPublicKeys(list);
   const inGames = (key: ListedKey) => key.slot !== 'former';
-  return { signing: new TrustedKeys(release.filter(inGames)), known: new TrustedKeys(release) };
+  return {
+    current: release.find((key) => key.slot === 'current')?.kid ?? null,
+    signing: new TrustedKeys(release.filter(inGames)),
+    known: new TrustedKeys(release),
+  };
+}
+
+/** A release as the database has it: the bytes that were signed, and what its row says of them. */
+export interface StoredManifest extends ReleaseTarget {
+  version: string;
+  manifestSeq: number;
+  required: boolean;
+  sha256: string;
+  objectKey: string;
+  manifest: Buffer;
+  signature: Buffer;
+  keyId: string;
+}
+
+/**
+ * Why a stored release may not go out: its manifest's time is over, the key that signed it is a
+ * former one, or none of our keys signed what its row says.
+ */
+export type ReleaseProblem = 'expired' | 'former_key' | 'not_ours';
+
+/**
+ * Whether the games would take a stored release now (plan 8.4). The file in the bucket was compared
+ * with the row, so the row has to say the same as the manifest that the games will check. The
+ * manifest is null when it cannot be believed.
+ */
+export function checkStoredManifest(
+  stored: StoredManifest,
+  keys: ReleaseKeys,
+  now: Date,
+): { manifest: ReleaseManifest | null; problem: ReleaseProblem | null } {
+  const signed: SignedManifest = {
+    payload_b64: stored.manifest.toString('base64'),
+    sig_b64: stored.signature.toString('base64'),
+    key_id: stored.keyId,
+  };
+  const verdict = verifyManifest(signed, keys.known);
+  if (!verdict.ok) return { manifest: null, problem: 'not_ours' };
+  const { manifest } = verdict;
+  if (
+    manifest.game !== stored.game ||
+    manifest.platform !== stored.platform ||
+    manifest.channel !== stored.channel ||
+    manifest.version !== stored.version ||
+    manifest.manifest_seq !== stored.manifestSeq ||
+    manifest.required !== stored.required ||
+    manifest.sha256 !== stored.sha256 ||
+    !isBuildObjectKey(manifest, stored.objectKey)
+  ) {
+    return { manifest: null, problem: 'not_ours' };
+  }
+  if (!keys.signing.has(stored.keyId)) return { manifest, problem: 'former_key' };
+  if (Date.parse(manifest.expires_at) <= now.getTime()) return { manifest, problem: 'expired' };
+  return { manifest, problem: null };
 }

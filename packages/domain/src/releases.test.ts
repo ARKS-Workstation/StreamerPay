@@ -3,15 +3,17 @@ import { generateKeyPairSync } from 'node:crypto';
 import type { ReleaseManifest } from '@sp/api-contract';
 import { describe, expect, it } from 'vitest';
 
-import { buildManifest, signManifest } from './manifests';
+import { buildManifest, signManifest, type NewManifest } from './manifests';
 import {
   buildObjectKey,
   buildType,
+  checkStoredManifest,
   isBuildObjectKey,
   loadReleaseKeys,
   manifestObjectKey,
   readReleaseListing,
   readReleaseRegistration,
+  type StoredManifest,
 } from './releases';
 import { publicSigningKey, SigningKey, signingKeyId } from './signing-keys';
 
@@ -73,8 +75,10 @@ describe('release keys and messages (plan 8.4, P12)', { timeout: 60_000 }, () =>
       licence: [],
     };
     const keys = loadReleaseKeys(list);
+    expect(keys.current).toBe(current.kid);
     expect(keys.signing.kids).toEqual([current.kid, next.kid]);
     expect(keys.known.kids).toEqual([former.kid, current.kid, next.kid]);
+    expect(loadReleaseKeys({ release: [], licence: [] }).current).toBeNull();
     // The company's own list can be read, whatever is in it so far.
     expect(loadReleaseKeys().known.kids.length).toBeGreaterThanOrEqual(0);
   });
@@ -106,6 +110,74 @@ describe('release keys and messages (plan 8.4, P12)', { timeout: 60_000 }, () =>
     expect(names[0]).toMatch(/^manifests\/horror\/windows\/stable\/7-[0-9a-f]{12}\.json$/);
     expect(names[1]).not.toBe(names[0]);
     expect(names[2]).toBe(names[0]);
+  });
+
+  it('tell whether a stored release may still go out', () => {
+    const [current, next, former, stranger] = [newKey(), newKey(), newKey(), newKey()];
+    const keys = loadReleaseKeys({
+      release: [
+        publicSigningKey(former.kid, 'former', former.publicKey),
+        publicSigningKey(current.kid, 'current', current.publicKey),
+        publicSigningKey(next.kid, 'next', next.publicKey),
+      ],
+      licence: [],
+    });
+    const now = new Date('2027-06-01T00:00:00Z');
+    const released: NewManifest = {
+      ...BUILD,
+      channel: 'stable',
+      required: true,
+      minSupported: '1.0.0',
+      size: 1,
+      notes: 'New',
+      issuedAt: new Date('2027-05-01T00:00:00Z'),
+      expiresAt: new Date('2028-05-01T00:00:00Z'),
+      manifestSeq: 7,
+    };
+    const stored = (change: Partial<NewManifest> = {}, key = current): StoredManifest => {
+      const signed = signManifest(buildManifest({ ...released, ...change }), key);
+      return {
+        ...BUILD,
+        channel: 'stable',
+        manifestSeq: 7,
+        required: true,
+        objectKey: buildObjectKey(BUILD, 'zip'),
+        manifest: Buffer.from(signed.payload_b64, 'base64'),
+        signature: Buffer.from(signed.sig_b64, 'base64'),
+        keyId: signed.key_id,
+      };
+    };
+    const said = (release: StoredManifest) => {
+      const { manifest, problem } = checkStoredManifest(release, keys, now);
+      return [manifest?.notes ?? null, problem];
+    };
+    expect(said(stored())).toEqual(['New', null]);
+    expect(said(stored({}, next))).toEqual(['New', null]);
+    expect(said(stored({}, former))).toEqual(['New', 'former_key']);
+    // Good until that very moment, and no longer.
+    expect(said(stored({ expiresAt: new Date(now.getTime() + 1000) }))).toEqual(['New', null]);
+    expect(said(stored({ expiresAt: now }))).toEqual(['New', 'expired']);
+
+    const good = stored();
+    const flipped = Buffer.from(good.signature);
+    flipped.writeUInt8(flipped.readUInt8(9) ^ 1, 9);
+    for (const forged of [
+      stored({}, stranger),
+      { ...good, signature: flipped },
+      { ...good, manifest: Buffer.concat([good.manifest, Buffer.from(' ')]) },
+      { ...good, keyId: next.kid },
+      // The row says something else than what was signed.
+      { ...good, game: 'cozy' },
+      { ...good, platform: 'macos' as const },
+      { ...good, channel: 'early' as const },
+      { ...good, version: '1.3.1' },
+      { ...good, manifestSeq: 8 },
+      { ...good, required: false },
+      { ...good, sha256: 'cd'.repeat(32) },
+      { ...good, objectKey: buildObjectKey({ ...BUILD, sha256: 'cd'.repeat(32) }, 'zip') },
+    ]) {
+      expect(said(forged)).toEqual([null, 'not_ours']);
+    }
   });
 
   it('are read only when they are whole', () => {

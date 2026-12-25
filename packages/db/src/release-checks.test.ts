@@ -266,13 +266,14 @@ describe('checking stored builds, and publishing (plan 8.4)', () => {
         {
           actor: `founder:${ada}`,
           reason: 'Patch day',
-          before: { publishedAt: null },
+          before: { publishedAt: null, players: null },
           after: {
             publishedAt: minutes(2).toISOString(),
+            game: release.game,
+            platform: release.platform,
             channel: release.channel,
-            version: release.version,
-            manifestSeq: 1,
             sha256: release.sha256,
+            players: { version: release.version, manifestSeq: 1, required: false },
           },
           at: minutes(2),
         },

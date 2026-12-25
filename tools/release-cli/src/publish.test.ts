@@ -36,7 +36,7 @@ const SETTINGS = {
 };
 
 /** What the command sends to Spaces and to the console, and what it says to the person. */
-describe('release-cli publish and rollback (plan 8.4)', { timeout: 60_000 }, () => {
+describe('release-cli publish, renew and rollback (plan 8.4)', { timeout: 60_000 }, () => {
   const s3 = mockClient(S3Client);
   let folder: string;
   let keyFile = '';
@@ -301,6 +301,8 @@ describe('release-cli publish and rollback (plan 8.4)', { timeout: 60_000 }, () 
       ['publish', '--game', 'horror'],
       ['rollback', '--game', 'horror', '--platform', 'windows', '--channel', 'stable'],
       ['rollback', '--version', '1.0.0'],
+      ['renew', '--game', 'horror', '--platform', 'windows', '--channel', 'stable'],
+      ['renew', '--to', '1.0.0'],
     ]) {
       const result = await say(argv);
       expect(result.code).toBe(2);

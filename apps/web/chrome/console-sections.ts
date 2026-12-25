@@ -14,11 +14,6 @@ export interface PlannedSection {
  * when its page lands: its own route then takes the path, ahead of `[section]`.
  */
 export const PLANNED_SECTIONS: Readonly<Record<string, PlannedSection>> = {
-  releases: {
-    label: 'Releases',
-    arrives: 'M3a.15',
-    what: 'Builds uploaded by the release tool: publish to stable, playtest or early, mark required, roll back.',
-  },
   disputes: {
     label: 'Disputes',
     arrives: 'M2.15',

@@ -8,9 +8,12 @@ import { buffer } from 'node:stream/consumers';
 
 import {
   createSessionStore,
+  currentRelease,
   endOwnReleaseToken,
+  findRelease,
   issueConsoleInvite,
   issueReleaseToken,
+  liveReleases,
   migrate,
   registerRelease,
   type RateLimiter,
@@ -19,21 +22,24 @@ import {
 import {
   acceptManifest,
   buildManifest,
+  buildObjectKey,
   loadReleaseKeys,
   signManifest,
   verifyManifest,
   type NewManifest,
   type ReleaseKeys,
 } from '@sp/domain/game';
-import { SigningKey } from '@sp/domain';
+import { publicSigningKey, SigningKey } from '@sp/domain';
 import { generateKeys, openKeyFile, run, type ReleaseTools } from '@sp/release-cli';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import { NextRequest } from 'next/server';
 import postgres from 'postgres';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { releaseCommand, type LiveChange } from './console-ui/release-commands';
 import { consoleRoutes } from './lib/console';
-import { releaseRoutes, type ReleaseDeps } from './lib/releases';
+import { liveRow, releaseRow } from './lib/release-view';
+import { readReleaseKeys, releaseRoutes, type ReleaseDeps } from './lib/releases';
 import { proxy } from './proxy';
 
 const PASSPHRASE = 'otter lamp granite violin nine';
@@ -41,8 +47,8 @@ const NOW = new Date('2027-05-03T09:00:00Z');
 const TARGET = ['--game', 'horror', '--platform', 'windows', '--channel', 'stable'];
 
 /**
- * Registering releases from `release-cli` (plan 8.4): the real command, over HTTP, through the
- * site's proxy to the real routes and database. Only the bucket is a folder.
+ * Registering releases from `release-cli` (plan 8.4) and publishing them: the real command, over
+ * HTTP, through the site's proxy to the real routes and database. Only the bucket is a folder.
  */
 describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
   const db = useTestDatabase();
@@ -98,7 +104,9 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
     let response: Response = await proxy(request);
     if (response.headers.get('x-middleware-next')) {
       await before(request);
-      if (pathname !== '/console/api/releases')
+      const publishing = /^\/console\/api\/releases\/([^/]+)\/publish$/.exec(pathname);
+      if (publishing) response = await routes().publish(request, publishing[1] ?? '');
+      else if (pathname !== '/console/api/releases')
         response = new Response('Not found', { status: 404 });
       else response = await (method === 'GET' ? routes().list : routes().register)(request);
     }
@@ -255,12 +263,16 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
     await db.sql`UPDATE releases SET hash_verified_at = now() WHERE id = ${id}`;
     await db.sql`UPDATE releases SET published_at = now() WHERE id = ${id}`;
   };
-  const signedOf = (row: Row) => ({
+  const signedOf = (row: Pick<Row, 'manifest' | 'signature' | 'key_id'>) => ({
     payload_b64: row.manifest.toString('base64'),
     sig_b64: row.signature.toString('base64'),
     key_id: row.key_id,
   });
   const inBucket = (key: string) => join(folder, 'bucket', 'builds', key);
+  const code = async (response: Response) =>
+    ((await response.json()) as { error?: { code: string } }).error?.code;
+  const cookieOf = async (method: 'passkey' | 'email_code') =>
+    `__Host-sp_session=${(await sessions.signIn({ userId: ada, method })).token}`;
 
   it('publish stores a build, signs it here and registers it, for a founder to publish', async () => {
     const file = build('horror.zip');
@@ -594,11 +606,6 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
           body: typeof body === 'string' ? body : JSON.stringify(body),
         }),
       );
-    const code = async (response: Response) =>
-      ((await response.json()) as { error?: { code: string } }).error?.code;
-    const cookieOf = async (method: 'passkey' | 'email_code') =>
-      `__Host-sp_session=${(await sessions.signIn({ userId: ada, method })).token}`;
-
     it('take a release token and never a session; the rest of the console the other way round', async () => {
       const cookie = await cookieOf('passkey');
       const token = await makeToken();
@@ -747,6 +754,393 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
         expect([refused.status, await code(refused)]).toEqual([403, 'csrf_refused']);
       }
       expect((await send({ origin })).status).toBe(201);
+    });
+  });
+
+  describe('publishing in the console (plan 14.2)', () => {
+    /** A release of the cozy game, signed and registered; `file` is what the check found. */
+    const registered = async (
+      change: Partial<NewManifest> = {},
+      file: 'checked' | 'unchecked' | 'missing' | 'different' = 'checked',
+    ) => {
+      const made = manifest({ game: 'cozy', manifestSeq: 1, ...change });
+      const signed = signManifest(buildManifest(made), signer);
+      const result = await registerRelease(
+        app,
+        {
+          ...made,
+          sizeBytes: made.size,
+          objectKey: buildObjectKey(made, 'zip'),
+          manifest: Buffer.from(signed.payload_b64, 'base64'),
+          signature: Buffer.from(signed.sig_b64, 'base64'),
+          keyId: signed.key_id,
+        },
+        { founderId: ada, releaseTokenId: randomUUID(), now },
+      );
+      if (result.status !== 'registered') throw new Error(result.status);
+      if (file === 'checked') await checked(result.id);
+      else if (file !== 'unchecked') {
+        await db.sql`
+          UPDATE releases SET hash_failure = ${file}, hash_failed_at = now() WHERE id = ${result.id}
+        `;
+      }
+      return result.id;
+    };
+    /** What the worker does once it has read the stored file. */
+    const checked = (id: string) =>
+      db.sql`UPDATE releases SET hash_verified_at = now() WHERE id = ${id}`;
+
+    const publishing = async (
+      id: string,
+      body: unknown = { reason: 'Ready for players', replaces: null },
+      headers?: Record<string, string>,
+    ) =>
+      routes().publish(
+        new Request(`${origin}/console/api/releases/${id}/publish`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...(headers ?? { cookie: await cookieOf('passkey') }),
+          },
+          body: JSON.stringify(body),
+        }),
+        id,
+      );
+    const isPublished = async (id: string) => {
+      const [row] = await db.sql<{ published: boolean }[]>`
+        SELECT published_at IS NOT NULL AS published FROM releases WHERE id = ${id}
+      `;
+      return row?.published;
+    };
+    const audits = (id: string) => db.sql`
+      SELECT actor, reason, before, after FROM audit_log
+      WHERE action = 'release.publish' AND entity = ${`release:${id}`}
+    `;
+    const reader = () => ({ keys, now, dates: { locale: 'en-US', timeZone: 'UTC' } });
+    /** The release as the page shows it. */
+    const shown = async (id: string) => {
+      const release = await findRelease(app, id);
+      if (!release) throw new Error('no such release');
+      return releaseRow(release, reader());
+    };
+
+    it('gives the players of stable, playtest or early the build, with the reason on record', async () => {
+      for (const channel of ['stable', 'playtest', 'early'] as const) {
+        const id = await registered({ channel, required: channel === 'playtest' });
+        const target = { game: 'cozy', platform: 'windows', channel } as const;
+        expect(await currentRelease(app, target)).toBeNull();
+        const done = await publishing(id, { reason: `Out on ${channel}`, replaces: null });
+        expect(done.status).toBe(200);
+        expect(done.headers.get('cache-control')).toBe('no-store');
+        expect(await done.json()).toEqual({ publishedAt: NOW.toISOString(), repeated: false });
+        expect(await currentRelease(app, target)).toMatchObject({ id });
+
+        // Asked twice, it says the same, and it is one entry.
+        now = new Date(NOW.getTime() + 60_000);
+        const again = await publishing(id, { reason: 'Once more', replaces: null });
+        now = NOW;
+        expect([again.status, await again.json()]).toEqual([
+          200,
+          { publishedAt: NOW.toISOString(), repeated: true },
+        ]);
+        const players = { version: '9.0.0', manifestSeq: 1, required: channel === 'playtest' };
+        expect(await audits(id)).toEqual([
+          {
+            actor: `founder:${ada}`,
+            reason: `Out on ${channel}`,
+            before: { publishedAt: null, players: null },
+            after: {
+              publishedAt: NOW.toISOString(),
+              game: 'cozy',
+              platform: 'windows',
+              channel,
+              sha256: 'ab'.repeat(32),
+              players,
+            },
+          },
+        ]);
+      }
+    });
+
+    it('refuses a manifest that no game would take, whoever registered it', async () => {
+      const target = { game: 'cozy', platform: 'macos' } as const;
+      const refused = async (id: string) => {
+        const response = await publishing(id);
+        expect(await isPublished(id)).toBe(false);
+        expect(await audits(id)).toEqual([]);
+        return [response.status, await code(response)];
+      };
+      const id = await registered(target);
+
+      // Until the very moment it expires.
+      now = new Date('2028-01-01T00:00:00Z');
+      expect(await refused(id)).toEqual([409, 'expired']);
+      expect((await shown(id)).refused).toBe('expired');
+      now = NOW;
+
+      const known = keys;
+      keys = rotatedKeys;
+      expect(await refused(id)).toEqual([409, 'former_key']);
+      expect((await shown(id)).refused).toBe('former_key');
+      keys = loadReleaseKeys({ release: [], licence: [] });
+      expect(await refused(id)).toEqual([409, 'not_ours']);
+      keys = known;
+
+      // Whoever writes to the database by another way still cannot have it published.
+      const forged = manifest({ ...target, manifestSeq: 2 });
+      const signed = signManifest(buildManifest(forged), signer);
+      const [row] = await db.sql<{ id: string }[]>`
+        INSERT INTO releases (game_id, platform, channel, version, manifest_seq, required,
+                              min_supported, size_bytes, sha256, object_key, manifest, signature,
+                              key_id)
+        SELECT id, 'macos', 'stable', '9.0.0', 2, false, '1.0.0', 10, ${'cd'.repeat(32)},
+               ${objectKeyOf({ ...forged, sha256: 'cd'.repeat(32) })},
+               ${Buffer.from(signed.payload_b64, 'base64')},
+               ${Buffer.from(signed.sig_b64, 'base64')}, ${signed.key_id}
+        FROM games WHERE slug = 'cozy' RETURNING id
+      `;
+      await checked(row?.id ?? '');
+      expect(await refused(row?.id ?? '')).toEqual([409, 'not_ours']);
+      expect(await shown(row?.id ?? '')).toMatchObject({ refused: 'not_ours', ends: null });
+
+      expect((await publishing(id)).status).toBe(200);
+    });
+
+    it('refuses what the page would have refused, in the same words', async () => {
+      const target = { game: 'szr', platform: 'macos', channel: 'playtest' } as const;
+      const live = await registered({ ...target, version: '1.1.0', manifestSeq: 3 });
+      // Nobody has 1.1.0 yet, so another build may still have its name.
+      const taken = await registered({
+        ...target,
+        version: '1.1.0+2',
+        sha256: 'cd'.repeat(32),
+        manifestSeq: 4,
+      });
+      const refused = async (id: string, replaces: string | null = live) => {
+        const response = await publishing(id, { reason: 'Ready', replaces });
+        expect(await isPublished(id)).toBe(false);
+        const { error } = (await response.json()) as { error: { code: string; message: string } };
+        const row = await shown(id);
+        return { status: response.status, ...error, row: [row.state, row.refused] };
+      };
+      for (const file of ['unchecked', 'missing', 'different'] as const) {
+        const id = await registered(
+          {
+            ...target,
+            version: '1.0.0',
+            manifestSeq: { unchecked: 5, missing: 6, different: 7 }[file],
+          },
+          file,
+        );
+        expect(await refused(id, null)).toMatchObject({
+          status: 409,
+          code: file,
+          row: ['waiting', file],
+        });
+      }
+      const waiting = await registered({ ...target, version: '1.2.0', manifestSeq: 8 });
+
+      // Another founder publishes while the page is open.
+      expect((await publishing(live)).status).toBe(200);
+      const stale = await refused(waiting, null);
+      expect(stale).toMatchObject({ status: 409, code: 'replaces_another' });
+      expect(stale.message).toMatch(/^Players got another release while this page was open/);
+      expect((await shown(waiting)).offer?.replaces).toBe(live);
+
+      expect(await refused(taken)).toMatchObject({
+        code: 'version_taken',
+        row: ['waiting', 'version_taken'],
+      });
+      const next = await registered({ ...target, version: '1.3.0', manifestSeq: 9 });
+      expect((await publishing(next, { reason: 'Ready', replaces: live })).status).toBe(200);
+      expect(await refused(waiting, next)).toMatchObject({
+        code: 'superseded',
+        row: ['passed', null],
+      });
+    });
+
+    it('is for a founder with a passkey session, who gives a reason', async () => {
+      const id = await registered({ game: 'szr', platform: 'windows', channel: 'early' });
+      for (const headers of [
+        {},
+        { cookie: await cookieOf('email_code') },
+        // `release-cli`'s token registers releases, and does no more.
+        { authorization: `Bearer ${await makeToken()}` },
+      ] as Record<string, string>[]) {
+        expect((await publishing(id, undefined, headers)).status).toBe(401);
+      }
+      for (const body of [
+        {},
+        { reason: 'Ready' },
+        { reason: '  ', replaces: null },
+        { reason: 'Ready', replaces: 'none' },
+        { reason: 'two\nlines', replaces: null },
+      ]) {
+        const refused = await publishing(id, body);
+        expect([refused.status, await code(refused)]).toEqual([400, 'invalid_request']);
+      }
+      for (const unknown of [randomUUID(), 'latest', `${id}0`]) {
+        const refused = await publishing(unknown);
+        expect([refused.status, await code(refused)]).toEqual([404, 'not_found']);
+      }
+      const cookie = await cookieOf('passkey');
+      const send = (headers: Record<string, string>) =>
+        fetch(`${origin}/console/api/releases/${id}/publish`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', cookie, ...headers },
+          body: JSON.stringify({ reason: 'Ready', replaces: null }),
+        });
+      const elsewhere = await send({ origin: 'https://evil.example' });
+      expect([elsewhere.status, await code(elsewhere)]).toEqual([403, 'csrf_refused']);
+      expect(await isPublished(id)).toBe(false);
+      expect((await send({ origin })).status).toBe(200);
+    });
+
+    describe('with the commands that the page gives', () => {
+      const channel = { game: 'horror', platform: 'macos', channel: 'playtest' } as const;
+      const target = ['--game', 'horror', '--platform', 'macos', '--channel', 'playtest'];
+      const ofChannel = () => releases('horror', 'macos', 'playtest');
+      /** The highest number that a game of the channel has seen. */
+      let seq = 0;
+
+      /** Publishes the newest release as the page offers it; returns the title of its dialog. */
+      const publishNewest = async () => {
+        const id = (await ofChannel()).at(-1)?.id ?? '';
+        await checked(id);
+        const { offer } = await shown(id);
+        const done = await publishing(id, { reason: 'Ready', replaces: offer?.replaces ?? null });
+        expect(done.status).toBe(200);
+        return offer?.title;
+      };
+      const liveNow = async () => {
+        const row = (await liveReleases(app))
+          .map((release) => liveRow(release, reader()))
+          .find(({ slug, target: of }) => slug === 'horror' && of === 'macOS, playtest');
+        if (!row) throw new Error('players have nothing');
+        return row;
+      };
+      /** Runs the command for a change of what players have, and publishes what comes of it. */
+      const change = async (what: LiveChange, keyFolder = 'current') => {
+        const [pnpm, tool, ...argv] = releaseCommand(await liveNow(), what, keys.current).split(
+          ' ',
+        );
+        expect([pnpm, tool]).toEqual(['pnpm', 'release-cli']);
+        // The folder that holds the key goes in front of its file name, as the dialog says.
+        const file = argv.pop() ?? '';
+        const result = await type([...argv, join(keyFolder, file)], [PASSPHRASE, makeToken]);
+        expect(result.code, result.said).toBe(0);
+        const title = await publishNewest();
+        const live = await currentRelease(app, channel);
+        if (!live) throw new Error('players have nothing');
+        // As the games of the channel read it.
+        const verdict = acceptManifest(signedOf({ ...live, key_id: live.keyId }), {
+          trusted: keys.signing,
+          target: channel,
+          now,
+          lastSeq: seq,
+        });
+        if (!verdict.ok) throw new Error(verdict.reason);
+        seq = verdict.manifest.manifest_seq;
+        const { version, required, expires_at } = verdict.manifest;
+        return [title, version, required, expires_at.slice(0, 10)];
+      };
+
+      it('makes a build required, renews it, goes back, and forward again', async () => {
+        const nothing = await type(['renew', ...target, '--key', keyFile], [PASSPHRASE, makeToken]);
+        expect(nothing).toMatchObject({ code: 1 });
+        expect(nothing.said).toMatch(/Players have nothing in playtest yet/);
+
+        for (const version of ['1.0.0', '1.1.0']) {
+          const more = ['--min-supported', '1.0.0'];
+          const made = await publish(version, build(`mac-${version}.dmg`).name, { target, more });
+          expect(made.code, made.said).toBe(0);
+          expect(await publishNewest()).toBe(`Publish Horror game ${version}?`);
+        }
+        now = new Date('2028-04-20T09:00:00Z');
+        expect(await liveNow()).toMatchObject({ ends: { state: 'soon' }, earlier: ['1.0.0'] });
+        expect(await change({ kind: 'require' })).toEqual([
+          'Make Horror game 1.1.0 required?',
+          '1.1.0',
+          true,
+          '2029-04-20',
+        ]);
+        // It stays required when it is given another year, and that works when the last is over.
+        now = new Date('2029-04-21T09:00:00Z');
+        expect(await liveNow()).toMatchObject({ ends: { state: 'over' }, required: true });
+        expect(await change({ kind: 'renew' })).toEqual([
+          'Renew Horror game 1.1.0?',
+          '1.1.0',
+          true,
+          '2030-04-21',
+        ]);
+        expect(await change({ kind: 'back', to: '1.0.0', required: true })).toEqual([
+          'Go back to Horror game 1.0.0?',
+          '1.0.0',
+          true,
+          '2030-04-21',
+        ]);
+        expect(await change({ kind: 'back', to: '1.1.0', required: false })).toEqual([
+          'Publish Horror game 1.1.0?',
+          '1.1.0',
+          false,
+          '2030-04-21',
+        ]);
+        // All else is as it was the first time.
+        const last = verifyManifest(signedOf((await ofChannel()).at(-1) as Row), keys.signing);
+        expect(last).toMatchObject({
+          manifest: { notes: 'What is new in 1.1.0', min_supported: '1.0.0', size: 200_000 },
+        });
+      });
+
+      it('signs with the new key what a former one signed, while the list still has that', async () => {
+        const known = keys;
+        try {
+          keys = rotatedKeys;
+          expect((await liveNow()).warning).toMatch(/^A former key signed it/);
+          expect((await change({ kind: 'renew' }, 'next'))[0]).toBe('Renew Horror game 1.1.0?');
+          expect((await liveNow()).warning).toBeNull();
+
+          // Why a former release key is never dropped from the list (docs/key-ceremony.md).
+          const { kid, privateKey } = await openKeyFile(nextKeyFile, PASSPHRASE);
+          const { publicKey } = new SigningKey(kid, privateKey);
+          keys = loadReleaseKeys({
+            release: [publicSigningKey(kid, 'current', publicKey)],
+            licence: [],
+          });
+          const stopped = await type(
+            ['renew', ...target, '--key', nextKeyFile],
+            [PASSPHRASE, makeToken],
+          );
+          expect(stopped).toMatchObject({ code: 1 });
+          expect(stopped.said).toMatch(/none of our release keys signed as it stands/);
+        } finally {
+          keys = known;
+        }
+      });
+
+      it('gives nobody a build again that is gone from the bucket', async () => {
+        rmSync(inBucket((await ofChannel()).at(-1)?.object_key ?? ''));
+        const gone = await type(['renew', ...target, '--key', keyFile], [PASSPHRASE, makeToken]);
+        expect(gone).toMatchObject({ code: 1 });
+        expect(gone.said).toMatch(/no longer has the build of 1\.1\.0/);
+      });
+    });
+
+    it('knows other release keys only on a server of the checks', () => {
+      const own = JSON.stringify({
+        release: [publicSigningKey(signer.kid, 'current', signer.publicKey)],
+        licence: [],
+      });
+      for (const [appEnv, given, current] of [
+        ['development', own, signer.kid],
+        ['test', own, signer.kid],
+        ['staging', own, loadReleaseKeys().current],
+        ['production', own, loadReleaseKeys().current],
+        ['development', undefined, loadReleaseKeys().current],
+        ['development', '', loadReleaseKeys().current],
+      ] as const) {
+        expect([appEnv, readReleaseKeys(appEnv, given).current]).toEqual([appEnv, current]);
+      }
     });
   });
 });

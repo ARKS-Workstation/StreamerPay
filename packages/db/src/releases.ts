@@ -1,3 +1,4 @@
+import { terms } from '@sp/config';
 import type postgres from 'postgres';
 
 import { withAudit, writeAudit } from './audit';
@@ -38,6 +39,8 @@ export type RegisterResult =
   | { status: 'sequence_taken'; latestSeq: number }
   /** Players already have another build under this version. */
   | { status: 'version_taken' };
+
+type Sql = postgres.Sql | postgres.TransactionSql;
 
 /**
  * Two versions that differ only in their build label (`1.3.0+7`) are the same one to a game, which
@@ -167,6 +170,130 @@ export async function listReleases(
   return rows.map((row) => ({ ...row, manifestSeq: Number(row.manifestSeq) }));
 }
 
+/** What the players of a channel have, in short. */
+export interface LiveRelease {
+  id: string;
+  version: string;
+  manifestSeq: number;
+  required: boolean;
+}
+
+/** A release for the console (plan 14.2): of which game, and where it stands in its channel. */
+export interface ConsoleRelease extends StoredRelease {
+  /** The game's slug and name. */
+  game: string;
+  title: string;
+  platform: ReleasePlatform;
+  required: boolean;
+  registeredAt: Date;
+  /** What players of its channel have now: this one, a later one or an earlier one. */
+  live: LiveRelease | null;
+  /** Players have another build under this version, on any channel. */
+  versionTaken: boolean;
+}
+
+type ConsoleRow = Omit<ConsoleRelease, 'manifestSeq' | 'live'> & {
+  manifestSeq: string;
+  liveId: string | null;
+  liveVersion: string;
+  liveSeq: string;
+  liveRequired: boolean;
+};
+
+/** The releases that `which` picks from `releases r`, their games `g` and what is `live`. */
+async function consoleReleases(
+  sql: Sql,
+  which: postgres.PendingQuery<postgres.Row[]>,
+): Promise<ConsoleRelease[]> {
+  const rows = await sql<ConsoleRow[]>`
+    SELECT r.id, g.slug AS game, g.title, r.platform, r.channel, r.version,
+           r.manifest_seq::text AS "manifestSeq", r.required, r.sha256,
+           r.object_key AS "objectKey", r.manifest, r.signature, r.key_id AS "keyId", r.created_at AS "registeredAt",
+           r.hash_verified_at AS "verifiedAt", r.hash_failure AS failure,
+           r.published_at AS "publishedAt",
+           live.id AS "liveId", live.version AS "liveVersion",
+           live.manifest_seq::text AS "liveSeq", live.required AS "liveRequired",
+           EXISTS (SELECT FROM releases other
+                   WHERE other.game_id = r.game_id AND other.platform = r.platform
+                     AND split_part(other.version, '+', 1) = split_part(r.version, '+', 1)
+                     AND other.sha256 <> r.sha256
+                     AND other.published_at IS NOT NULL) AS "versionTaken"
+    FROM releases r
+    JOIN games g ON g.id = r.game_id
+    LEFT JOIN LATERAL (
+      SELECT p.id, p.version, p.manifest_seq, p.required FROM releases p
+      WHERE p.game_id = r.game_id AND p.platform = r.platform AND p.channel = r.channel
+        AND p.published_at IS NOT NULL
+      ORDER BY p.manifest_seq DESC
+      LIMIT 1
+    ) live ON true
+    ${which}
+  `;
+  return rows.map(({ liveId, liveVersion, liveSeq, liveRequired, manifestSeq, ...release }) => ({
+    ...release,
+    manifestSeq: Number(manifestSeq),
+    live: liveId && {
+      id: liveId,
+      version: liveVersion,
+      manifestSeq: Number(liveSeq),
+      required: liveRequired,
+    },
+  })) as ConsoleRelease[];
+}
+
+/** One release, or null when there is none by this ID. */
+export async function findRelease(sql: Sql, id: string): Promise<ConsoleRelease | null> {
+  const [release] = await consoleReleases(sql, sql`WHERE r.id = ${id}`);
+  return release ?? null;
+}
+
+/** Releases as they were registered, the newest first; `before` (one's ID) goes further back. */
+export function registeredReleases(
+  sql: Sql,
+  { limit, before = null }: { limit: number; before?: string | null },
+): Promise<ConsoleRelease[]> {
+  return consoleReleases(
+    sql,
+    sql`WHERE ${before}::uuid IS NULL OR r.id < ${before}::uuid ORDER BY r.id DESC LIMIT ${limit}`,
+  );
+}
+
+/** How many earlier versions a founder is offered to go back to. */
+const EARLIER_VERSIONS = 20;
+
+/**
+ * What players have now: one release for each game, platform and channel that has any, in the order
+ * of the terms. `earlier` holds the versions they had before it, the last one first.
+ */
+export async function liveReleases(sql: Sql): Promise<(ConsoleRelease & { earlier: string[] })[]> {
+  const releases = await consoleReleases(
+    sql,
+    sql`
+      WHERE r.id = live.id
+      ORDER BY array_position(${terms.games.map(({ slug }) => slug)}::text[], g.slug), g.slug,
+               r.platform DESC, array_position(ARRAY['stable', 'playtest', 'early'], r.channel)
+    `,
+  );
+  const had = await sql<{ id: string; version: string }[]>`
+    SELECT live.id, had.version
+    FROM releases live
+    JOIN releases had
+      ON had.game_id = live.game_id AND had.platform = live.platform
+      AND had.channel = live.channel AND had.sha256 <> live.sha256
+      AND had.published_at IS NOT NULL
+    WHERE live.id = ANY (${releases.map(({ id }) => id)}::uuid[])
+    GROUP BY live.id, had.version
+    ORDER BY live.id, max(had.manifest_seq) DESC
+  `;
+  return releases.map((release) => ({
+    ...release,
+    earlier: had
+      .filter(({ id }) => id === release.id)
+      .slice(0, EARLIER_VERSIONS)
+      .map(({ version }) => version),
+  }));
+}
+
 export type PublishResult =
   | { status: 'published'; at: Date; repeated: boolean }
   | { status: 'not_found' }
@@ -175,7 +302,9 @@ export type PublishResult =
   /** Players already have a release with a higher sequence, and a game never goes back by itself. */
   | { status: 'superseded'; latestSeq: number }
   /** Players already have another build under this version. */
-  | { status: 'version_taken' };
+  | { status: 'version_taken' }
+  /** Players have something else by now than the founder was told they would lose. */
+  | { status: 'replaces_another' };
 
 /**
  * Publishes a release: from now on it is what players of its channel get. Only after its stored file
@@ -185,7 +314,14 @@ export type PublishResult =
  */
 export async function publishRelease(
   sql: postgres.Sql,
-  input: { releaseId: string; founderId: string; reason: string; now: Date },
+  input: {
+    releaseId: string;
+    founderId: string;
+    reason: string;
+    now: Date;
+    /** The release that the founder was shown it would replace, null for none. Unset, any. */
+    replaces?: string | null;
+  },
 ): Promise<PublishResult> {
   return withAudit<PublishResult>(
     sql,
@@ -212,61 +348,48 @@ export async function publishRelease(
         SELECT pg_advisory_xact_lock(hashtextextended(
           ${`release_publish:${target.gameId}:${target.platform}`}, 0))
       `;
-      const [release] = await tx<
-        {
-          channel: ReleaseChannel;
-          version: string;
-          manifestSeq: string;
-          sha256: string;
-          verifiedAt: Date | null;
-          failure: BuildFailure | null;
-          publishedAt: Date | null;
-          latestSeq: string | null;
-          versionTaken: boolean;
-        }[]
-      >`
-        SELECT channel, version, manifest_seq::text AS "manifestSeq", sha256,
-               hash_verified_at AS "verifiedAt", hash_failure AS failure,
-               published_at AS "publishedAt",
-               (SELECT max(manifest_seq)::text FROM releases later
-                WHERE later.game_id = r.game_id AND later.platform = r.platform
-                  AND later.channel = r.channel AND later.manifest_seq > r.manifest_seq
-                  AND later.published_at IS NOT NULL) AS "latestSeq",
-               EXISTS (SELECT FROM releases other
-                       WHERE other.game_id = r.game_id AND other.platform = r.platform
-                         AND split_part(other.version, '+', 1) = split_part(r.version, '+', 1)
-                         AND other.sha256 <> r.sha256
-                         AND other.published_at IS NOT NULL) AS "versionTaken"
-        FROM releases r WHERE id = ${input.releaseId}
-      `;
+      const release = await findRelease(tx, input.releaseId);
       if (!release) return refuse({ status: 'not_found' });
+      const { live } = release;
       if (release.publishedAt) {
         return refuse({ status: 'published', at: release.publishedAt, repeated: true });
       }
       if (!release.verifiedAt) {
         return refuse({ status: 'not_verified', failure: release.failure });
       }
-      if (release.latestSeq) {
-        return refuse({ status: 'superseded', latestSeq: Number(release.latestSeq) });
+      if (live && live.manifestSeq > release.manifestSeq) {
+        return refuse({ status: 'superseded', latestSeq: live.manifestSeq });
       }
       if (release.versionTaken) return refuse({ status: 'version_taken' });
+      if (input.replaces !== undefined && input.replaces !== (live?.id ?? null)) {
+        return refuse({ status: 'replaces_another' });
+      }
       // The worker's clock may be ahead of this one, and nothing is published before it is verified.
       const at = new Date(Math.max(input.now.getTime(), release.verifiedAt.getTime()));
       await tx`UPDATE releases SET published_at = ${at} WHERE id = ${input.releaseId}`;
+      const { game, platform, channel } = release;
       return {
-        before: { publishedAt: null },
+        before: { publishedAt: null, players: live && describe(live) },
         after: {
           publishedAt: at.toISOString(),
-          channel: release.channel,
-          version: release.version,
-          manifestSeq: Number(release.manifestSeq),
+          game,
+          platform,
+          channel,
           sha256: release.sha256,
+          players: describe(release),
         },
         result: { status: 'published', at, repeated: false },
       };
     },
   );
 }
+
+/** What players have, for the audit log. */
+const describe = ({ version, manifestSeq, required }: Omit<LiveRelease, 'id'>) => ({
+  version,
+  manifestSeq,
+  required,
+});
 
 /**
  * Whose licences follow a channel (plan 8.2, 9.11). `early` is for proven sellers who ask for early
