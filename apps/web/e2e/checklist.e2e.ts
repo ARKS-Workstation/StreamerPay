@@ -11,7 +11,7 @@ import {
   textSpacing,
   touchTargets,
 } from './support/checklist';
-import { closePage, openPage, PAGES, preparePages } from './support/pages';
+import { closePage, openPage, PAGES_HERE, preparePages } from './support/pages';
 
 /**
  * Every page in every state against the accessibility checklist (design 11), as far as a machine
@@ -20,7 +20,7 @@ import { closePage, openPage, PAGES, preparePages } from './support/pages';
 
 test.beforeAll(preparePages);
 
-for (const state of PAGES) {
+for (const state of PAGES_HERE) {
   test(`${state.name} meets the checklist`, async ({ browser }) => {
     const page = await openPage(browser, state, { width: 1280, theme: 'dark' });
     await prepare(page);

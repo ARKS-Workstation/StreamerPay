@@ -76,9 +76,10 @@ jobs:
       # The production build holds no development-only page, such as /dev/design (design 12.7).
       - run: pnpm --filter @sp/web check:routes
 
-  # The UI checks in Chromium against the dev server (design 12.7), in two parts side by side. Each
-  # part has a server and a database of its own, so the order the projects keep among themselves
-  # (playwright.config.ts) needs no `dependencies` here.
+  # The UI checks in Chromium against the dev server (design 12.7), in parts side by side. Each part
+  # has a server and a database of its own, so the order the projects keep among themselves
+  # (playwright.config.ts) needs no `dependencies` here. UI_PART picks every third page of the
+  # screenshots, and every second one of the checklist; `--shard` does the same with files.
   ui:
     name: UI checks (${{ matrix.part }})
     runs-on: ubuntu-24.04
@@ -87,10 +88,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: screenshots
-            projects: visual checklist
-          - part: behaviour
-            projects: chromium games banner
+          - { part: screenshots 1, projects: visual, pages: 1/3 }
+          - { part: screenshots 2, projects: visual, pages: 2/3 }
+          - { part: screenshots 3, projects: visual, pages: 3/3 }
+          - { part: checklist 1, projects: checklist, pages: 1/2 }
+          - { part: checklist 2, projects: checklist, pages: 2/2 }
+          - { part: behaviour 1, projects: chromium, files: 1/3 }
+          - { part: behaviour 2, projects: chromium, files: 2/3 }
+          - { part: behaviour 3, projects: chromium, files: 3/3 }
+          - { part: one at a time, projects: games banner, overlay: true }
     services:
       postgres:
         image: postgres:16
@@ -107,6 +113,7 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/streamerpay_test
+      UI_PART: ${{ matrix.pages }}
     steps:
       - uses: actions/checkout@v4
 
@@ -124,12 +131,12 @@ jobs:
         run: |
           failed=0
           for project in ${{ matrix.projects }}; do
-            pnpm --filter @sp/web test:ui --project="$project" --no-deps --output="test-results/$project" || failed=1
+            pnpm --filter @sp/web test:ui --project="$project" --no-deps ${{ matrix.files && format('--shard={0}', matrix.files) }} --output="test-results/$project" || failed=1
           done
           exit "$failed"
       # The stream overlay, which the api serves: a small api of its own, and no dev server.
       - name: Run the overlay's checks
-        if: ${{ !cancelled() && matrix.part == 'behaviour' }}
+        if: ${{ !cancelled() && matrix.overlay }}
         run: pnpm --filter @sp/api test:ui
       # A failed UI check leaves its screenshots and diffs here (actual, expected and diff).
       - name: Keep the UI check results

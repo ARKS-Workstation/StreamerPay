@@ -825,8 +825,9 @@ export const PAGES: readonly PageState[] = [
     name: 'console-creator-code',
     path: '/console/creators/',
     founder: true,
-    account: 'works',
-    opens: 'Move KIMPLAYSGAMES to another creator',
+    // Only a code that never sold anything can move.
+    account: 'suspended',
+    opens: 'Move NOURSTREAMS to another creator',
     fills: { 'Page of who gets it': 'leaatnight' },
     firstScreen: true,
   },
@@ -849,6 +850,12 @@ export const PAGES: readonly PageState[] = [
     unsubscribe: 'unsubscribed',
   },
 ];
+
+/** All of them, or with UI_PART=2/3 the second of every three, so that CI looks at them side by side. */
+export const PAGES_HERE = ((): readonly PageState[] => {
+  const [part = 1, parts = 1] = (process.env.UI_PART || '1/1').split('/').map(Number);
+  return PAGES.filter((_, i) => i % parts === part - 1);
+})();
 
 type ChannelCheckStep = 'link' | 'code';
 
