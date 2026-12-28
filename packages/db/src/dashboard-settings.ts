@@ -96,6 +96,14 @@ export async function saveTimeZone(
   }
 }
 
+/** The time zone that a creator's browser named last, for the dates in our emails; null for none. */
+export async function savedTimeZone(sql: Sql, creatorId: string): Promise<string | null> {
+  const [row] = await sql<{ timeZone: string | null }[]>`
+    SELECT time_zone AS "timeZone" FROM dashboard_settings WHERE creator_id = ${creatorId}
+  `;
+  return row?.timeZone ?? null;
+}
+
 /** Whether we see a creator live, on either platform, or maybe live on YouTube (plan 10.1, 10.2). */
 export type SeenLive = 'live' | 'maybe' | null;
 

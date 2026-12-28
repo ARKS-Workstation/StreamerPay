@@ -73,6 +73,24 @@ test('carries on when OBS loads the page again', async ({ api, page }) => {
   }
 });
 
+test('starts anew with another address that is pasted into the same tab', async ({ api, page }) => {
+  const [maya, tom] = [await api.streamer(), await api.streamer()];
+  const shown = async (url: string) => {
+    const given = ticketGiven(page);
+    await page.goto(url);
+    await given;
+    await expect(page).toHaveURL(`${api.origin}/o`);
+  };
+  await shown(maya.url);
+  // Only what stands after the `#` differs, so by itself the browser loads nothing.
+  await shown(tom.url);
+  const next = await api.renew(tom);
+  // The one before is over, and the tab goes blank for good.
+  await expect(page.locator('body > :not(script)')).toHaveCount(0, { timeout: 30_000 });
+  await shown(next);
+  await expect(page.locator('body > main')).toHaveCount(1);
+});
+
 test('stays empty with an address that was changed, and says nothing about it', async ({
   api,
   page,

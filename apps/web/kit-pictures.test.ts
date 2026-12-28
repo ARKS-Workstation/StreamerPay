@@ -288,7 +288,7 @@ describe('the route', () => {
     for (const picture of ['panel', 'card'] as const) {
       const answer = await ask(maya.cookie, { picture });
       expect(answer.status).toBe(200);
-      const { path, file } = kitPictureFile(picture, 'horror', maya.code);
+      const { path, file } = kitPictureFile(picture, 'horror', maya.code, false);
       expect(file).toBe(`streamerpay-horror-${picture}-${maya.code}.png`);
       expect(path).toBe(`/dashboard/tools/kit/horror/${picture}?code=${maya.code}`);
       expect(Object.fromEntries(answer.headers)).toMatchObject({
@@ -299,6 +299,28 @@ describe('the route', () => {
       const { width, height } = decodePng(Buffer.from(await answer.arrayBuffer()));
       expect({ width, height }).toEqual(KIT_PICTURES[picture]);
     }
+  });
+
+  it('has another address once they got the game for free, and says so by itself', async () => {
+    const maya = await someone();
+    const [bought, free] = [false, true].map((freeCopy) =>
+      kitPictureFile('card', 'horror', maya.code, freeCopy),
+    );
+    // A browser keeps a picture for an hour, by its address, and saves it under the same name.
+    expect(free?.path).not.toBe(bought?.path);
+    expect(free?.file).toBe(bought?.file);
+    const drawn = async () =>
+      Buffer.from(await (await ask(maya.cookie, { picture: 'card' })).arrayBuffer());
+    const before = await drawn();
+    expect((await drawn()).equals(before)).toBe(true);
+    await db.sql`
+      INSERT INTO entitlements (user_id, game_id, kind)
+      SELECT k.user_id, g.id, 'creator'
+      FROM games g, creators k JOIN creator_codes c ON c.creator_id = k.id
+      WHERE g.slug = 'horror' AND c.code = ${maya.code}
+    `;
+    // Whatever the address says, what it shows goes by what they have.
+    expect((await drawn()).equals(before)).toBe(false);
   });
 
   it('is for a signed-in creator with a dashboard, and for pictures that there are', async () => {

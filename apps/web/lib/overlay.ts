@@ -1,5 +1,6 @@
 import {
   overlayAddressToken,
+  overlayState,
   renewOverlayAddress,
   resetOverlayCount,
   saveOverlaySettings,
@@ -61,6 +62,8 @@ export interface OverlayUrl {
 /** Why nobody's overlay shows an alert now, while a founder has the switch off (plan 14.2). */
 export const ALERTS_PAUSED =
   'Alerts are paused for everyone right now. They come back by themselves.';
+/** Why theirs shows nothing at all while their account is suspended (docs/db.md "The overlay"). */
+export const OVERLAY_EMPTY = 'Your overlay is empty while your account is suspended.';
 
 const change = z
   .strictObject({
@@ -150,6 +153,9 @@ export function overlayRoutes(getDeps: () => OverlayDeps = webDeps) {
         return errorResponse(request, 429, 'rate_limited', tooManyTries(limit.retryAfterSeconds));
       }
       // Nobody sees it, and what comes in meanwhile is not shown afterwards either.
+      if ((await overlayState(sql, creatorId, now)).code === null) {
+        return errorResponse(request, 409, 'overlay_empty', OVERLAY_EMPTY);
+      }
       if (await switches.isPaused('overlay_alerts')) {
         return errorResponse(request, 409, 'alerts_paused', ALERTS_PAUSED);
       }

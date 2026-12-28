@@ -1,13 +1,28 @@
-import { DEFAULT_LOCALE, DEFAULT_TIME_ZONE, formatDate, formatMoney } from '@sp/ui/format';
+import {
+  DEFAULT_LOCALE,
+  DEFAULT_TIME_ZONE,
+  formatDate,
+  formatMoney,
+  knownTimeZone,
+} from '@sp/ui/format';
 
 import { Paragraph, SmallPrint } from './parts';
 import { light } from './styles';
 
-const inEmail = (at: Date): string =>
-  formatDate(at, { locale: DEFAULT_LOCALE, timeZone: DEFAULT_TIME_ZONE });
-
-/** How an email writes the dates of the bar: we do not know where it is read. */
-export const EMAIL_BAR_DATES = { moment: inEmail, day: inEmail } as const;
+/**
+ * How an email writes dates (design 4.3): the day that a moment falls on where its reader is, by the
+ * time zone last saved for their account, else in UTC; and a day of the calendar, which is the same
+ * everywhere.
+ */
+export function emailDates(savedZone: string | null) {
+  const dayIn = (timeZone: string) => (at: Date) =>
+    formatDate(at, { locale: DEFAULT_LOCALE, timeZone });
+  return {
+    moment: dayIn(knownTimeZone(savedZone) ?? DEFAULT_TIME_ZONE),
+    day: dayIn(DEFAULT_TIME_ZONE),
+  };
+}
+export type EmailDates = ReturnType<typeof emailDates>;
 
 /** How far a streamer is from their next payout, as `payoutBar` in @sp/domain has it. */
 export interface PayoutBarProps {

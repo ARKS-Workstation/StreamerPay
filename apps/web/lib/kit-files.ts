@@ -19,15 +19,17 @@ export interface KitPictureFile {
 }
 
 /**
- * A creator's own picture for a game. The code is in its path, so that a browser which has kept the
- * picture asks again when they get another code; who they are comes from their session.
+ * A creator's own picture for a game. What it says about them is in its path as well, so that a browser
+ * which has kept the picture asks again once that is another code, or they got the game for free and
+ * the picture has to say so (Creator Terms 19.4). The route itself goes by their session alone.
  */
 export const kitPictureFile = (
   picture: KitPicture,
   slug: string,
   code: string,
+  freeCopy: boolean,
 ): KitPictureFile => ({
-  path: `/dashboard/tools/kit/${slug}/${picture}?code=${encodeURIComponent(code)}`,
+  path: `/dashboard/tools/kit/${slug}/${picture}?code=${encodeURIComponent(code)}${freeCopy ? '&free=1' : ''}`,
   file: `streamerpay-${slug}-${picture}-${code}.png`,
   ...KIT_PICTURES[picture],
 });

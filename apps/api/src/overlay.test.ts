@@ -310,10 +310,13 @@ describe('the stream overlay (plan 9.7, T39)', () => {
         'cache-control': 'no-store',
         'x-robots-tag': 'noindex, nofollow',
       });
-      passed += 1;
-      const same = await ask('c0', { 'if-none-match': tag });
-      expect([same.statusCode, same.body, same.headers.etag]).toEqual([304, '', tag]);
-      expect(same.headers['cache-control']).toBe('no-store');
+      // Also when somebody on the way has compressed the answer, and so marked its tag as weak.
+      for (const kept of [tag, `W/${tag}`]) {
+        passed += 1;
+        const same = await ask('c0', { 'if-none-match': kept });
+        expect([same.statusCode, same.body, same.headers.etag], kept).toEqual([304, '', tag]);
+        expect(same.headers['cache-control']).toBe('no-store');
+      }
       await sale();
       passed += 1;
       const changed = await ask('c0', { 'if-none-match': tag });

@@ -132,6 +132,7 @@ export async function badgeEvents(
     SELECT e.number, g.slug AS game, e.created_at AS "occurredAt", e.is_test AS "isTest"
     FROM sale_events e JOIN games g ON g.id = e.game_id
     WHERE e.creator_id = ${streamer.id} AND e.number > ${after} AND e.kind = 'sale'
+      AND NOT e.silent
     ORDER BY e.number
     LIMIT ${BADGE_EVENTS_AT_ONCE}
   `;

@@ -186,7 +186,7 @@ export {
   type Breach,
   type LicenceNotice,
 } from './licence-notices';
-export { EMAIL_BAR_DATES, PayoutBar, type PayoutBarProps } from './payout-bar';
+export { emailDates, PayoutBar, type EmailDates, type PayoutBarProps } from './payout-bar';
 export {
   FirstSaleClearedEmail,
   firstSaleClearedSubject,

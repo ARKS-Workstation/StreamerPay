@@ -32,7 +32,7 @@ import { webPublicOrigin } from '../../../lib/env';
 import { kitPictureFile } from '../../../lib/kit-files';
 import { LEGAL_PLACES } from '../../../lib/legal';
 import { privatePageMetadata } from '../../../lib/metadata';
-import { ALERTS_PAUSED } from '../../../lib/overlay';
+import { ALERTS_PAUSED, OVERLAY_EMPTY } from '../../../lib/overlay';
 
 export const metadata = privatePageMetadata('Tools');
 
@@ -56,7 +56,7 @@ export default async function ToolsPage() {
     answer('game'),
     answer('earn'),
   ]);
-  const [overlay, { counter }, paused, badge] = await Promise.all([
+  const [overlay, { code: shown, counter }, paused, badge] = await Promise.all([
     overlaySettings(sql, creatorId),
     overlayState(sql, creatorId, new Date()),
     webSwitches().isPaused('overlay_alerts'),
@@ -88,8 +88,8 @@ export default async function ToolsPage() {
                 code={code}
                 kit={textKit(textKitFor(game, { code, free, origin }))}
                 pictures={{
-                  panel: kitPictureFile('panel', game.slug, code),
-                  card: kitPictureFile('card', game.slug, code),
+                  panel: kitPictureFile('panel', game.slug, code, free.has(game.slug)),
+                  card: kitPictureFile('card', game.slug, code, free.has(game.slug)),
                 }}
               />
             ),
@@ -132,7 +132,7 @@ export default async function ToolsPage() {
           count={counter?.value ?? 0}
           calm={overlay.calm}
           launch={games.some(isPreLaunch)}
-          paused={paused ? ALERTS_PAUSED : null}
+          paused={shown === null ? OVERLAY_EMPTY : paused ? ALERTS_PAUSED : null}
         />
       </section>
       <section className={styles.section} aria-labelledby="badge">

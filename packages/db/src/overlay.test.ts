@@ -249,7 +249,7 @@ describe('the stream overlay', () => {
     });
 
     describe('of the counter', () => {
-      it('counts sales ever, and today where the streamer is, but no test and no sign-up', async () => {
+      it('counts the sales of today where the streamer is, but no test and no sign-up', async () => {
         const { creatorId } = await withCode();
         // 10:00 UTC on March 1 is 11:00 in Stockholm, midnight in Honolulu, and 23:00 on the day
         // before in Pago Pago.
@@ -261,8 +261,6 @@ describe('the stream overlay', () => {
         }
         await happens(creatorId, { test: true });
         await happens(creatorId, { kind: 'notify_signup' });
-        await set(creatorId, { counter: 'all_time' });
-        expect(await count(creatorId)).toEqual({ kind: 'all_time', value: 6 });
         await set(creatorId, { counter: 'today' });
         expect(await count(creatorId)).toEqual({ kind: 'today', value: 2 });
         for (const [zone, value] of [
@@ -379,12 +377,15 @@ describe('the stream overlay', () => {
 
     it('of a test alert: that it is one, and no count of it', async () => {
       const { creatorId } = await withCode();
-      await set(creatorId, { counter: 'all_time' });
       await sendTestAlert(sql, creatorId, NOW);
-      const { events, counter } = await overlayState(sql, creatorId, NOW);
       const [horror] = await db.sql`SELECT title FROM games WHERE slug = 'horror'`;
-      expect(events).toEqual([{ number: 1, kind: 'sale', game: horror?.title, isTest: true }]);
-      expect(counter?.value).toBe(0);
+      for (const counter of ['stream', 'today', 'all_time']) {
+        await set(creatorId, { counter });
+        expect(await overlayState(sql, creatorId, NOW)).toMatchObject({
+          events: [{ number: 1, kind: 'sale', game: horror?.title, isTest: true }],
+          counter: { kind: counter, value: 0 },
+        });
+      }
     });
   });
 

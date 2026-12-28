@@ -5,7 +5,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { seedPlay, seedStreamer } from './fixtures';
 import { placeHold } from './holds';
-import { seedBoost, seedSale, seedTakenBack } from './money-fixtures';
+import type { MessageCancelReason } from './schema/messages';
+import { seedBoost, seedPayout, seedSale, seedTakenBack } from './money-fixtures';
 import {
   gameEarnings,
   nothingSold,
@@ -94,13 +95,24 @@ describe('what a streamer has had about our games', () => {
     db.sql.begin((tx) =>
       placeHold(tx, { orderId }, { reason: 'fraud_review', actor: 'system:test', now: ago(days) }),
     );
-  const wrote = ({ creatorId }: Streamer, template: string, days: number) =>
-    db.sql`
-      INSERT INTO messages (recipient, creator_id, kind, template_id, idempotency_key, created_at,
-                            cancelled_at, cancel_reason)
-      VALUES ('someone@example.test', ${creatorId}, 'nudge', ${template},
-              ${`nudge:${randomUUID()}`}, ${ago(days)}, ${ago(days)}, 'nudge_gap')
-    `;
+  /** An email of ours to them that went so many days ago, or was stopped for this reason. */
+  const wrote = (
+    { creatorId }: Streamer,
+    template: string,
+    days: number,
+    stopped: MessageCancelReason | null = null,
+  ) =>
+    db.sql.begin(async (tx) => {
+      // The database lets no nudge go in its past.
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`
+        INSERT INTO messages (recipient, creator_id, kind, template_id, idempotency_key, created_at,
+                              sent_at, gate_until, cancelled_at, cancel_reason)
+        VALUES ('someone@example.test', ${creatorId}, 'nudge', ${template},
+                ${`nudge:${randomUUID()}`}, ${ago(days)}, ${stopped ? null : ago(days)},
+                ${stopped ? null : ago(days - 14)}, ${stopped ? ago(days) : null}, ${stopped})
+      `;
+    });
 
   describe('a series that came to a stop', () => {
     const stalled = ({ creatorId }: Streamer, now = NOW) => stalledSeries(sql, { creatorId, now });
@@ -228,6 +240,33 @@ describe('what a streamer has had about our games', () => {
       expect((await quietStreamers(sql, NOW)).sort()).toEqual(
         [quiet, toldBefore, paused].map(({ creatorId }) => creatorId).sort(),
       );
+      // One that was stopped before it went told them nothing. One that may have arrived counts.
+      await wrote(quiet, STALL_TEMPLATE_ID, 4, 'streamer_action');
+      await wrote(paused, STALL_TEMPLATE_ID, 4, 'maybe_sent');
+      expect((await quietStreamers(sql, NOW)).sort()).toEqual(
+        [quiet, toldBefore].map(({ creatorId }) => creatorId).sort(),
+      );
+    });
+
+    it('is without a sale that was paid out and taken back, whatever is on hold', async () => {
+      const maya = await streamer();
+      const sales = [];
+      for (const days of [90, 80, 70, 60]) sales.push(await sale(maya, days));
+      const { creatorId } = maya;
+      await seedPayout(db.sql, { creatorId, period: '2027-04-01', at: ago(30) });
+      const [gone, ...stand] = sales;
+      if (!gone) throw new Error('no sale');
+      await seedTakenBack(db.sql, gone, 'dispute_withdrawn', ago(20));
+      const earned = () => gameEarnings(sql, { creatorId, game: 'horror', now: NOW });
+      const left = { sales: stand.length, cents: 762n * BigInt(stand.length) };
+      expect(await earned()).toEqual(left);
+      // Two more have cleared since, and all of their payouts wait: what was taken back as well.
+      for (const days of [18, 17]) await sale(maya, days);
+      expect(await earned()).toEqual({ sales: 5, cents: 762n * 5n });
+      await db.sql.begin((tx) =>
+        placeHold(tx, { creatorId }, { reason: 'bank_change', actor: 'system:test', now: ago(1) }),
+      );
+      expect(await earned()).toEqual(left);
     });
   });
 
@@ -245,6 +284,28 @@ describe('what a streamer has had about our games', () => {
       await stream(maya, 3, { link: 'missing' });
       expect(await unsold(maya)).toEqual({ checked: 3, working: 1, game });
       expect(await unsoldStreamers(sql, NOW)).toEqual([maya.creatorId]);
+    });
+
+    it('says how it was then: a viewer days later puts the link right, and no stream before', async () => {
+      const maya = await streamer();
+      const streams = [];
+      for (const days of [9, 7, 5]) streams.push(await stream(maya, days, { link: 'missing' }));
+      expect(await unsold(maya)).toMatchObject({ checked: 3, working: 0 });
+      const fixed = (id: string | undefined, at: Date) => db.sql`
+        UPDATE streams SET link_status = 'fixed', link_status_at = ${at} WHERE id = ${id ?? ''}
+      `;
+      // As one visit leaves them (`linkWorked`), two days after the last.
+      for (const id of streams) await fixed(id, ago(3));
+      expect(await unsold(maya)).toMatchObject({ checked: 3, working: 0 });
+      // Whoever comes within two hours of its end came from that stream, and a look says so a bit later.
+      await fixed(streams[0], ago(9, -2.05));
+      await fixed(streams[1], ago(7, -0.5));
+      expect(await unsold(maya)).toMatchObject({ checked: 3, working: 2 });
+      // Under a video a link that was put right stands there now.
+      const alex = await streamer();
+      for (const days of [9, 7, 5]) await video(alex, days, { link: 'fixed' });
+      await db.sql`UPDATE videos SET link_status_at = ${ago(1)} WHERE creator_id = ${alex.creatorId}`;
+      expect(await unsold(alex)).toMatchObject({ checked: 3, working: 3 });
     });
 
     it('counts what shows a game that was on sale by then', async () => {
@@ -298,6 +359,12 @@ describe('what a streamer has had about our games', () => {
       for (const days of [4, 3, 2]) await stream(told, days);
       await wrote(told, NO_SALE_TEMPLATE_ID, 200);
       expect(await unsoldStreamers(sql, NOW)).toEqual([due.creatorId]);
+      // It was stopped before it went, so they have heard nothing. It may have arrived, or it waits.
+      await wrote(due, NO_SALE_TEMPLATE_ID, 2, 'streamer_action');
+      expect(await unsoldStreamers(sql, NOW)).toEqual([due.creatorId]);
+      await wrote(due, NO_SALE_TEMPLATE_ID, 1, 'send_failed');
+      expect(await unsoldStreamers(sql, NOW)).toEqual([]);
+      await db.sql`DELETE FROM messages WHERE cancel_reason = 'send_failed'`;
       await db.sql`UPDATE games SET status = 'announced'`;
       expect(await unsoldStreamers(sql, NOW)).toEqual([]);
       expect(await unsold(due)).toBeNull();

@@ -1,9 +1,9 @@
 import type { PayoutProgress } from '@sp/domain';
 import type postgres from 'postgres';
 
-import { isShare, lineStates } from './balances';
+import { isShare } from './balances';
 import { payoutProgress } from './payout-progress';
-import { shownBalances } from './shown-money';
+import { shownBalances, shownLineStates } from './shown-money';
 
 /**
  * What we tell a streamer of their money by email (plan 11.4, 12.7): that their first sale has
@@ -82,7 +82,7 @@ export async function firstClearedSale(
   sql: Sql,
   { creatorId, now }: { creatorId: string; now: Date },
 ): Promise<FirstClearedSale | null> {
-  const { lines } = await lineStates(sql, creatorId, now);
+  const { lines } = await shownLineStates(sql, creatorId, now);
   const [sale] = await sql<{ game: string; commission: string; boost: string; cents: string }[]>`
     WITH ${lines}
     SELECT g.title AS game,

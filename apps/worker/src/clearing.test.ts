@@ -1,4 +1,4 @@
-import { balances } from '@sp/db';
+import { balances, creatorPerks } from '@sp/db';
 import { seedStreamer } from '@sp/db/fixtures';
 import { describe, expect, it } from 'vitest';
 
@@ -48,6 +48,22 @@ describe('the hour in which sales clear (plan 5.3, Creator Terms 10.5 and 11.2)'
       SELECT count(*)::int AS boosts FROM creator_boosts WHERE creator_id = ${maya.creatorId}
     `;
     expect(used).toEqual({ boosts: 1 });
+  });
+
+  it('makes a proven seller of whoever has come to $100 with it', async () => {
+    const maya = await seedStreamer(shop.sql, 'clears_ten');
+    for (let i = 0; i < 10; i += 1) {
+      shop.standIn.pay((await shop.order({ code: maya.code })).checkoutId);
+    }
+    await shop.hearAll();
+    const proven = async () => (await creatorPerks(shop.app, maya.creatorId)).proven;
+    shop.later(13, 23);
+    await strike();
+    expect(await proven()).toBe(false);
+    shop.later(0, 1.1);
+    await strike();
+    expect(await proven()).toBe(true);
+    expect(shop.logged.at(-1)).toContain('"proven":1');
   });
 
   it('fails aloud when a sale does not clear, by its ID and nothing about its buyer', async () => {

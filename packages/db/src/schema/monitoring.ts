@@ -25,6 +25,7 @@ import {
 
 import { bytea } from './columns';
 import { entitlements, games, orders } from './commerce';
+import { messages } from './messages';
 import { creatorCodes, creators, users } from './people';
 
 /** Typed views of the tables created by migrations/0012_monitoring_ops.sql. */
@@ -71,6 +72,8 @@ export const streams = pgTable('streams', {
   linkStatus: linkStatus(),
   /** Since when it says so (0091); null while nothing is known. */
   linkStatusAt: at('link_status_at'),
+  /** The recap email that has the text for it, while it is missing (0262). */
+  linkRecapId: uuid('link_recap_id').references(() => messages.id, { onDelete: 'set null' }),
   refreshedAt: at('refreshed_at').notNull().defaultNow(),
   /** How many were watching at each look, all together, and how many looks that was (0150). */
   viewersSeen: bigint('viewers_seen', { mode: 'number' }).notNull().default(0),
@@ -95,6 +98,8 @@ export const videos = pgTable('videos', {
   linkStatus: linkStatus(),
   /** Since when it says so (0091); null while nothing is known. */
   linkStatusAt: at('link_status_at'),
+  /** The recap email that has the text for it, while it is missing (0262). */
+  linkRecapId: uuid('link_recap_id').references(() => messages.id, { onDelete: 'set null' }),
   /** The next look at its description, and the looks in a row without a working link (0058). */
   linksDueAt: at('links_due_at').notNull().defaultNow(),
   linksLooks: smallint('links_looks').notNull().default(0),

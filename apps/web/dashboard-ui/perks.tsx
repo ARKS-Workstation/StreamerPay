@@ -51,7 +51,7 @@ export function Perks({
               setting="liveNow"
               on={liveNow}
               label="Live now slot on game pages"
-              note="While you’re live with one of our games, its page links to your channel. The link never applies your code."
+              note="While you’re live with one of our games, its page links to your channel. On YouTube, the game’s name has to be in your title. The link never applies your code."
             />
           ) : (
             <Switch

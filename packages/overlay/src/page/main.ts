@@ -20,6 +20,10 @@ const around: Around = {
   random: Math.random,
 };
 
+// Another address that is pasted into a tab with an overlay in it differs only in what stands after the
+// `#`, and for that the browser loads nothing. It does not count that we take the token out of there.
+addEventListener('hashchange', () => location.reload());
+
 const root = document.body.appendChild(document.createElement('main'));
 const view = createView(around, root);
 const queue = alertQueue(around, view);

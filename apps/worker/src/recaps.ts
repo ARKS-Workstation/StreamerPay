@@ -1,10 +1,11 @@
 import {
   dueFollowups,
-  linksForRecap,
+  linksInRecap,
   makeStreamRecap,
   makeVideoRecaps,
   payoutProgress,
   queueRecaps,
+  savedTimeZone,
   shownBalances,
   streamerRecaps,
   untoldRecaps,
@@ -12,7 +13,14 @@ import {
   type TransactionalQueue,
 } from '@sp/db';
 import { payoutBar, recapText, shownVideoTitle } from '@sp/domain';
-import { EMAIL_BAR_DATES, RecapEmail, recapSubject, renderEmail, type RecapPart } from '@sp/emails';
+import {
+  emailDates,
+  RecapEmail,
+  recapSubject,
+  renderEmail,
+  type EmailDates,
+  type RecapPart,
+} from '@sp/emails';
 import type postgres from 'postgres';
 import { createElement } from 'react';
 
@@ -87,15 +95,12 @@ export const recapJob = (deps: RecapDeps) =>
     },
   });
 
-/** The most texts for missing links that one email has. The dashboard has them all. */
-const LINKS = 3;
-
 /** One recap in the words of its card on the dashboard. */
-const partOf = (recap: Recap): RecapPart => {
+const partOf = (recap: Recap, dates: EmailDates): RecapPart => {
   const { platform, title, at, sales, cents, average } = recap;
   return {
     ...{ platform, sales, cents, average },
-    name: shownVideoTitle(title) ?? EMAIL_BAR_DATES.moment(at),
+    name: shownVideoTitle(title) ?? dates.moment(at),
     ...recapText(recap),
   };
 };
@@ -115,12 +120,13 @@ export const recapTemplate: MessageTemplate = {
     const shown = await shownBalances(sql, creatorId, now);
     const progress = await payoutProgress(sql, { creatorId, now, shown });
     const { minimumCents, clearedCents, pendingCents } = progress;
-    const parts = recaps.map(partOf);
-    const links = await linksForRecap(sql, { creatorId, now, limit: LINKS, origin });
+    const dates = emailDates(await savedTimeZone(sql, creatorId));
+    const parts = recaps.map((recap) => partOf(recap, dates));
+    const links = await linksInRecap(sql, messageId, { creatorId, now, origin });
     const email = createElement(RecapEmail, {
       ...{ company, origin, unsubscribeUrl, recaps: parts },
       bar: {
-        ...payoutBar(progress, EMAIL_BAR_DATES),
+        ...payoutBar(progress, dates),
         ...{ minimumCents, clearedCents, pendingCents },
       },
       links: links.map(({ platform, title, text }) => ({

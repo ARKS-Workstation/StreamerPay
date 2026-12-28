@@ -163,10 +163,12 @@ export class LiveApi {
     await seen();
   }
 
-  /** What "Regenerate URL" does. */
-  async renew({ creatorId }: Streamer): Promise<void> {
-    await renewOverlayAddress(this.sql, { creatorId, sealing: this.#sealing, now: new Date() });
+  /** What "Regenerate URL" does. Gives the new address. */
+  async renew({ creatorId }: Streamer): Promise<string> {
+    const address = { creatorId, sealing: this.#sealing, now: new Date() };
+    const token = await renewOverlayAddress(this.sql, address);
     await seen();
+    return overlayUrl(this.origin, token);
   }
 }
 

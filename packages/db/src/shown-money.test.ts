@@ -14,7 +14,11 @@ import {
   type SeededSale,
 } from './money-fixtures';
 import type { StoredLedgerLine } from './ledger';
+import { milestoneMoney } from './milestones';
+import { firstClearedSale } from './money-notices';
+import { streamerRecaps } from './recaps';
 import type { HoldReason } from './schema/ledger';
+import { gameEarnings } from './series';
 import { ownPurchases, saleRows, shownBalances, type SaleRow } from './shown-money';
 import { asApp, useMigratedDatabase } from './test-helpers';
 
@@ -459,6 +463,48 @@ describe('what streamers they invited bring them (plan 12.6, Creator Terms 36.18
     await sale(await streamer(inviter), 1);
     const both = money({ heldCents: 0n, pendingCents: 2n * REFERRAL, reversedCents: REFERRAL });
     expect(await shown(inviter)).toMatchObject({ ...both, shares: { ...both, asOf: null } });
+  });
+
+  it('says of their own sales the same, whatever the only recruit sells: recap, card and emails', async () => {
+    const inviter = await streamer();
+    const recruit = await streamer(inviter);
+    await checked(recruit, inviter, 'passed', daysAgo(60));
+    // $30.48 were paid out and taken back. One sale has cleared since, on their last stream, and their
+    // payouts wait: that holds nothing, since together it is below zero.
+    for (const sold of await paid(inviter, '2027-09-01', daysAgo(50))) {
+      await seedTakenBack(db.sql, sold, 'refund', daysAgo(40));
+    }
+    const { creatorId } = inviter;
+    const sold = await sale(inviter, 20);
+    await db.sql`UPDATE orders SET cleared_at = ${daysAgo(6)} WHERE id = ${sold.orderId}`;
+    await db.sql`
+      WITH stream AS (
+        INSERT INTO streams (creator_id, platform, platform_channel_id, platform_stream_id, game_id,
+                             started_at, ended_at, evidence)
+        SELECT ${creatorId}, 'twitch', '77', 'of-the-inviter', id, ${daysAgo(20.1)}, ${daysAgo(19.9)}, '{}'
+        FROM games WHERE slug = 'horror' RETURNING id
+      )
+      INSERT INTO recaps (creator_id, stream_id, made_at)
+      SELECT ${creatorId}, id, ${daysAgo(19)} FROM stream
+    `;
+    await hold({ creatorId }, 'bank_change', daysAgo(5));
+    const said = () =>
+      asApp(db.sql, async (tx) => ({
+        recap: await streamerRecaps(tx, { creatorId, now: NOW }, { latest: true }),
+        card: await milestoneMoney(tx, { creatorId, name: 'first_sale_cleared', now: NOW }),
+        cleared: await firstClearedSale(tx, { creatorId, now: NOW }),
+        series: await gameEarnings(tx, { creatorId, game: 'horror', now: NOW }),
+      }));
+    const before = await said();
+    expect(before).toMatchObject({
+      recap: [{ sales: 1, cents: SHARE, heldCents: 0n }],
+      ...{ card: { cents: SHARE }, cleared: { cents: SHARE } },
+      series: { sales: 1, cents: SHARE },
+    });
+    for (let i = 0; i < 19; i += 1) await sale(recruit, 30);
+    // With those shares there is something to hold. Nobody but us knows of them before the batch.
+    expect((await balances(db.sql, creatorId, NOW)).heldCents).toBeGreaterThan(0n);
+    expect(await said()).toEqual(before);
   });
 
   it('leaves what a payout takes as it is, shown or not', async () => {

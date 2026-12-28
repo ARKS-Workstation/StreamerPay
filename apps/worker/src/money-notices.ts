@@ -11,6 +11,7 @@ import {
   moneyToNowhere,
   payoutProgress,
   queueMessage,
+  savedTimeZone,
   shownBalances,
   untoldFirstSales,
   withoutBankDetails,
@@ -29,7 +30,7 @@ import {
 import {
   BANK_DETAILS_SUBJECT,
   BankDetailsEmail,
-  EMAIL_BAR_DATES,
+  emailDates,
   FirstSaleClearedEmail,
   firstSaleClearedSubject,
   renderEmail,
@@ -145,9 +146,13 @@ export const moneyNoticesJob = (deps: MoneyNoticeDeps) =>
     },
   });
 
-/** The payout bar of an email, as the dashboard has it at that moment. */
-const barOf = (progress: PayoutProgress): PayoutBarProps => ({
-  ...payoutBar(progress, EMAIL_BAR_DATES),
+/** The payout bar of an email to a streamer, as their dashboard has it at that moment. */
+const barOf = async (
+  sql: postgres.TransactionSql,
+  creatorId: string,
+  progress: PayoutProgress,
+): Promise<PayoutBarProps> => ({
+  ...payoutBar(progress, emailDates(await savedTimeZone(sql, creatorId))),
   clearedCents: progress.clearedCents,
   pendingCents: progress.pendingCents,
   minimumCents: progress.minimumCents,
@@ -170,7 +175,7 @@ export const firstSaleClearedTemplate: MessageTemplate = {
     const asks = switchIsOn('nudges', mail) && mail.pausedUntil === null;
     const code = asks ? await inviteCode(sql, creatorId, message.createdAt) : null;
     const email = createElement(FirstSaleClearedEmail, {
-      ...{ company, origin, sale, bar: barOf(progress) },
+      ...{ company, origin, sale, bar: await barOf(sql, creatorId, progress) },
       dashboardUrl: `${origin}/dashboard/money`,
       invite: code ? inviteTexts(`${origin}${invitePath(code)}`, terms) : null,
     });
@@ -187,7 +192,7 @@ export const bankDetailsTemplate: MessageTemplate = {
     const progress = await moneyToNowhere(sql, { creatorId, now });
     if (!progress) return null;
     const email = createElement(BankDetailsEmail, {
-      ...{ company, origin, bar: barOf(progress) },
+      ...{ company, origin, bar: await barOf(sql, creatorId, progress) },
       money: { clearedCents: progress.clearedCents, pendingCents: progress.pendingCents },
       detailsUrl: `${origin}${PAYOUT_DETAILS_PATH}`,
     });

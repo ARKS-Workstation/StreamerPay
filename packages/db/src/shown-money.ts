@@ -8,6 +8,7 @@ import {
   type FirstPayout,
   type HeldReason,
   type LineState,
+  type LineStates,
   type MoneyByState,
 } from './balances';
 import { creditedSales, type LedgerGroupKind } from './ledger';
@@ -44,6 +45,16 @@ export async function sharesAsOf(sql: Sql, creatorId: string, now: Date): Promis
       AND share.line = 'referral'
   `;
   return row?.several ? null : (row?.prepared ?? new Date(0));
+}
+
+/**
+ * The states of a streamer's lines as they may see them (`lineStates`): for whatever is about their own
+ * sales and says that one is on hold. A hold on their payouts reaches as far as the money that shows,
+ * so that nothing they read moves with a share that does not.
+ */
+export async function shownLineStates(sql: Sql, creatorId: string, now: Date): Promise<LineStates> {
+  const asOf = await sharesAsOf(sql, creatorId, now);
+  return lineStates(sql, creatorId, now, { shares: { asOf } });
 }
 
 /** A streamer's money by state, as they may see it. */

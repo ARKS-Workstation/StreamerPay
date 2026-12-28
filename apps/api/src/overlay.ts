@@ -193,7 +193,9 @@ export function overlayRoutes({
         };
         const tag = `"${createHash('sha256').update(JSON.stringify(answer)).digest('base64url').slice(0, 22)}"`;
         reply.headers({ 'cache-control': 'no-store', etag: tag });
-        if (request.headers['if-none-match'] === tag)
+        // Whoever compresses an answer on its way marks our tag as weak, and it means the same here
+        // (RFC 9110, 13.1.2).
+        if (request.headers['if-none-match']?.replace(/^W\//, '') === tag)
           return (reply as FastifyReply).code(304).send();
         return answer;
       },

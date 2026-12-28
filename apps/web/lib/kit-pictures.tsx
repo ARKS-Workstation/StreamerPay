@@ -58,10 +58,11 @@ export function kitPictureRoute(
     );
     // One that had to do without its capsule is asked for again soon.
     const whole = file === undefined || capsule !== null;
+    const { file: name } = kitPictureFile(picture, slug, code, freeCopy);
     return new Response(png, {
       headers: {
         'Content-Type': 'image/png',
-        'Content-Disposition': `attachment; filename="${kitPictureFile(picture, slug, code).file}"`,
+        'Content-Disposition': `attachment; filename="${name}"`,
         'Cache-Control': `private, max-age=${whole ? 3600 : 60}`,
       },
     });

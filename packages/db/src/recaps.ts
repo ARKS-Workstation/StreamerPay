@@ -2,11 +2,12 @@ import { RECAP, terms } from '@sp/config';
 import { QUICK_LOOKS, sendPolicy } from '@sp/domain';
 import type postgres from 'postgres';
 
-import { lineStates } from './balances';
 import { contentSales } from './content-sales';
 import { isCreatorLive } from './dashboard-settings';
 import { couldSell } from './games';
 import { queueMessage, type TransactionalQueue } from './messages';
+import { giveLinksToRecap } from './missing-links';
+import { shownLineStates } from './shown-money';
 import { RECAP_DELAY_MINUTES, takeFollowup } from './streams';
 import { recipientState } from './suppressions';
 import { isDoubtful } from './videos';
@@ -27,7 +28,8 @@ const DAY = 24 * HOUR;
 
 /**
  * Makes the recap of a stream that has ended, if it is due (`stream_followups`). One whose end was
- * long ago by then is on their dashboard, and no email tells of it.
+ * long ago by then is on their dashboard, and no email tells of it. A stream on which its game went on
+ * sale could sell it, from that moment on.
  */
 export function makeStreamRecap(
   sql: postgres.Sql,
@@ -41,7 +43,7 @@ export function makeStreamRecap(
       INSERT INTO recaps (creator_id, stream_id, made_at, mail_until)
       SELECT s.creator_id, s.id, ${now}, ${isNews ? mailUntil(now) : null}
       FROM streams s
-      WHERE s.id = ${streamId} AND ${couldSell(tx, { gameId: 's.game_id', at: 's.started_at' })}
+      WHERE s.id = ${streamId} AND ${couldSell(tx, { gameId: 's.game_id', at: 's.ended_at' })}
       ON CONFLICT DO NOTHING
     `;
     return made.count > 0;
@@ -135,6 +137,7 @@ export function queueRecaps(
       UPDATE recaps SET message_id = ${messageId}, mail_until = NULL
       WHERE id IN ${tx(untold.map(({ id }) => id))}
     `;
+    await giveLinksToRecap(tx, { messageId, creatorId, now });
     return 'queued';
   });
 }
@@ -185,7 +188,7 @@ export async function streamerRecaps(
   { creatorId, now }: { creatorId: string; now: Date },
   which: Which,
 ): Promise<Recap[]> {
-  const { lines } = await lineStates(sql, creatorId, now);
+  const { lines } = await shownLineStates(sql, creatorId, now);
   const wanted =
     'latest' in which
       ? sql`NOT EXISTS (

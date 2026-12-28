@@ -5,6 +5,7 @@ import {
   placeHold,
   releaseHold,
   saveCreatorMailChoice,
+  saveTimeZone,
 } from '@sp/db';
 import { seedStreamer, type SeededStreamer } from '@sp/db/fixtures';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -239,6 +240,23 @@ describe('the emails about a streamer’s money', { timeout: 30_000 }, () => {
     await shop.sql.begin((tx) => releaseHold(tx, { orderId: disputed.orderId }, change));
     expect(await run()).toMatchObject({ firstSales: 1 });
     expect(mailTo(erik, FIRST_SALE)).toHaveLength(1);
+  });
+
+  it('names the days as they are where the streamer lives, by their time zone', async () => {
+    const [maya, tui] = [await streamer(), await streamer()];
+    await saveTimeZone(shop.app, tui.creatorId, 'Pacific/Pago_Pago', shop.now);
+    // Five in the morning in UTC is six in the evening of the day before in Pago Pago.
+    const DAY = 86_400_000;
+    shop.now = new Date(Math.ceil(shop.now.getTime() / DAY) * DAY + DAY + DAY * (5 / 24));
+    for (const one of [maya, tui]) await sale(one);
+    expect(await run()).toMatchObject({ bankDetails: 2 });
+    const on = (date: Date) =>
+      date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    const old = new Date(shop.now.getTime() + 30 * DAY);
+    const days = [maya, tui].map(
+      (one) => /turns 30 days on (\w+ \d+)/.exec(mailTo(one)[0]?.text ?? '')?.[1],
+    );
+    expect(days).toEqual([on(old), on(new Date(old.getTime() - DAY))]);
   });
 
   it('does not give away the sale of the only streamer that they invited', async () => {

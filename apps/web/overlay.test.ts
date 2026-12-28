@@ -203,6 +203,31 @@ describe('the overlay in the dashboard', () => {
     expect((await state()).events).toHaveLength(1);
   });
 
+  it('sends no test alert while the account is suspended, and says why', async () => {
+    const maya = await someone();
+    const { test: send } = routes();
+    const become = (status: string) =>
+      db.sql`UPDATE creators SET status = ${status} WHERE id = ${maya.creatorId}`;
+    await become('suspended');
+    // Whatever else stands in the way: this one is about them.
+    paused = true;
+    try {
+      const refused = await send(post(maya.cookie));
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({
+        error: {
+          code: 'overlay_empty',
+          message: 'Your overlay is empty while your account is suspended.',
+        },
+      });
+    } finally {
+      paused = false;
+    }
+    await become('paused');
+    expect((await send(post(maya.cookie))).status).toBe(204);
+    expect((await overlayState(app, maya.creatorId, NOW)).events).toHaveLength(1);
+  });
+
   it('stops somebody who presses "Send test alert" without end, and nobody else', async () => {
     const [maya, tom] = [await someone(), await someone()];
     const { test: send } = routes();

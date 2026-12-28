@@ -83,6 +83,9 @@ export const MANIFEST_VALID_DAYS = 365;
 /** The console asks for a new signature this long before a manifest that players have expires. */
 export const MANIFEST_RENEW_DAYS = 30;
 
+/** If nobody has signed it by then, the founders hear of it once more this long before its end. */
+export const MANIFEST_LAST_DAYS = 7;
+
 /** The largest crash log the server takes; the plan asks for a cap and names no size (8.2). */
 export const CRASH_LOG_MAX_BYTES = 5 * 1024 * 1024;
 

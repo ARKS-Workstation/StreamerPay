@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { badgeEvents } from './badge';
 import type { SeededOrder, SeededStreamer } from './fixtures';
+import { overlayState, saveOverlaySettings } from './overlay';
 import { codeRefunds } from './refund-rate';
 import { useSales } from './test-sales';
 
@@ -16,9 +18,10 @@ describe('the share of refunds of a code', () => {
     first = await sales.sale({ code: maya.code });
   });
 
+  /** The sales that may show, the ones that are counted and never shown apart from them. */
   const events = async () => {
     const [row] = await sales.sql<{ n: number }[]>`
-      SELECT count(*)::int AS n FROM sale_events WHERE creator_id = ${maya.creatorId}
+      SELECT count(*)::int AS n FROM sale_events WHERE creator_id = ${maya.creatorId} AND NOT silent
     `;
     return row?.n;
   };
@@ -49,6 +52,38 @@ describe('the share of refunds of a code', () => {
     // Six more, and with the next it is 4 of 27: they are back.
     await sales.like(first, 6);
     expect(await alertsOfOneMore()).toBe(1);
+  });
+
+  it('counts those sales on the overlay all the same, and never shows one of them', async () => {
+    const [copy] = await sales.sql<{ id: string }[]>`
+      INSERT INTO entitlements (user_id, game_id, kind)
+      SELECT ${maya.userId}, id, 'creator' FROM games WHERE slug = 'horror' RETURNING id
+    `;
+    const shown = async () => {
+      const { events: alerts, last } = await overlayState(sales.app, maya.creatorId, sales.now);
+      const badge = await badgeEvents(sales.app, copy?.id ?? '', 0);
+      expect(badge.last).toBe(last);
+      return [last, alerts.map(({ number }) => number), badge.events.map(({ number }) => number)];
+    };
+    const counters = async () => {
+      const values = [];
+      for (const counter of ['stream', 'today', 'all_time'] as const) {
+        await saveOverlaySettings(sales.app, maya.creatorId, { counter }, sales.now);
+        values.push((await overlayState(sales.app, maya.creatorId, sales.now)).counter?.value);
+      }
+      return values;
+    };
+    // Twenty orders that went back, and whose sales they were is left open, so that no counter has them.
+    const others = await sales.like(first, 20, { ...refunded, attribution: null });
+    expect(await shown()).toEqual([1, [1], [1]]);
+    for (let i = 0; i < 2; i += 1) expect(await alertsOfOneMore()).toBe(0);
+    expect(await shown()).toEqual([3, [1], [1]]);
+    expect(await counters()).toEqual([3, 3, 3]);
+    // They are back with the next sale, and what came before it never shows.
+    await sales.sql`UPDATE orders SET status = 'paid' WHERE id = ANY (${others}::uuid[])`;
+    expect(await alertsOfOneMore()).toBe(1);
+    expect(await shown()).toEqual([4, [1, 4], [1, 4]]);
+    expect(await counters()).toEqual([4, 4, 4]);
   });
 
   it('exactly 15% is not more than that, and a part that went back is no refund', async () => {

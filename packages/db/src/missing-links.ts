@@ -1,17 +1,18 @@
+import { RECAP } from '@sp/config';
 import { offerText, QUICK_LOOKS } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { PLAYED } from './creator-activation';
 import { freeCopies, textKitFor, type StoreGame } from './games';
-import { cancelQueuedNudge, MAY_HAVE_ARRIVED } from './nudges';
+import { cancelQueuedNudge, notStopped } from './nudges';
 
 /**
  * The links that are missing (plan 10.4): a stream of ours that ended and nobody has come through
  * its streamer's link since it began, or a video of ours without a link that sells for them. Each
  * has a card on their dashboard, with the text that puts it right, for as long as a nudge about it
- * would last. An email has the same text once, if the message gate lets it (11.4); else their next
- * recap has it (`linksForRecap`). A match that may be wrong has none of these (step 6): it takes
- * the category or the streamer's code for a stream (10.3), and for a video a title that names the
+ * would last. An email has the same text once, if the message gate lets it (11.4); else one of their
+ * recaps has it, the next (`linksForRecap`). A match that may be wrong has none of these (step 6): it
+ * takes the category or the streamer's code for a stream (10.3), and for a video a title that names the
  * game, or its streamer's word.
  */
 
@@ -23,7 +24,7 @@ const DAY = 86_400_000;
 const CARD_DAYS = 14;
 
 /** What says for sure that a video is about our game. A description or a tag may only mention it. */
-const NAMED = ['title', 'registered'];
+export const NAMED = ['title', 'registered'];
 
 /** The email about a missing link, by `messages.template_id`. */
 export const LINK_FIX_TEMPLATE_ID = 'nudge.missing_link';
@@ -68,17 +69,27 @@ export interface MissingLinksOf {
   origin: string;
 }
 
+/** One of them as the database has it, with what its text is made of. */
+type FoundLink = Omit<MissingLink, 'text'> &
+  Pick<StoreGame, 'status'> & { gameTitle: string; code: string };
+
+interface Which {
+  contentId?: string;
+  /** Those that no email has the text for, or will. */
+  forRecap?: boolean;
+  /** Those that this recap email was given. */
+  recapId?: string;
+}
+
 /** The missing links of a streamer; none for one who is suspended or has closed their account. */
 async function findMissing(
   sql: Sql,
-  { creatorId, now, limit, origin }: MissingLinksOf,
-  which: { contentId?: string; forRecap?: boolean } = {},
-): Promise<MissingLink[]> {
-  const { contentId = null, forRecap = false } = which;
+  { creatorId, now, limit }: Omit<MissingLinksOf, 'origin'>,
+  which: Which,
+): Promise<FoundLink[]> {
+  const { contentId = null, forRecap = false, recapId = null } = which;
   const since = new Date(now.getTime() - CARD_DAYS * DAY);
-  const found = await sql<
-    (Omit<MissingLink, 'text'> & Pick<StoreGame, 'status'> & { gameTitle: string; code: string })[]
-  >`
+  const found = await sql<FoundLink[]>`
     WITH stream AS (
       -- The last one that says anything of the link: a later one that worked speaks for them all.
       SELECT s.* FROM streams s
@@ -92,12 +103,12 @@ async function findMissing(
       ORDER BY s.started_at DESC LIMIT 1
     ), found AS (
       SELECT id AS content_id, platform, platform_stream_id AS id, title, game_id,
-             started_at AS at, false AS checking, true AS settled, link_status_at
+             started_at AS at, false AS checking, true AS settled, link_status_at, link_recap_id
       FROM stream WHERE link_status = 'missing'
       UNION ALL
       SELECT v.id, v.platform, v.platform_video_id, v.title, v.game_id,
              COALESCE(v.published_at, v.link_status_at), v.links_due_at <= ${now},
-             v.links_looks > ${QUICK_LOOKS}, v.link_status_at
+             v.links_looks > ${QUICK_LOOKS}, v.link_status_at, v.link_recap_id
       FROM videos v
       WHERE v.creator_id = ${creatorId} AND v.link_status = 'missing' AND EXISTS (
         SELECT FROM jsonb_array_elements(v.evidence->'seen') AS reason
@@ -113,12 +124,21 @@ async function findMissing(
     JOIN creator_codes own ON own.creator_id = c.id AND own.is_primary
     WHERE f.link_status_at > ${since}
       AND (${contentId}::uuid IS NULL OR f.content_id = ${contentId}::uuid)
+      AND (${recapId}::uuid IS NULL OR f.link_recap_id = ${recapId}::uuid)
       AND (NOT ${forRecap}::boolean OR f.settled AND NOT EXISTS (
-        SELECT FROM messages m WHERE m.idempotency_key = ${EMAIL_KEY}::text || f.content_id
-          AND (m.cancelled_at IS NULL OR m.cancel_reason = ANY (${MAY_HAVE_ARRIVED}::text[]))
+        SELECT FROM messages m
+        WHERE (m.idempotency_key = ${EMAIL_KEY}::text || f.content_id OR m.id = f.link_recap_id)
+          AND ${notStopped(sql)}
       ))
     ORDER BY f.at DESC, f.id LIMIT ${limit}
   `;
+  return [...found];
+}
+
+/** The same, each with the text that puts it right. */
+async function withTexts(sql: Sql, of: MissingLinksOf, which: Which = {}): Promise<MissingLink[]> {
+  const { creatorId, origin } = of;
+  const found = await findMissing(sql, of, which);
   if (found.length === 0) return [];
   const free = await freeCopies(sql, creatorId);
   return found.map(({ gameTitle, status, code, ...link }) => {
@@ -131,7 +151,7 @@ async function findMissing(
 export async function missingLinks(sql: Sql, of: MissingLinksOf): Promise<MissingLinks> {
   const lately = new Date(of.now.getTime() - DAY);
   const [missing, fixed] = await Promise.all([
-    findMissing(sql, of),
+    withTexts(sql, of),
     sql<{ id: string }[]>`
       SELECT platform_stream_id AS id FROM streams
       WHERE creator_id = ${of.creatorId} AND link_status = 'fixed' AND link_status_at > ${lately}
@@ -148,16 +168,44 @@ export async function missingLink(
   sql: Sql,
   { contentId, ...of }: Omit<MissingLinksOf, 'limit'> & { contentId: string },
 ): Promise<MissingLink | null> {
-  const [link] = await findMissing(sql, { ...of, limit: 1 }, { contentId });
+  const [link] = await withTexts(sql, { ...of, limit: 1 }, { contentId });
   return link ?? null;
 }
 
 /**
  * The missing links whose text goes into their streamer's next recap (10.4 step 4, M4.6): no email
- * has it, or will. Not a video's before the quick looks at it are over, which decide on the email.
+ * has it, or will, and no recap before that one. Not a video's before the quick looks at it are over,
+ * which decide on the email.
  */
-export const linksForRecap = (sql: Sql, of: MissingLinksOf): Promise<MissingLink[]> =>
-  findMissing(sql, of, { forRecap: true });
+export const linksForRecap = (
+  sql: Sql,
+  of: Omit<MissingLinksOf, 'origin'>,
+): Promise<Pick<MissingLink, 'contentId' | 'id'>[]> => findMissing(sql, of, { forRecap: true });
+
+/**
+ * Gives a recap email that is being queued the links whose text it is to have. Each goes with one: a
+ * streamer with a stream every evening would else read the same text every day. If the email is
+ * stopped before it goes, the next one has them. In the caller's transaction, which holds the streamer.
+ */
+export async function giveLinksToRecap(
+  tx: postgres.TransactionSql,
+  { messageId, creatorId, now }: { messageId: string; creatorId: string; now: Date },
+): Promise<void> {
+  const links = await linksForRecap(tx, { creatorId, now, limit: RECAP.links });
+  const ids = links.map(({ contentId }) => contentId);
+  for (const table of ['streams', 'videos']) {
+    await tx`
+      UPDATE ${tx(table)} SET link_recap_id = ${messageId} WHERE id = ANY (${ids}::uuid[])
+    `;
+  }
+}
+
+/** What a recap email has to say of the links that it was given: nothing of one put right since. */
+export const linksInRecap = (
+  sql: Sql,
+  messageId: string,
+  of: Omit<MissingLinksOf, 'limit'>,
+): Promise<MissingLink[]> => withTexts(sql, { ...of, limit: RECAP.links }, { recapId: messageId });
 
 /** A link that is missing, as a look has just found. */
 export interface FoundMissing {

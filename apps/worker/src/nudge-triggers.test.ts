@@ -383,6 +383,49 @@ describe('the two daily triggers (plan 11.4)', () => {
     });
   });
 
+  it('are offered again when one was stopped before it went, and once a day at most', async () => {
+    await approve(pin);
+    await approve(STALL_NEXT_DRAFT);
+    const both = [await streamer([6, 5, 4]), await streamer([16, 15])];
+    const live = (on: boolean) => db.sql`
+      INSERT INTO live_status (creator_id, platform, is_live, since)
+      SELECT id, 'twitch', ${on}, ${NOW} FROM unnest(${both.map((one) => one.creatorId)}::uuid[]) id
+      ON CONFLICT (creator_id, platform) DO UPDATE SET is_live = excluded.is_live
+    `;
+    const each = (fates: (one: Streamer) => Promise<string[]>) => Promise.all(both.map(fates));
+    const [ONE, NONE] = [
+      { queued: 1, blocked: 0 },
+      { queued: 0, blocked: 0 },
+    ];
+    await live(true);
+    expect(await look()).toMatchObject({ noSale: ONE, stall: ONE });
+    expect(await each((one) => send(one))).toEqual([['waits'], ['waits']]);
+    // While they are on they open their dashboard, which stops what waits for them.
+    for (const { userId } of both) {
+      const token = (n += 1).toString(16).padStart(64, '0');
+      await db.sql`
+        INSERT INTO sessions (token_hash, user_id, method, created_at, last_seen_at, idle_expires_at,
+                              absolute_expires_at)
+        VALUES (${token}, ${userId}, 'twitch', ${at(-1)}, ${at(HOUR)}, ${at(30)}, ${at(30)})
+      `;
+    }
+    expect(await each((one) => send(one, 2 * HOUR))).toEqual([
+      ['streamer_action'],
+      ['streamer_action'],
+    ]);
+    // The job looks a second time on that day: it was offered then.
+    const REPEATED = { queued: 0, blocked: 1 };
+    expect(await look()).toMatchObject({ noSale: REPEATED, stall: REPEATED });
+    await live(false);
+    expect(await look(1)).toMatchObject({ noSale: ONE, stall: ONE });
+    expect(await each((one) => send(one, 1))).toEqual([
+      ['streamer_action', 'sent'],
+      ['streamer_action', 'sent'],
+    ]);
+    expect(await look(2)).toMatchObject({ noSale: NONE, stall: NONE });
+    expect(alerts).toEqual([]);
+  });
+
   it('go out only in words that a founder has approved, for the step that they are about', async () => {
     const tip = await approve(pin);
     await approve(STALL_NEXT_DRAFT);

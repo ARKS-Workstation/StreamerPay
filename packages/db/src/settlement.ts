@@ -243,9 +243,9 @@ async function followWarning(
 
 /**
  * Tells the streamer's overlay and badge that somebody bought a game with their code, and nothing
- * else (plan 9.6, 9.7), unless too many of the code's recent orders were refunded (T54). The caller
- * does it once for an order, as the last thing in its transaction: the streamer's next event waits
- * for it.
+ * else (plan 9.6, 9.7). While too many of the code's recent orders were refunded (T54) the sale is
+ * silent: the counter has it, and nothing ever shows it. The caller does it once for an order, as the
+ * last thing in its transaction: the streamer's next event waits for it.
  */
 export async function announceSale(
   tx: postgres.TransactionSql,
@@ -253,12 +253,12 @@ export async function announceSale(
   now: Date,
 ): Promise<void> {
   await tx`
-    INSERT INTO sale_events (creator_id, game_id, kind, created_at)
-    SELECT c.id, o.game_id, 'sale', ${now}
+    INSERT INTO sale_events (creator_id, game_id, kind, silent, created_at)
+    SELECT c.id, o.game_id, 'sale', ${alertsAreOff(tx, tx`k.id`, now)}, ${now}
     FROM orders o
     JOIN creator_codes k ON k.id = o.creator_code_id
     JOIN creators c ON c.id = k.creator_id
     -- Of an account that is closed nothing is kept but its money.
-    WHERE o.id = ${orderId} AND c.status <> 'closed' AND NOT ${alertsAreOff(tx, tx`k.id`, now)}
+    WHERE o.id = ${orderId} AND c.status <> 'closed'
   `;
 }

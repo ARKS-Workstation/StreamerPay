@@ -9,4 +9,6 @@ export const RECAP = {
    * the last one to be over. After that it is on their dashboard alone.
    */
   mailHours: 48,
+  /** The most texts for missing links that one email has. The others go with the next. */
+  links: 3,
 } as const;

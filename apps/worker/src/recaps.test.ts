@@ -1,4 +1,4 @@
-import { balances, saveCreatorMailChoice, streamerRecaps } from '@sp/db';
+import { balances, saveCreatorMailChoice, saveTimeZone, streamerRecaps } from '@sp/db';
 import { seedStreamer, type SeededStreamer } from '@sp/db/fixtures';
 import { seedSale } from '@sp/db/money-fixtures';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -54,13 +54,19 @@ describe('the recaps that are due', { timeout: 30_000 }, () => {
       SELECT id, 'recap', ${at(endedAt + HOUR)} FROM stream
     `;
   };
-  const published = async ({ creatorId }: SeededStreamer, when: number, title = 'Part one') => {
+  /** A video, after the first looks at its description. */
+  const published = async (
+    { creatorId }: SeededStreamer,
+    when: number,
+    title = 'Part one',
+    link: 'ok' | 'missing' = 'ok',
+  ) => {
     const id = `madevideo${(made += 1)}`;
     await shop.sql`
       INSERT INTO videos (creator_id, platform, platform_channel_id, platform_video_id, game_id,
-                          title, published_at, evidence, link_status)
+                          title, published_at, evidence, link_status, link_status_at, links_looks)
       SELECT ${creatorId}, 'youtube', ${`UC${'m'.repeat(22)}`}, ${id}, id, ${title}, ${at(when)},
-             ${shop.sql.json({ seen: [{ by: 'title', at: at(when) }] })}, 'ok'
+             ${shop.sql.json({ seen: [{ by: 'title', at: at(when) }] })}, ${link}, ${at(when)}, 4
       FROM games WHERE slug = 'horror'
     `;
     return id;
@@ -219,6 +225,44 @@ describe('the recaps that are due', { timeout: 30_000 }, () => {
     // What they missed does not come later either.
     await saveCreatorMailChoice(shop.app, maya.creatorId, 'recaps', true, at(HOUR));
     expect(await run(2 * HOUR)).toMatchObject({ emails: 0 });
+  });
+
+  it('bring the text for a link that is missing once, however long it is missing', async () => {
+    const maya = await streamer();
+    await published(maya, -2 * HOUR, 'No link here', 'missing');
+    await streamed(maya, -HOUR, { title: 'Monday' });
+    expect(await run()).toMatchObject({ emails: 1 });
+    // They stream every evening, and nobody touches the video.
+    await streamed(maya, DAY - HOUR, { title: 'Tuesday' });
+    expect(await run(DAY)).toMatchObject({ emails: 1 });
+    await published(maya, 2 * DAY - 2 * HOUR, 'Nor here', 'missing');
+    await streamed(maya, 2 * DAY - HOUR, { title: 'Wednesday' });
+    expect(await run(2 * DAY)).toMatchObject({ emails: 1 });
+    const missing = mailTo(maya).map(({ text }) => text.match(/YOUR LINK IS MISSING ON.*/g));
+    expect(missing).toEqual([
+      ['YOUR LINK IS MISSING ON “NO LINK HERE”'],
+      null,
+      ['YOUR LINK IS MISSING ON “NOR HERE”'],
+    ]);
+  });
+
+  it('name a day as it was where the streamer lives, and in UTC while we do not know', async () => {
+    const [kim, maya] = [await streamer(), await streamer()];
+    await saveTimeZone(shop.app, kim.creatorId, 'America/New_York', NOW);
+    // From 01:00 on May 10 in UTC, which was nine in the evening of May 9 in New York. Only their
+    // creator copy says that it was our game, so we have no title.
+    for (const one of [kim, maya]) {
+      await streamed(one, -19.5 * HOUR);
+      await sale(one, -20.5 * HOUR);
+    }
+    expect(await run()).toMatchObject({ emails: 2 });
+    const said = [kim, maya].map((one) => mailTo(one)[0]?.text ?? '');
+    expect(said.map((text) => /YOUR STREAM: (MAY \d+)/.exec(text)?.[1])).toEqual([
+      ...['MAY 9', 'MAY 10'],
+    ]);
+    expect(said.map((text) => /turns 30 days on (\w+ \d+)/.exec(text)?.[1])).toEqual([
+      ...['Jun 8', 'Jun 9'],
+    ]);
   });
 
   it('bring the text for a link that is missing, and stay away when nothing is left', async () => {

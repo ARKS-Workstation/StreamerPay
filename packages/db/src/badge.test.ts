@@ -216,6 +216,8 @@ describe('the in-game badge (plan 9.6, T38, P15)', () => {
         'kind',
         'is_test',
         'created_at',
+        // Whether alerts were off for its code.
+        'silent',
       ]);
       const { creatorId } = await streamer();
       await expect(happens(sql, creatorId, { kind: 'sale of $29.99' })).rejects.toThrow(

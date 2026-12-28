@@ -3,8 +3,11 @@ import { type BuyerTraits, channelPageUrl, salesToDifferentBuyers, streamerName 
 import type postgres from 'postgres';
 
 import { simplifiedAddress } from './accounts';
+import { isShare } from './balances';
 import { hasPage } from './codes';
 import { dashboardSettings, saveDashboardSetting } from './dashboard-settings';
+import { saleIsHeld } from './holds';
+import { NAMED } from './missing-links';
 import { pagePartDown } from './page-takedowns';
 import type { LicenceKind } from './licences';
 import { mayFollow, type ReleaseChannel } from './releases';
@@ -25,10 +28,45 @@ const isProven = (sql: Sql) => sql`EXISTS (
   SELECT FROM funnel_events WHERE subject_id = creators.id AND event = ${PROVEN_SELLER_EVENT}
 )`;
 
+/** What a look at everybody did. */
+export interface ProvenSellers {
+  /** Who became one just now. */
+  proven: number;
+  /** The streamers who could not be looked at; the next run tries them again. */
+  failed: { creatorId: string; error: unknown }[];
+}
+
+/**
+ * Makes proven sellers of the streamers who have come to it by now, each in a transaction of its own. It
+ * goes by what is there and not by what has just happened: a sale that is let go, or that a bank gives
+ * back to us, counts from then on like one that clears.
+ */
+export async function proveSellers(sql: postgres.Sql, now: Date): Promise<ProvenSellers> {
+  // Whatever their cleared sales have left them, on hold or not, and whoever bought: all who may be one.
+  const due = await sql<{ creatorId: string }[]>`
+    SELECT creators.id AS "creatorId" FROM creators
+    JOIN ledger_entries e ON e.account_type = 'creator' AND e.account_id = creators.id
+    JOIN orders o ON o.id = e.order_id AND o.cleared_at IS NOT NULL
+    WHERE creators.status <> 'closed' AND NOT ${isProven(sql)} AND NOT ${isShare(sql, 'e')}
+    GROUP BY creators.id HAVING sum(e.amount_cents) >= ${PROVEN_SELLER_MIN_CENTS}
+    ORDER BY creators.id
+  `;
+  const run: ProvenSellers = { proven: 0, failed: [] };
+  for (const { creatorId } of due) {
+    try {
+      if (await sql.begin((tx) => proveSeller(tx, creatorId, now))) run.proven += 1;
+    } catch (error) {
+      run.failed.push({ creatorId, error });
+    }
+  }
+  return run;
+}
+
 /**
  * Makes a streamer a proven seller once they have the commission for it (P16): what is left to them
  * of their sales that cleared, the launch boost with it, as long as their buyers are different
- * people. In the transaction that clears a sale and holds the streamer. Whether this was the one.
+ * people. A share in the sale of somebody they invited is no commission (Creator Terms 36.1), and
+ * money that is on hold has not cleared (2.1 (l)). Whether they became one now.
  */
 export async function proveSeller(
   tx: postgres.TransactionSql,
@@ -37,6 +75,7 @@ export async function proveSeller(
 ): Promise<boolean> {
   const [creator] = await tx<{ proven: boolean }[]>`
     SELECT ${isProven(tx)} AS proven FROM creators WHERE id = ${creatorId} AND status <> 'closed'
+    FOR NO KEY UPDATE
   `;
   if (!creator || creator.proven) return false;
   const sales = await tx<(BuyerTraits & { cents: string })[]>`
@@ -46,7 +85,8 @@ export async function proveSeller(
     FROM ledger_entries e
     JOIN orders o ON o.id = e.order_id AND o.cleared_at IS NOT NULL
     JOIN users u ON u.id = o.buyer_user_id
-    WHERE e.account_type = 'creator' AND e.account_id = ${creatorId}
+    WHERE e.account_type = 'creator' AND e.account_id = ${creatorId} AND NOT ${isShare(tx, 'e')}
+      AND NOT ${saleIsHeld(tx, { line: 'e.id', creator: 'e.account_id' })}
     GROUP BY o.id, u.id HAVING sum(e.amount_cents) > 0
     ORDER BY o.cleared_at, o.id
   `;
@@ -159,6 +199,11 @@ export async function liveSellers(sql: Sql, slug: string): Promise<LiveSeller[]>
       JOIN videos ON videos.platform = 'youtube' AND videos.platform_video_id = b.platform_video_id
       JOIN games g ON g.id = videos.game_id
       WHERE g.slug = ${slug} AND b.started_at IS NOT NULL AND b.missed_at IS NULL
+        -- YouTube says no category. A description often names a game that they play some other time.
+        AND EXISTS (
+          SELECT FROM jsonb_array_elements(videos.evidence->'seen') AS reason
+          WHERE reason->>'by' = ANY (${NAMED}) AND reason->>'game' = ${slug}
+        )
     ), sellers AS (
       SELECT DISTINCT ON (creators.id) creators.handle, ch.platform,
              ch.platform_channel_id AS "platformChannelId", ch.login,

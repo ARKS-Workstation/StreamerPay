@@ -3,8 +3,7 @@ import type postgres from 'postgres';
 import { boostSale } from './boost';
 import { raiseTier } from './creator-tiers';
 import { DECIDED } from './disputes';
-import { releaseHold } from './holds';
-import { proveSeller } from './perks';
+import { orderIsHeldFor, releaseHold, saleIsHeld } from './holds';
 import { announceSale, probablyStolen, RISKY } from './settlement';
 
 /**
@@ -53,8 +52,6 @@ export interface ClearedSales {
   boosted: number;
   /** Streamers who moved to the full tier with their first one. */
   raised: number;
-  /** Streamers who became proven sellers with one of them (9.11). */
-  proven: number;
   /** The orders of those that went wrong; the next run tries them again. */
   failed: { orderId: string; error: unknown }[];
 }
@@ -62,16 +59,16 @@ export interface ClearedSales {
 /**
  * Clears the sales whose refund window is over, all of whose money is with us, and that nothing
  * holds: each is looked at for the launch boost, in the order they clear, and a streamer's first one
- * is a stage of the funnel (11.7 S5) and may bring them to the full tier (9.2); one of them makes
- * them a proven seller (9.11). Each in a transaction of its own, and once, whatever comes later: a run
- * that stops half way loses nothing.
+ * is a stage of the funnel (11.7 S5) and may bring them to the full tier (9.2). Each in a transaction
+ * of its own, and once, whatever comes later: a run that stops half way loses nothing. What makes them
+ * a proven seller (9.11) is asked after it (`proveSellers`).
  */
 export async function clearSales(
   sql: postgres.Sql,
   now: Date,
   { signal, lot = MOST }: { signal?: AbortSignal; lot?: number } = {},
 ): Promise<ClearedSales> {
-  const run: ClearedSales = { cleared: 0, boosted: 0, raised: 0, proven: 0, failed: [] };
+  const run: ClearedSales = { cleared: 0, boosted: 0, raised: 0, failed: [] };
   for (;;) {
     const failed = run.failed.map(({ orderId }) => orderId);
     const due = await sql<{ id: string }[]>`
@@ -90,7 +87,6 @@ export async function clearSales(
         run.cleared += 1;
         if (cleared.boosted) run.boosted += 1;
         if (cleared.raised) run.raised += 1;
-        if (cleared.proven) run.proven += 1;
       } catch (error) {
         run.failed.push({ orderId: id, error });
       }
@@ -104,7 +100,7 @@ async function clearSale(
   tx: postgres.TransactionSql,
   orderId: string,
   now: Date,
-): Promise<{ boosted: boolean; raised: boolean; proven: boolean } | null> {
+): Promise<{ boosted: boolean; raised: boolean } | null> {
   await tx`SELECT FROM orders WHERE id = ${orderId} FOR NO KEY UPDATE`;
   // Asked again, now that nothing can happen to the order any more.
   const [sale] = await tx<{ creatorId: string }[]>`
@@ -122,11 +118,7 @@ async function clearSale(
     WHERE id = ${creatorId} AND status <> 'closed'
     ON CONFLICT DO NOTHING
   `;
-  return {
-    boosted,
-    raised: first.count > 0 && (await raiseTier(tx, creatorId)),
-    proven: await proveSeller(tx, creatorId, now),
-  };
+  return { boosted, raised: first.count > 0 && (await raiseTier(tx, creatorId)) };
 }
 
 /**
@@ -153,18 +145,7 @@ const clears = (sql: postgres.Sql | postgres.TransactionSql, now: Date) => sql`
     WHERE d.order_id = o.id AND d.second_payment_id IS NULL
       AND d.status <> ALL (${[...DECIDED, 'warning_closed']}::text[])
   )
-  AND NOT EXISTS (
-    SELECT 1 FROM (
-      SELECT DISTINCT ON (h.ledger_entry_id, h.order_id, h.creator_id, h.reason) h.action
-      FROM hold_events h
-      -- On the sale, on what the streamer earns on it, or on all that they do while we look into it.
-      WHERE (h.order_id = o.id AND (h.creator_id IS NULL OR h.creator_id = k.creator_id))
-        OR h.ledger_entry_id = sale.id
-        OR (h.creator_id = k.creator_id AND h.order_id IS NULL AND h.ledger_entry_id IS NULL
-            AND h.reason = 'fraud_review')
-      ORDER BY h.ledger_entry_id, h.order_id, h.creator_id, h.reason, h.created_at DESC, h.id DESC
-    ) last WHERE last.action = 'place'
-  )
+  AND NOT ${saleIsHeld(sql, { line: 'sale.id', creator: 'k.creator_id' })}
 `;
 
 /** Of `orders o`: a risky sale whose window is over, that is still held and need not be. */
@@ -184,9 +165,5 @@ const harmless = (sql: postgres.Sql | postgres.TransactionSql, now: Date) => sql
     WHERE d.order_id = o.id AND d.second_payment_id IS NULL
       AND d.status NOT IN ('won', 'warning_closed', 'prevented')
   )
-  AND 'place' = (
-    SELECT h.action FROM hold_events h
-    WHERE h.order_id = o.id AND h.creator_id IS NULL AND h.reason = 'radar_elevated'
-    ORDER BY h.created_at DESC, h.id DESC LIMIT 1
-  )
+  AND ${orderIsHeldFor(sql, 'radar_elevated')}
 `;

@@ -1,6 +1,7 @@
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 
 import { createAlerter, migrate, publishRelease, registerRelease } from '@sp/db';
+import { seedStreamer } from '@sp/db/fixtures';
 import { publicSigningKey, SigningKey, signingKeyId } from '@sp/domain';
 import {
   buildManifest,
@@ -96,8 +97,22 @@ describe('a signed manifest that is about to end', { timeout: 60_000 }, () => {
         SELECT key FROM alert_incidents WHERE cleared_at IS NULL ORDER BY key
       `
     ).map(({ key }) => key);
+  /** Somebody has a playtest copy of the horror game. */
+  const givePlaytestCopy = async () => {
+    const { userId, creatorId } = await seedStreamer(db.sql, 'playtester');
+    await db.sql`UPDATE creators SET tier = 'full' WHERE id = ${creatorId}`;
+    await db.sql`
+      INSERT INTO channels (creator_id, platform, platform_channel_id, verified_via)
+      VALUES (${creatorId}, 'twitch', '7001', 'oauth')
+    `;
+    await db.sql`
+      INSERT INTO entitlements (user_id, game_id, kind)
+      SELECT ${userId}, id, 'playtest' FROM games WHERE slug = 'horror'
+    `;
+  };
 
-  it('is one alert for each channel, 30 days before, and over once a newer one is out', async () => {
+  it('is an alert for each channel, 30 days before, and over once a newer one is out', async () => {
+    await givePlaytestCopy();
     await publish('1.2.0', 1, day('2027-07-01'));
     await publish('1.3.0', 1, day('2027-07-10'), { channel: 'playtest' });
     now = new Date(day('2027-06-01').getTime() - 1);
@@ -121,24 +136,71 @@ describe('a signed manifest that is about to end', { timeout: 60_000 }, () => {
     ]);
     expect(told).toHaveLength(2);
 
+    // Nobody signed it. The founders hear of it once more in its last week.
+    now = new Date(day('2027-06-24').getTime() - 1);
+    expect(await run()).toEqual([]);
+    now = day('2027-06-24');
+    expect(await run()).toEqual([
+      {
+        raised: [
+          'manifest_ending:horror:windows:stable:week',
+          'manifest_ending:horror:windows:playtest',
+        ],
+        cleared: ['manifest_ending:horror:windows:stable'],
+      },
+    ]);
+    expect(told.slice(2)).toEqual([
+      'The signature of horror 1.2.0 (windows, stable) ends on 2027-07-01: sign it again',
+    ]);
+    expect(await run()).toEqual([]);
+
     // The same build signed again. Registered it changes nothing; players have to get it.
     await publish('1.2.0', 2, day('2028-06-10'));
     expect(await run()).toEqual([
       {
         raised: ['manifest_ending:horror:windows:playtest'],
-        cleared: ['manifest_ending:horror:windows:stable'],
+        cleared: ['manifest_ending:horror:windows:stable:week'],
       },
     ]);
+    expect(told).toHaveLength(3);
   });
 
-  it('holds on after the end, and says nothing of one that is not ours', async () => {
-    now = day('2027-07-11');
+  it('is told of again at its end, holds on after it, and is none for one that is not ours', async () => {
+    now = new Date(day('2027-07-10').getTime() - 1);
     await run();
-    expect(await open()).toEqual(['manifest_ending:horror:windows:playtest']);
+    expect(await open()).toEqual(['manifest_ending:horror:windows:playtest:week']);
+    now = day('2027-07-10');
+    await run();
+    expect(await open()).toEqual(['manifest_ending:horror:windows:playtest:over']);
+    expect(told.slice(3)).toEqual(
+      ['ends', 'ended'].map(
+        (when) =>
+          `The signature of horror 1.3.0 (windows, playtest) ${when} on 2027-07-10: sign it again`,
+      ),
+    );
+    now = day('2027-07-11');
+    expect(await run()).toEqual([]);
+    expect(await open()).toEqual(['manifest_ending:horror:windows:playtest:over']);
     const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 3072 });
     const stranger = new SigningKey(signingKeyId('release', privateKey), privateKey);
     await publish('1.4.0', 2, day('2027-07-12'), { channel: 'playtest', key: stranger });
     await run();
     expect(await open()).toEqual([]);
+  });
+
+  it('is none for a playtest that nobody has a copy of any more', async () => {
+    now = day('2027-08-01');
+    await publish('1.5.0', 3, day('2027-08-20'), { channel: 'playtest' });
+    await run();
+    expect(await open()).toEqual(['manifest_ending:horror:windows:playtest']);
+    // The playtest is over, and its last build stays where it was.
+    await db.sql`UPDATE entitlements SET status = 'revoked', revoked_at = ${now}`;
+    await run();
+    expect(await open()).toEqual([]);
+    now = day('2027-09-01');
+    const before = told.length;
+    await run();
+    expect(await open()).toEqual([]);
+    expect(told).toHaveLength(before);
   });
 });

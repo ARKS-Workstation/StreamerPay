@@ -1,7 +1,8 @@
 import type postgres from 'postgres';
 
-import { lineStates, type LineState } from './balances';
+import type { LineState } from './balances';
 import { PROVEN_SELLER_EVENT } from './perks';
+import { shownLineStates } from './shown-money';
 
 /**
  * What a streamer has reached (plan 11.7, 12.2; design 6.2, 7.2 "Milestone card and Unlocks list").
@@ -113,7 +114,7 @@ export async function milestoneMoney(
   }
   if (name !== 'first_sale' && name !== 'first_sale_cleared') return null;
   const first = name === 'first_sale';
-  const { lines } = await lineStates(sql, creatorId, now);
+  const { lines } = await shownLineStates(sql, creatorId, now);
   // A sale comes to all that it brought them: the commission, its boost, and what took them back.
   const [sale] = await sql<{ cents: string; clearsAt: Date; state: LineState }[]>`
     WITH ${lines}, sales AS (

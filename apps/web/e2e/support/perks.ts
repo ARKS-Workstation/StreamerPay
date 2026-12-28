@@ -75,10 +75,12 @@ export async function sellersLive(sql: Sql, game: string): Promise<void> {
         INSERT INTO websub_subscriptions (creator_id, channel_id)
         VALUES (${creatorId}, ${channelId}) ON CONFLICT DO NOTHING
       `;
+      // Its title names the game, which is what puts a stream on YouTube there.
+      const seen = [{ by: 'title', game, at: since.toISOString() }];
       await sql`
         INSERT INTO videos (creator_id, platform, platform_channel_id, platform_video_id, game_id,
                             evidence)
-        SELECT ${creatorId}, 'youtube', ${channelId}, ${`${handle}-vid`}, id, '{}'
+        SELECT ${creatorId}, 'youtube', ${channelId}, ${`${handle}-vid`}, id, ${sql.json({ seen })}
         FROM games WHERE slug = ${game}
       `;
       await sql`

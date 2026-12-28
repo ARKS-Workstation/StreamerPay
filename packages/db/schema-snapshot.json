@@ -2779,7 +2779,8 @@
         "game_id uuid not null",
         "kind text not null",
         "is_test bool not null default false",
-        "created_at timestamptz not null default now()"
+        "created_at timestamptz not null default now()",
+        "silent bool not null default false"
       ],
       "constraints": [
         "sale_events_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
@@ -2912,13 +2913,15 @@
         "platform_channel_id text not null",
         "link_status_at timestamptz",
         "viewers_seen int8 not null default 0",
-        "viewer_looks int4 not null default 0"
+        "viewer_looks int4 not null default 0",
+        "link_recap_id uuid"
       ],
       "constraints": [
         "streams_check: CHECK (((ended_at IS NULL) OR (ended_at >= started_at)))",
         "streams_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
         "streams_evidence_check: CHECK ((jsonb_typeof(evidence) = 'object'::text))",
         "streams_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
+        "streams_link_recap_id_fkey: FOREIGN KEY (link_recap_id) REFERENCES messages(id) ON DELETE SET NULL",
         "streams_link_status_check: CHECK ((link_status = ANY (ARRAY['unknown'::text, 'ok'::text, 'missing'::text, 'fixed'::text])))",
         "streams_pkey: PRIMARY KEY (id)",
         "streams_platform_channel_id_check: CHECK ((platform_channel_id <> ''::text))",
@@ -2931,6 +2934,7 @@
       ],
       "indexes": [
         "CREATE INDEX streams_creator ON public.streams USING btree (creator_id, started_at)",
+        "CREATE INDEX streams_link_recap ON public.streams USING btree (link_recap_id) WHERE (link_recap_id IS NOT NULL)",
         "CREATE INDEX streams_open ON public.streams USING btree (platform_channel_id) WHERE (ended_at IS NULL)",
         "CREATE UNIQUE INDEX streams_pkey ON public.streams USING btree (id)",
         "CREATE UNIQUE INDEX streams_platform_platform_stream_id_key ON public.streams USING btree (platform, platform_stream_id)",
@@ -3202,13 +3206,15 @@
         "links_due_at timestamptz not null default now()",
         "links_looks int2 not null default 0",
         "code_in_text bool",
-        "link_status_at timestamptz"
+        "link_status_at timestamptz",
+        "link_recap_id uuid"
       ],
       "constraints": [
         "videos_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
         "videos_duration_seconds_check: CHECK ((duration_seconds >= 0))",
         "videos_evidence_check: CHECK ((jsonb_typeof(evidence) = 'object'::text))",
         "videos_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
+        "videos_link_recap_id_fkey: FOREIGN KEY (link_recap_id) REFERENCES messages(id) ON DELETE SET NULL",
         "videos_link_status_check: CHECK ((link_status = ANY (ARRAY['unknown'::text, 'ok'::text, 'missing'::text, 'fixed'::text])))",
         "videos_links_looks_check: CHECK ((links_looks >= 0))",
         "videos_pkey: PRIMARY KEY (id)",
@@ -3221,6 +3227,7 @@
       "indexes": [
         "CREATE INDEX videos_channel ON public.videos USING btree (platform_channel_id)",
         "CREATE INDEX videos_creator ON public.videos USING btree (creator_id, published_at)",
+        "CREATE INDEX videos_link_recap ON public.videos USING btree (link_recap_id) WHERE (link_recap_id IS NOT NULL)",
         "CREATE INDEX videos_links_due ON public.videos USING btree (links_due_at)",
         "CREATE UNIQUE INDEX videos_pkey ON public.videos USING btree (id)",
         "CREATE UNIQUE INDEX videos_platform_platform_video_id_key ON public.videos USING btree (platform, platform_video_id)"
@@ -3676,6 +3683,7 @@
     "sp_app INSERT sale_events(game_id)",
     "sp_app INSERT sale_events(is_test)",
     "sp_app INSERT sale_events(kind)",
+    "sp_app INSERT sale_events(silent)",
     "sp_app INSERT second_payments",
     "sp_app INSERT sessions",
     "sp_app INSERT sign_in_codes(code_hash)",
@@ -4053,6 +4061,7 @@
     "sp_app UPDATE videos(evidence)",
     "sp_app UPDATE videos(game_id)",
     "sp_app UPDATE videos(is_short)",
+    "sp_app UPDATE videos(link_recap_id)",
     "sp_app UPDATE videos(link_status)",
     "sp_app UPDATE videos(link_status_at)",
     "sp_app UPDATE videos(links_due_at)",

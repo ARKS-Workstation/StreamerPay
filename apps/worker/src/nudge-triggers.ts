@@ -90,7 +90,7 @@ const offerNoSale =
     if (!wording) return 'nothing';
     const { status } = await offerNudge(tx, queue, {
       ...{ kind: 'nudge', creatorId, templateId: NO_SALE_TEMPLATE_ID, variantId: wording.id },
-      ...{ idempotencyKey: noSaleKey(creatorId), requestId, now },
+      ...{ idempotencyKey: noSaleKey(creatorId, now), requestId, now },
     });
     return status === 'queued' ? 'queued' : 'blocked';
   };
@@ -104,7 +104,7 @@ const offerStall =
     if (!wording) return 'nothing';
     const { status } = await offerNudge(tx, queue, {
       ...{ kind: 'nudge', creatorId, templateId: STALL_TEMPLATE_ID, variantId: wording.id },
-      ...{ idempotencyKey: stallKey(stall.lastContentId), requestId, now },
+      ...{ idempotencyKey: stallKey(stall.lastContentId, now), requestId, now },
     });
     return status === 'queued' ? 'queued' : 'blocked';
   };

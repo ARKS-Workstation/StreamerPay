@@ -20,6 +20,16 @@ export const MAY_HAVE_ARRIVED = [
 ] as const satisfies readonly MessageCancelReason[];
 
 /**
+ * Of a row `m` of `messages`: it went, or may have, or still waits. One that was stopped before it went
+ * told nobody anything, so what it was about can be offered again.
+ */
+export const notStopped = (
+  sql: postgres.Sql | postgres.TransactionSql,
+): postgres.PendingQuery<postgres.Row[]> => sql`(
+  m.cancelled_at IS NULL OR m.cancel_reason = ANY (${MAY_HAVE_ARRIVED}::text[])
+)`;
+
+/**
  * What the gate goes by for a nudge to a creator. An action of theirs is anything that they did
  * since: a funnel event about them (a first sale too, which makes most nudges out of date), a
  * sign-in or a visit to the dashboard, a stream, a video, and an email that they wrote.

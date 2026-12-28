@@ -12,7 +12,9 @@ import {
 import type postgres from 'postgres';
 
 import { listStoreGames } from './games';
+import { orderIsHeldFor } from './holds';
 import type { overlaySettings as settingsTable } from './schema/monitoring';
+import { probablyStolen, RISKY } from './settlement';
 
 /**
  * The stream overlay (plan 9.7, T39; design 8.3; docs/db.md "The overlay"). A streamer has one
@@ -199,9 +201,13 @@ export async function overlayState(sql: Sql, creatorId: string, now: Date): Prom
  * however many they are and whatever they show. A streamer who is gone has nothing to show.
  *
  * The code is the one that the store takes, as on the badge: none while the streamer is suspended.
- * Test alerts are shown and never counted. "This stream" is since we saw them go live, or since they
- * pressed "Reset" if that was later. While we do not see them live, it is since their last stream
- * ended, so that one we know nothing of counts as well.
+ * Test alerts are shown and never counted, and a silent sale is counted and never shown. "This stream"
+ * is since we saw them go live, or since they pressed "Reset" if that was later. While we do not see
+ * them live, it is since their last stream ended, so that one we know nothing of counts as well.
+ *
+ * "All time" counts the orders, and not what was announced: every credited sale, refunded or not, until
+ * we find that it was their own purchase or fraud, and also one that we credit later (Creator Terms
+ * 2.1 (q), 8.4).
  */
 export async function overlayStates(
   sql: Sql,
@@ -211,6 +217,13 @@ export async function overlayStates(
   const sales = (since: postgres.PendingQuery<postgres.Row[]>) => sql`
     (SELECT count(*) FROM sale_events e
      WHERE e.creator_id = c.id AND e.kind = 'sale' AND NOT e.is_test AND e.created_at >= ${since})
+  `;
+  const everSold = sql`
+    (SELECT count(*) FROM orders o JOIN creator_codes own ON own.id = o.creator_code_id
+     WHERE own.creator_id = c.id AND o.attribution = 'credited' AND o.paid_at IS NOT NULL
+       AND NOT ${probablyStolen(sql)}
+       -- One that looks risky counts from when its alert comes, once we have let it go.
+       AND NOT (o.radar_risk_level IN ${sql(RISKY)} AND ${orderIsHeldFor(sql, 'radar_elevated')}))
   `;
   const rows = await sql<
     (Omit<OverlayState, 'counter'> & {
@@ -229,7 +242,8 @@ export async function overlayStates(
               FROM (SELECT * FROM sale_events e WHERE e.creator_id = c.id
                     ORDER BY e.number DESC LIMIT ${EVENTS_AT_ONCE}) e
               JOIN games g ON g.id = e.game_id
-              WHERE e.created_at > ${now}::timestamptz - make_interval(secs => ${OVERLAY_FRESH_SECONDS})),
+              WHERE NOT e.silent
+                AND e.created_at > ${now}::timestamptz - make_interval(secs => ${OVERLAY_FRESH_SECONDS})),
              '[]'
            ) AS events,
            counts.counting,
@@ -243,7 +257,7 @@ export async function overlayStates(
               WHEN 'today' THEN ${sales(
                 sql`date_trunc('day', ${now}::timestamptz, coalesce(d.time_zone, 'UTC'))`,
               )}
-              WHEN 'all_time' THEN ${sales(sql`'-infinity'`)}
+              WHEN 'all_time' THEN ${everSold}
               WHEN 'signups' THEN (
                 SELECT count(*)
                 FROM notify_signups n

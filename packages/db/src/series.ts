@@ -1,10 +1,12 @@
-import { NO_SALE, NUDGE_OFFER_DAYS, SERIES_STALL } from '@sp/config';
+import { LINK_EVIDENCE, NO_SALE, NUDGE_OFFER_DAYS, SERIES_STALL } from '@sp/config';
 import { seriesStall, type LinkStatus, type TrackedContent } from '@sp/domain';
 import type postgres from 'postgres';
 
-import { isShare, lineStates } from './balances';
+import { isShare } from './balances';
 import { PLAYED } from './creator-activation';
 import { couldSell, isOnSale, listStoreGames, type StoreGame } from './games';
+import { notStopped } from './nudges';
+import { shownLineStates } from './shown-money';
 import { isDoubtful } from './videos';
 
 /**
@@ -22,12 +24,26 @@ const HOUR = 3_600_000;
 export const STALL_TEMPLATE_ID = 'nudge.series_stall';
 export const NO_SALE_TEMPLATE_ID = 'nudge.no_sale';
 
-/** One email for each time that a series stops, and one ever about having no sale. */
-export const stallKey = (lastContentId: string): string => `stall:${lastContentId}`;
-export const noSaleKey = (creatorId: string): string => `no_sale:${creatorId}`;
+/**
+ * One email for each time that a series stops, and one ever about having no sale: `quietStreamers` and
+ * `unsoldStreamers` see to that. One that was stopped before it went is offered again another day, so
+ * its key has the day of the offer.
+ */
+export const stallKey = (lastContentId: string, now: Date): string =>
+  `stall:${lastContentId}:${dayOf(now)}`;
+export const noSaleKey = (creatorId: string, now: Date): string =>
+  `no_sale:${creatorId}:${dayOf(now)}`;
+const dayOf = (now: Date): string => now.toISOString().slice(0, 10);
 
 /** What says for sure that a video shows our game. A description or a tag may only mention it. */
 const SHOWS_IT = ['title', 'registered', 'played'];
+
+/**
+ * For so many minutes after a stream, somebody who comes through the link still shows that it worked
+ * then (plan 10.3), with a few for the last look for one. Whoever comes later than that puts the link
+ * right on every stream before (`linkWorked`), and says nothing of how it was at the time.
+ */
+const LINK_PROVED_MINUTES = LINK_EVIDENCE.lateVisitHours * 60 + 10;
 
 /** A stream or a video of theirs, with what else these emails go by. */
 export interface OwnContent extends TrackedContent {
@@ -37,6 +53,7 @@ export interface OwnContent extends TrackedContent {
   onSale: boolean;
   /** No link in it can be clicked. */
   short: boolean;
+  /** Of a stream, how its link was at the time: one that was put right only later was missing. */
   link: LinkStatus;
 }
 
@@ -61,7 +78,10 @@ export async function ownContent(
           AND reached.occurred_at BETWEEN s.started_at AND s.ended_at
       ) AS "lastChapter",
       ${seenBy('s.evidence', PLAYED)} AS gameplay, ${onSale('s.started_at')} AS "onSale",
-      false AS short, s.link_status AS link
+      false AS short,
+      CASE WHEN s.link_status = 'fixed'
+          AND s.link_status_at > s.ended_at + make_interval(mins => ${LINK_PROVED_MINUTES})
+        THEN 'missing' ELSE s.link_status END AS link
     FROM streams s LEFT JOIN games g ON g.id = s.game_id
     WHERE s.creator_id = ${creatorId} AND s.started_at <= ${now}
     UNION ALL
@@ -89,14 +109,16 @@ export async function gameEarnings(
   sql: Sql,
   { creatorId, game, now }: { creatorId: string; game: string; now: Date },
 ): Promise<{ sales: number; cents: bigint }> {
-  const { lines } = await lineStates(sql, creatorId, now);
+  const { lines } = await shownLineStates(sql, creatorId, now);
   const [row] = await sql<{ sales: number; cents: string }[]>`
     WITH ${lines}
     SELECT count(*)::int AS sales, coalesce(sum(sold.cents), 0)::text AS cents
     FROM (
       SELECT sum(l.amount_cents) AS cents
       FROM line_states l JOIN orders o ON o.id = l.order_id JOIN games g ON g.id = o.game_id
-      WHERE g.slug = ${game} AND l.state <> 'held' AND NOT ${isShare(sql, 'l')}
+      WHERE g.slug = ${game} AND NOT ${isShare(sql, 'l')}
+        -- What takes back a sale that was paid out does so while it is on hold with the rest, too.
+        AND NOT (l.state = 'held' AND l.amount_cents > 0)
       GROUP BY l.order_id HAVING sum(l.amount_cents) > 0
     ) AS sold
   `;
@@ -202,7 +224,7 @@ export async function quietStreamers(sql: Sql, now: Date): Promise<string[]> {
         AND ${new Date(now.getTime() - SERIES_STALL.quietDays * DAY)}
       AND NOT EXISTS (
         SELECT FROM messages m WHERE m.creator_id = c.id AND m.template_id = ${STALL_TEMPLATE_ID}
-          AND m.created_at >= last.at
+          AND m.created_at >= last.at AND ${notStopped(sql)}
       )
     ORDER BY last.at, c.id
   `;
@@ -226,7 +248,7 @@ export async function unsoldStreamers(sql: Sql, now: Date): Promise<string[]> {
       AND EXISTS (SELECT FROM games WHERE status = 'on_sale')
       AND NOT EXISTS (
         SELECT FROM messages m
-        WHERE m.creator_id = c.id AND m.template_id = ${NO_SALE_TEMPLATE_ID}
+        WHERE m.creator_id = c.id AND m.template_id = ${NO_SALE_TEMPLATE_ID} AND ${notStopped(sql)}
       )
     ORDER BY last.at, c.id
   `;

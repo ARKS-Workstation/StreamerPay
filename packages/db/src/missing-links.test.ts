@@ -6,11 +6,13 @@ import { countCommand } from './chat';
 import { issueCreatorCode } from './codes';
 import { checkEndedStreams } from './creator-activation';
 import { watchTwitchChannel } from './eventsub';
-import type { TransactionalQueue } from './messages';
+import { queueMessage, type TransactionalQueue } from './messages';
 import {
   contentOfLinkEmail,
+  giveLinksToRecap,
   linkEmailKey,
   linksForRecap,
+  linksInRecap,
   linkWorked,
   missingLink,
   missingLinks,
@@ -683,7 +685,6 @@ describe('missing links', () => {
       const id = await streamed(one, { from: 40, to: 100 });
       await looked(130);
       expect(await forRecap(one, 130)).toEqual([id, video.id]);
-      expect((await linksForRecap(sql, of(one, 130)))[0]?.text).toBe(textFor(one, id));
       expect((await linksForRecap(sql, of(one, 130, 1))).map((link) => link.id)).toEqual([id]);
 
       const email = await offered(one, video.id, 131);
@@ -711,6 +712,68 @@ describe('missing links', () => {
       await opened(one, 133);
       await looks(video.id, [[{ found: 'link' }, 36 + DAY]]);
       expect(await forRecap(one, 36 + DAY)).toEqual([]);
+    });
+
+    it('goes with one recap, three at a time, and with the next when that one was stopped', async () => {
+      const one = await streamer();
+      const ids: string[] = [];
+      for (const minute of [0, 40, 80, 120]) {
+        const { id } = await published(one, {}, minute);
+        await looks(
+          id,
+          [...QUICK, [NONE, 36] as const].map(([look, at]) => [look, minute + at]),
+        );
+        ids.unshift(id);
+      }
+      const [last = '', ...older] = ids;
+      const oldest = ids.at(-1) ?? '';
+      expect(await forRecap(one, 160)).toEqual(ids);
+      /** A recap email that is queued at this minute, as the job queues one. */
+      const recapped = async (minute: number) => {
+        made += 1;
+        const { creatorId } = one;
+        const [to] = await db.sql<{ email: string }[]>`
+          SELECT u.email FROM users u JOIN creators c ON c.user_id = u.id WHERE c.id = ${creatorId}
+        `;
+        return sql.begin(async (tx) => {
+          const { id: messageId } = await queueMessage(tx, queue, {
+            ...{ kind: 'recap', recipient: to?.email ?? '', creatorId, templateId: 'recap' },
+            ...{ idempotencyKey: `recap:${made}`, requestId: 'req_test', now: at(minute) },
+          });
+          await giveLinksToRecap(tx, { messageId, creatorId, now: at(minute) });
+          return messageId;
+        });
+      };
+      const has = async (messageId: string, minute: number) =>
+        (await linksInRecap(sql, messageId, of(one, minute))).map(({ id, text }) => {
+          expect(text).toBe(textFor(one, id));
+          return id;
+        });
+      const first = await recapped(160);
+      expect(await has(first, 160)).toEqual(ids.slice(0, 3));
+      expect(await forRecap(one, 160)).toEqual([oldest]);
+      const second = await recapped(170);
+      expect(await has(second, 170)).toEqual([oldest]);
+      const third = await recapped(180);
+      expect(await has(third, 180)).toEqual([]);
+      // Tried again, each says the same. Only what was put right since is left out.
+      expect(await has(first, 200)).toEqual(ids.slice(0, 3));
+      await looks(last, [[{ found: 'link' }, 120 + 36 + DAY]]);
+      expect(await has(first, 160 + DAY)).toEqual(older.slice(0, 2));
+      for (const [reason, goes] of [
+        ['paused', true],
+        // It may have arrived.
+        ['send_failed', false],
+      ] as const) {
+        await db.sql.begin(async (tx) => {
+          await tx`SET LOCAL session_replication_role = replica`;
+          await tx`
+            UPDATE messages SET cancelled_at = ${at(181)}, cancel_reason = ${reason}
+            WHERE id = ${first}
+          `;
+        });
+        expect(await forRecap(one, 160 + DAY), reason).toEqual(goes ? older.slice(0, 2) : []);
+      }
     });
 
     it('is known by its key', () => {

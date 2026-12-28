@@ -200,6 +200,26 @@ describe('the recap', () => {
       expect(await latest(maya)).toMatchObject({ id, title: null, average: null });
     });
 
+    it('is made for the stream on which its game went on sale, with what that sold', async () => {
+      const maya = await streamer();
+      const launched = (minute: number) => db.sql`
+        UPDATE games SET status = 'on_sale', notify_closed_at = ${at(minute)} WHERE slug = 'cozy'
+      `;
+      const { id } = await stream(maya, [-5 * HOUR, -HOUR], { game: 'cozy' });
+      // One that was over when the game came out could not sell it.
+      await stream(maya, [-9 * HOUR, -8 * HOUR], { game: 'cozy' });
+      await launched(-4 * HOUR);
+      for (const minute of [-3 * HOUR, -2 * HOUR]) await sale(maya, minute);
+      expect(await makeDue()).toBe(1);
+      expect(await latest(maya)).toMatchObject({ id, sales: 2, cents: 1524n, average: null });
+      // It is one of the streams that the next one is compared with.
+      const next = await stream(maya, [30, 90], { game: 'cozy' });
+      await makeDue(3 * HOUR);
+      expect(await latest(maya, 3 * HOUR)).toMatchObject({
+        ...{ id: next.id, sales: 0, average: { streams: 1, sales: 2, cents: 1524n } },
+      });
+    });
+
     it('is on Home until the next stream begins, whatever that is about', async () => {
       const maya = await streamer();
       const first = await stream(maya, [-6 * HOUR, -4 * HOUR]);

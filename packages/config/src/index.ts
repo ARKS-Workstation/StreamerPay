@@ -206,3 +206,4 @@ export { OWN_PURCHASES_AGAIN, REFUND_RATE, TYPED_FAR } from './fraud-rules';
 export { RECAP } from './recap';
 export { AI_PRICES, ASSISTANT } from './assistant';
 export { SHARED_COPY_DEVICES } from './game-api';
+export { MANIFEST_LAST_DAYS } from './game-api';

@@ -226,6 +226,8 @@ export const saleEvents = pgTable(
     kind: text('kind', { enum: ['sale', 'notify_signup'] }).notNull(),
     isTest: boolean('is_test').notNull().default(false),
     createdAt: at('created_at').notNull().defaultNow(),
+    /** Alerts were off for its code (0261): it is counted, and nothing shows it. */
+    silent: boolean('silent').notNull().default(false),
   },
   (t) => [primaryKey({ columns: [t.creatorId, t.number] })],
 );

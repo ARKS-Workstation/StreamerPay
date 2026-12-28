@@ -113,6 +113,21 @@ test('sends a test alert, marked as one', async ({ browser }) => {
   await page.context().close();
 });
 
+test('says why nothing would show while their account is suspended', async ({ browser }) => {
+  const { page, card, creator } = await open(browser);
+  const test = card.getByRole('button', { name: 'Send test alert' });
+  await expect(test).not.toHaveAttribute('aria-disabled', 'true');
+  await withAdmin(
+    (sql) => sql`UPDATE creators SET status = 'suspended' WHERE id = ${creator.creatorId}`,
+  );
+  await page.reload();
+  await expect(test).toHaveAttribute('aria-disabled', 'true');
+  await expect(test).toHaveAccessibleDescription(
+    'Your overlay is empty while your account is suspended.',
+  );
+  await page.context().close();
+});
+
 test('puts the alert and the counter where they want them, by hand and by keyboard', async ({
   browser,
 }) => {

@@ -19,6 +19,36 @@ export type HoldSubject =
   /** A streamer's payouts: everything of theirs that has cleared, or will. */
   | { creatorId: string };
 
+type Sql = postgres.Sql | postgres.TransactionSql;
+type Fragment = postgres.PendingQuery<postgres.Row[]>;
+
+/** Of `orders o`: what everybody earns on it is held for this reason. */
+export const orderIsHeldFor = (sql: Sql, reason: HoldReason): Fragment => sql`coalesce((
+  SELECT h.action = 'place' FROM hold_events h
+  WHERE h.order_id = o.id AND h.creator_id IS NULL AND h.reason = ${reason}
+  ORDER BY h.created_at DESC, h.id DESC LIMIT 1
+), false)`;
+
+/**
+ * Of a line about a streamer's sale `orders o`, that its money is on hold: the sale, what the streamer
+ * earns on it, or all that they do while we look into it. Until that ends it has not cleared (Creator
+ * Terms 2.1 (l)). `line` and `creator` are the columns with the ID of the line and of the streamer.
+ */
+export const saleIsHeld = (
+  sql: Sql,
+  { line, creator }: { line: string; creator: string },
+): Fragment => sql`EXISTS (
+  SELECT 1 FROM (
+    SELECT DISTINCT ON (h.ledger_entry_id, h.order_id, h.creator_id, h.reason) h.action
+    FROM hold_events h
+    WHERE (h.order_id = o.id AND (h.creator_id IS NULL OR h.creator_id = ${sql(creator)}))
+      OR h.ledger_entry_id = ${sql(line)}
+      OR (h.creator_id = ${sql(creator)} AND h.order_id IS NULL AND h.ledger_entry_id IS NULL
+          AND h.reason = 'fraud_review')
+    ORDER BY h.ledger_entry_id, h.order_id, h.creator_id, h.reason, h.created_at DESC, h.id DESC
+  ) last WHERE last.action = 'place'
+)`;
+
 export interface HoldChange {
   reason: HoldReason;
   /** `system:<job>` or `founder:<user id>`. */
