@@ -134,6 +134,7 @@ const ASKS: Readonly<Record<string, (who: E2eCreator) => Ask>> = {
   '/dashboard/settings/save': () => ({
     at: '/dashboard/settings/save',
     send: { json: { setting: 'streamerSafe', on: false } },
+    status: 204,
   }),
   // Their emails arrive, so there is nothing to change.
   '/dashboard/settings/email/ask': ({ email }) => ({
@@ -289,8 +290,7 @@ async function answerTo(page: Page, { at, send, status = 200 }: Ask): Promise<st
   const { location } = answer.headers();
   // One that leads on leads to a page of theirs, which is asked as well.
   if (location) expect(new URL(location, page.url()).pathname, at).toMatch(/^\/dashboard(\/|$)/);
-  // A form of a page may be done without anything to say (204).
-  else expect(status === 200 ? [200, 204] : [status], at).toContain(answer.status());
+  else expect(answer.status(), at).toBe(status);
   return `${JSON.stringify(answer.headers())}\n${await answer.text()}`;
 }
 
@@ -316,8 +316,10 @@ test('AT-23, AT-36, AT-39: nothing the site tells a streamer is about a buyer, o
   for (const { path } of asked) {
     const answer = await answerTo(page, ASKS[path]?.(creator) ?? { at: path });
     all.push(answer);
+    // Where they give their bank details, they choose from all the countries there are.
+    const known = path === '/dashboard/settings/payout-details' ? 'a country' : null;
     const found = [...secrets, ...(path.startsWith('/dashboard') ? prices : [])]
-      .filter(({ looks }) => looks.test(answer))
+      .filter(({ what, looks }) => what !== known && looks.test(answer))
       .map(({ what }) => what);
     if (found.length > 0) said[path] = found;
   }

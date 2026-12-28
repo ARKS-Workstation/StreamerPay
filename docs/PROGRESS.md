@@ -1918,8 +1918,15 @@ M3a milestone review (2026-12-25, fixed by 2026-12-28): three readers went throu
     - **Kept:** the email stands in the person's history in the console, and goes with the account (`forget_player`). What was announced never changes.
     - **Tests:** db `account-news` (8), web `account-news` (8), and one or more in worker `terms` and `account-mail`, emails `notices`, web `legal` (the three periods are held to the clauses).
     - **Not run in the browser:** the two new checks in `console-messages.e2e.ts`, the phone check of `console.e2e.ts` with three more paths, and the checklist of `console-policy` and `console-transfer`.
-- [ ] **M2.39** Design consistency pass, buyer side (design 11)
+- [x] **M2.39** Design consistency pass, buyer side (design 11)
   - Done when: every M2 page (price block, checkout steps, thank-you, library, refund, `/activate`, help, support, assistant) is reviewed against the design 11 checklist and its design 7.3 blueprint, with the result per page in `docs/screenshots/m2/README.md`; deviations are fixed; screenshots at both widths and in both themes are committed under `docs/screenshots/m2/`; the full Playwright suite passes against the updated baselines. The VoiceOver and NVDA pass (design 11) needs macOS and Windows machines and is listed as M2.40.
+  - Verified:
+    - **All 88 page states of M2 and M2b were reviewed** against the checklist of design 11 and their blueprints; `docs/screenshots/m2/README.md` has the result of each, with its pictures at both widths in both themes (352).
+    - **Measured** at 320, 375, 768 and 1440px in both themes, before the changes and after them: type, spacing, alignment, cut text, long lines, red words without an icon, targets under 44px on a phone. A few last changes came after the second time (the README names them).
+    - **Looked at:** 87 of the 88 before the changes; every page whose picture changed once more on the retaken baselines.
+    - **The checklist passes on all 88** (and on the other 112 pages of the site), on a computer and on a phone, on GitHub at `fc91963`.
+    - **The full Playwright suite** ran there as well, in nine parts: behaviour, the games, the banner and the overlay. What it found was in two checks of our own (`privacy.e2e.ts`), which are put right. The baselines were then retaken: 374 pictures, among them all 359 that GitHub named.
+    - **New tests:** `apps/web/styles.test.ts` (a class that a component names and its stylesheet lacks), two in `packages/ui` (an error has its icon; the banner's two looks), one in `typography.e2e.ts`, and "Your copies" in `dashboard.e2e.ts`.
 - [ ] **M2.40** Screen-reader pass (design 11) — BLOCKED: a person with VoiceOver on macOS and iOS and NVDA on Windows (this container has no screen reader)
   - Done when: the checkout path, `/activate`, sign-up and the dashboard Home are used end to end with each screen reader, and the issues found are fixed or listed as tasks here.
 
@@ -3454,3 +3461,8 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **An order from before a code moved can be credited to nobody any more**, also not to its former owner, should they object later: the ledger pays whoever has the code. A founder decides about such objections before the code moves.
   - **`shares` goes by the publisher that a game has today**, also for old sales. If a game ever goes to another publisher, the check reports them, and has to learn from when (`docs/db.md` says so).
   - **Creator Terms 36.26 has the plan's words now:** a referral share counts as paid once the file for the bank is made (plan 5.5, P4), not once we have sent it.
+- Design consistency pass, buyer side (design 11) (M2.39):
+  - **`docs/design.md`** has new rules: 5.5 (the mark of what opens in place), 7.1 (what went wrong after a press), 7.2 (a banner in a column).
+  - **Words:** the emails about a refund that the bank refused say "couldn’t", "doesn’t" and "we’ll"; every email has the curly apostrophe.
+  - **Two sentences were not true** for streamers on the limited tier, who get no free copies (Creator Terms 5.4): one on Tools and one on the console's Free copies page. Tools now says how a channel gets them, and the console that they come with the full tier.
+  - **The picture comparison lets 0.2% of a page differ,** so a detail on a long page can change without a new baseline. The legal pages were retaken for that reason.
