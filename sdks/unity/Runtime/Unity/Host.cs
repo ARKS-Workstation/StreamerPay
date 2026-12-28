@@ -132,7 +132,7 @@ namespace StreamerPaySdk
             if (ScreenOpen)
             {
                 _front.Move(did.Move);
-                var pointedAt = did.Pointed || did.Clicked ? _panel.ButtonAt(did.Pointer) : -1;
+                var pointedAt = did.Pointed || did.Clicked ? _panel.ButtonAt(_input.Pointer) : -1;
                 _front.Point(pointedAt);
                 if (did.Confirmed || (did.Clicked && pointedAt >= 0)) _front.Confirm();
                 else if (did.WentBack) _front.Back();

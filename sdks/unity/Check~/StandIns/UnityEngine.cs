@@ -103,6 +103,8 @@ namespace UnityEngine
         Escape = 27,
         Space = 32,
         A = 97,
+        S = 115,
+        W = 119,
         Z = 122,
         KeypadEnter = 271,
         UpArrow = 273,

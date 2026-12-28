@@ -12,40 +12,16 @@ using UnityEngine.EventSystems;
 
 namespace StreamerPaySdk
 {
-    /// <summary>What the player did since the last frame.</summary>
-    internal struct Did
-    {
-        /// <summary>1 for down, -1 for up.</summary>
-        public int Move;
-        public bool Confirmed;
-        public bool WentBack;
-
-        /// <summary>By how many pixels the long text goes on, at 1080p.</summary>
-        public float Scrolled;
-
-        /// <summary>The pointer has moved, and is now here, counted from the top left.</summary>
-        public bool Pointed;
-        public bool Clicked;
-        public Vector2 Pointer;
-
-        /// <summary>The key that hides the badge.</summary>
-        public bool BadgeKey;
-    }
-
     /// <summary>
     /// Keyboard, mouse and controller, from whichever input system the game has switched on. The SDK reads
     /// them itself: in Unity 2022.3, UI Toolkit hears nothing of the newer one in a scene without an
-    /// <c>EventSystem</c>, and the SDK is there before the game's first scene has one.
+    /// <c>EventSystem</c>, and the SDK is there before the game's first scene has one. What it means is
+    /// for the core to say (<see cref="Hands"/>).
     /// </summary>
     internal sealed class InputReader
     {
-        /// <summary>Pixels in a second while the stick or the key is held down.</summary>
-        private const float ScrollSpeed = 900;
-        private const float ScrollStep = 60;
-
         private readonly KeyCode _badgeKey;
-        private readonly Stick _stick = new Stick();
-        private Vector2? _pointer;
+        private readonly Hands _hands = new Hands();
 
         public InputReader(KeyCode badgeKey)
         {
@@ -53,126 +29,111 @@ namespace StreamerPaySdk
         }
 
         /// <summary>What the player used last.</summary>
-        public Controls Controls { get; private set; }
+        public Controls Controls => _hands.Controls;
 
-        /// <param name="screenOpen">Whether a screen of the SDK is open, so that all of it counts.</param>
+        /// <summary>Where the pointer is, from the top left of the screen.</summary>
+        public Vector2 Pointer { get; private set; }
+
+        /// <param name="screenOpen">Whether a screen of the SDK is open.</param>
         public Did Read(bool screenOpen)
         {
             HoldGame(screenOpen);
-            var did = default(Did);
+            var raw = default(Raw);
             // Nobody accepts a licence with a controller while another program has the focus.
-            if (!Application.isFocused) return did;
-            var vertical = 0f;
-            var steady = Time.unscaledDeltaTime * ScrollSpeed;
-#if STREAMERPAY_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM
-            ReadInputSystem(ref did, ref vertical, steady);
-#elif ENABLE_LEGACY_INPUT_MANAGER
-            ReadInputManager(ref did, ref vertical, steady);
-#endif
-            did.Move = _stick.Step(vertical);
-            // A pointer that only happens to lie there takes the focus from nothing.
-            did.Pointed = _pointer != null && did.Pointer != _pointer;
-            _pointer = did.Pointer;
-            return did;
+            if (Application.isFocused)
+            {
+                ReadBadgeKey(ref raw);
+                if (screenOpen) ReadAll(ref raw);
+            }
+
+            raw.Seconds = Time.unscaledDeltaTime;
+            Pointer = new Vector2(raw.PointerX, raw.PointerY);
+            return _hands.Read(raw, screenOpen);
         }
 
 #if STREAMERPAY_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM
-        private Gamepad? _gamepad;
-        private Controls _gamepadControls;
+        /// <summary>The two systems count their keys differently, but both have these in a row.</summary>
+        private void ReadBadgeKey(ref Raw raw)
+        {
+            var keyboard = Keyboard.current;
+            if (keyboard == null) return;
+            if (_badgeKey >= KeyCode.F1 && _badgeKey <= KeyCode.F12)
+            {
+                raw.BadgeKey = keyboard[Key.F1 + (_badgeKey - KeyCode.F1)].wasPressedThisFrame;
+            }
+            else if (_badgeKey >= KeyCode.A && _badgeKey <= KeyCode.Z)
+            {
+                raw.BadgeKey = keyboard[Key.A + (_badgeKey - KeyCode.A)].wasPressedThisFrame;
+            }
+        }
 
         /// <summary>The newer system: the package <c>com.unity.inputsystem</c>.</summary>
-        private void ReadInputSystem(ref Did did, ref float vertical, float steady)
+        private static void ReadAll(ref Raw raw)
         {
             var keyboard = Keyboard.current;
             if (keyboard != null)
             {
-                if (keyboard.anyKey.wasPressedThisFrame) Controls = Controls.Keyboard;
-                did.BadgeKey = BadgeKeyOf(keyboard);
-                did.Confirmed = keyboard.enterKey.wasPressedThisFrame
+                raw.Up = keyboard.upArrowKey.isPressed || keyboard.wKey.isPressed;
+                raw.Down = keyboard.downArrowKey.isPressed || keyboard.sKey.isPressed;
+                raw.PageUp = keyboard.pageUpKey.isPressed;
+                raw.PageDown = keyboard.pageDownKey.isPressed;
+                raw.Enter = keyboard.enterKey.wasPressedThisFrame
                     || keyboard.numpadEnterKey.wasPressedThisFrame
                     || keyboard.spaceKey.wasPressedThisFrame;
-                did.WentBack = keyboard.escapeKey.wasPressedThisFrame;
-                if (keyboard.upArrowKey.isPressed) vertical += 1;
-                if (keyboard.downArrowKey.isPressed) vertical -= 1;
-                if (keyboard.pageDownKey.isPressed) did.Scrolled += steady;
-                if (keyboard.pageUpKey.isPressed) did.Scrolled -= steady;
+                raw.Escape = keyboard.escapeKey.wasPressedThisFrame;
             }
 
             var gamepad = Gamepad.current;
             if (gamepad != null)
             {
-                if (gamepad != _gamepad) _gamepadControls = Glyphs.Of(gamepad.displayName + " " + gamepad.description.manufacturer);
-                _gamepad = gamepad;
-                var (confirm, back) = (gamepad.buttonSouth.wasPressedThisFrame, gamepad.buttonEast.wasPressedThisFrame);
-                var stick = gamepad.dpad.up.isPressed ? 1 : gamepad.dpad.down.isPressed ? -1 : gamepad.leftStick.ReadValue().y;
-                if (confirm || back || Math.Abs(stick) > Stick.Pushed) Controls = _gamepadControls;
-                if (vertical == 0) vertical = stick;
-                did.Confirmed |= confirm;
-                did.WentBack |= back;
-                var scroll = gamepad.rightStick.ReadValue().y;
-                if (Math.Abs(scroll) > Stick.Released) did.Scrolled -= scroll * steady;
+                raw.Pad = gamepad.displayName + " " + gamepad.description.manufacturer;
+                raw.PadSouth = gamepad.buttonSouth.wasPressedThisFrame;
+                raw.PadEast = gamepad.buttonEast.wasPressedThisFrame;
+                raw.PadStick = gamepad.dpad.up.isPressed ? 1 : gamepad.dpad.down.isPressed ? -1 : gamepad.leftStick.ReadValue().y;
+                raw.PadScroll = gamepad.rightStick.ReadValue().y;
             }
 
             var mouse = Mouse.current;
             if (mouse == null) return;
-            var position = mouse.position.ReadValue();
-            did.Pointer = new Vector2(position.x, Screen.height - position.y);
-            did.Clicked = mouse.leftButton.wasPressedThisFrame;
-            did.Scrolled -= Math.Sign(mouse.scroll.ReadValue().y) * ScrollStep;
-            if (did.Clicked) Controls = Controls.Keyboard;
-        }
-
-        /// <summary>The two systems count their keys differently, but both have these in a row.</summary>
-        private bool BadgeKeyOf(Keyboard keyboard)
-        {
-            if (_badgeKey >= KeyCode.F1 && _badgeKey <= KeyCode.F12)
-            {
-                return keyboard[Key.F1 + (_badgeKey - KeyCode.F1)].wasPressedThisFrame;
-            }
-
-            return _badgeKey >= KeyCode.A
-                && _badgeKey <= KeyCode.Z
-                && keyboard[Key.A + (_badgeKey - KeyCode.A)].wasPressedThisFrame;
+            var pointer = mouse.position.ReadValue();
+            raw.PointerX = pointer.x;
+            raw.PointerY = Screen.height - pointer.y;
+            raw.Click = mouse.leftButton.wasPressedThisFrame;
+            raw.Wheel = mouse.scroll.ReadValue().y;
         }
 #elif ENABLE_LEGACY_INPUT_MANAGER
         private bool _hasAxis = true;
 
+        private void ReadBadgeKey(ref Raw raw) => raw.BadgeKey = Input.GetKeyDown(_badgeKey);
+
         /// <summary>
         /// The older system. It knows a controller's stick by the axis <c>Vertical</c>, which every project
-        /// has at the start, and has no name for the directional buttons.
+        /// has at the start, and has no name for the directional buttons and the right stick.
         /// </summary>
-        private void ReadInputManager(ref Did did, ref float vertical, float steady)
+        private void ReadAll(ref Raw raw)
         {
-            var up = Input.GetKey(KeyCode.UpArrow);
-            var down = Input.GetKey(KeyCode.DownArrow);
-            var enter = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space);
-            var escape = Input.GetKeyDown(KeyCode.Escape);
-            if (up || down || enter || escape) Controls = Controls.Keyboard;
-            did.BadgeKey = Input.GetKeyDown(_badgeKey);
-            vertical = up ? 1 : down ? -1 : Axis("Vertical");
-            if (Input.GetKey(KeyCode.PageDown)) did.Scrolled += steady;
-            if (Input.GetKey(KeyCode.PageUp)) did.Scrolled -= steady;
+            raw.Up = Input.GetKey(KeyCode.UpArrow) || Input.GetKey(KeyCode.W);
+            raw.Down = Input.GetKey(KeyCode.DownArrow) || Input.GetKey(KeyCode.S);
+            raw.PageUp = Input.GetKey(KeyCode.PageUp);
+            raw.PageDown = Input.GetKey(KeyCode.PageDown);
+            raw.Enter = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space);
+            raw.Escape = Input.GetKeyDown(KeyCode.Escape);
 
-            // On Windows the first button of a controller is A or Square, and the last two of these are a
-            // Mac's A and B.
             var first = Input.GetKeyDown(KeyCode.JoystickButton0) || Input.GetKeyDown(KeyCode.JoystickButton16);
             var second = Input.GetKeyDown(KeyCode.JoystickButton1) || Input.GetKeyDown(KeyCode.JoystickButton17);
             var third = Input.GetKeyDown(KeyCode.JoystickButton2);
-            if (first || second || third)
+            raw.PadStick = Axis("Vertical");
+            if (first || second || third || Math.Abs(raw.PadStick) >= Hands.Pushed)
             {
-                Controls = Glyphs.Of(string.Join(" ", Input.GetJoystickNames()));
-                var sony = Controls == Controls.PlayStation;
-                enter |= sony ? second : first;
-                escape |= sony ? third : second;
+                raw.Pad = string.Join(" ", Input.GetJoystickNames());
+                (raw.PadSouth, raw.PadEast) = Hands.ByNumber(raw.Pad, first, second, third);
             }
 
-            did.Confirmed = enter;
-            did.WentBack = escape;
             var pointer = Input.mousePosition;
-            did.Pointer = new Vector2(pointer.x, Screen.height - pointer.y);
-            did.Clicked = Input.GetMouseButtonDown(0);
-            did.Scrolled -= Math.Sign(Input.mouseScrollDelta.y) * ScrollStep;
-            if (did.Clicked) Controls = Controls.Keyboard;
+            raw.PointerX = pointer.x;
+            raw.PointerY = Screen.height - pointer.y;
+            raw.Click = Input.GetMouseButtonDown(0);
+            raw.Wheel = Input.mouseScrollDelta.y;
         }
 
         private float Axis(string name)
@@ -188,6 +149,15 @@ namespace StreamerPaySdk
                 _hasAxis = false;
                 return 0;
             }
+        }
+#else
+        // The newer system is switched on, but its package is missing. No key of the game works either.
+        private static void ReadBadgeKey(ref Raw raw)
+        {
+        }
+
+        private static void ReadAll(ref Raw raw)
+        {
         }
 #endif
 

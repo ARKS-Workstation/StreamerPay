@@ -198,6 +198,7 @@ namespace StreamerPaySdk.Tests
             var kept = new Vault(new Folder(Path.Combine(_path, "StreamerPay")), null).ReadCrashLog();
             Assert.That(Encoding.UTF8.GetString(kept), Is.EqualTo("NullReferenceException"));
             // One step down, to "Don't send it".
+            Pretend.Frame();
             Pretend.Stick = -1;
             Pretend.Frame();
             Pretend.Frame();
@@ -307,14 +308,6 @@ namespace StreamerPaySdk.Tests
             Pretend.Platform = RuntimePlatform.LinuxEditor;
             StreamerPay.Start(Settings());
             Assert.That(() => StreamerPay.Start(Settings()), Throws.InvalidOperationException);
-        }
-
-        [Test]
-        public void AStickMakesOneStepForEachPush()
-        {
-            var stick = new Stick();
-            var steps = new[] { 0f, 0.4f, 0.6f, 1f, 0.45f, 0.7f, 0.1f, 0.9f, -1f, -0.2f, 0f }.Select(stick.Step);
-            Assert.That(steps, Is.EqualTo(new[] { 0, 0, -1, 0, 0, 0, 0, -1, 1, 0, 0 }));
         }
     }
 }

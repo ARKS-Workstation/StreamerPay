@@ -344,18 +344,6 @@ namespace StreamerPaySdk.Tests
             Assert.That(front.Focus, Is.EqualTo(1));
         }
 
-        [TestCase("Xbox Wireless Controller", "A", "B")]
-        [TestCase("Controller (XBOX 360 For Windows)", "A", "B")]
-        [TestCase("DualSense Wireless Controller", "\u2715", "\u25EF")]
-        [TestCase("Wireless Controller", "\u2715", "\u25EF")]
-        [TestCase("Sony Interactive Entertainment DUALSHOCK\u00AE4", "\u2715", "\u25EF")]
-        [TestCase("", "A", "B")]
-        public void TheGlyphsAreThoseOfTheController(string name, string confirm, string back)
-        {
-            Assert.That(Glyphs.Confirm(Glyphs.Of(name)), Is.EqualTo(confirm));
-            Assert.That(Glyphs.Back(Glyphs.Of(name)), Is.EqualTo(back));
-        }
-
         /// <summary>The rules of design 9.1 that a machine can check.</summary>
         [Test]
         public void TheWordsKeepTheRulesOfTheHouse()

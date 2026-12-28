@@ -36,7 +36,9 @@ namespace UnityEngine.InputSystem
     {
         public static Keyboard? current => null;
 
-        public AnyKeyControl anyKey => new AnyKeyControl();
+        public KeyControl wKey => new KeyControl();
+
+        public KeyControl sKey => new KeyControl();
 
         public KeyControl enterKey => new KeyControl();
 
@@ -102,10 +104,6 @@ namespace UnityEngine.InputSystem.Controls
     }
 
     public class KeyControl : ButtonControl
-    {
-    }
-
-    public class AnyKeyControl : ButtonControl
     {
     }
 
