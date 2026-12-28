@@ -977,9 +977,9 @@ describe('what a payout takes (plan 7.1, M2b.5)', () => {
       // Nothing is asked of somebody who stays away (17.6).
       expect(await payable(by)).toMatchObject({ ...rollsOver, clearedCents: -762n });
       await agree(await signIn(by));
-      await book.sale(by, 40, { cents: 6000n });
-      expect(await payable(by)).toMatchObject({ amountCents: 6000n - 762n });
-      expect(await of(by)).toEqual(money({ clearedCents: 6000n - 762n, paidCents }));
+      for (let sold = 0; sold < 4; sold += 1) await book.sale(by, 40, { cents: 2000n });
+      expect(await payable(by)).toMatchObject({ amountCents: 8000n - 762n });
+      expect(await of(by)).toEqual(money({ clearedCents: 8000n - 762n, paidCents }));
     });
   });
 

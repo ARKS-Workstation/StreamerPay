@@ -219,7 +219,7 @@ describe('the retention job', () => {
     expect(log).toContain(
       '"notify-me sign-ups":1,"networks of notify-me sign-ups":0,"unfinished sign-ups":1',
     );
-    expect(log).toContain('"leads":1,"replies":1');
+    expect(log).toContain('"leads":1,"leads who left":0,"replies":1');
     expect(log).not.toMatch(/came|707070|wander/i);
     // Twitch is told next, and then forgets with us.
     expect(await tablesHolding(db.sql, words)).toEqual([
@@ -229,7 +229,7 @@ describe('the retention job', () => {
     expect(await tablesHolding(db.sql, [leadId])).toEqual(['public.funnel_events']);
     const again = await run();
     expect(again).toContain('"unfinished sign-ups":0');
-    expect(again).toContain('"leads":0,"replies":0');
+    expect(again).toContain('"leads":0,"leads who left":0,"replies":0');
   });
 
   it('keeps of an old order what the books need, and of the game how long it was played', async () => {

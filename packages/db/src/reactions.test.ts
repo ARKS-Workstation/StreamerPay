@@ -273,7 +273,9 @@ describe('reactions to an email', () => {
     expect(now?.reason).toBe('unsubscribe');
     expect(
       await app.begin((tx) =>
-        liftBlock(tx, { email: address('spam'), by: { replyId }, now: after(3) }),
+        liftBlock(tx, {
+          ...{ email: address('spam'), by: { replyId, wroteAt: after(2) }, now: after(3) },
+        }),
       ),
     ).toBeNull();
     expect(await reactions(email, reported)).toEqual([]);

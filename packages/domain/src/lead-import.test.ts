@@ -85,7 +85,7 @@ describe('lead columns (plan 11.1)', () => {
       columns: { email: 'Email', channelUrl: 'Channel', notes: 'Channel' },
     });
     expect(problem(() => mapColumns(['Email'], { email: 'Mail' }))).toMatchObject({
-      problem: 'unallKnownheader',
+      problem: 'unknown_header',
     });
     expect(problem(() => readLeadFile(''))).toMatchObject({ problem: 'empty', header: [] });
   });

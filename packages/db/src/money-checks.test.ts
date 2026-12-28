@@ -779,6 +779,18 @@ describe('the checks of the money (plan 5.7)', () => {
     });
     const second = await afterBreaking(sales, dispute(shop.twice.orderId, secondPayment));
     expect(about(second)).toEqual({ taken_twice: [shop.twice.orderId] });
+    // By its own rate a bank can take some cents more than was paid. That is once, and not twice.
+    const { orderId } = shop.normal;
+    const more = (cents: number) =>
+      afterBreaking(
+        sales,
+        (tx) => tx`
+          INSERT INTO disputes (order_id, stripe_dispute_id, status, amount_cents, taken_cents)
+          VALUES (${orderId}, 'du_more', 'lost', ${cents}, ${cents})
+        `,
+      );
+    expect(about(await more(2731))).not.toHaveProperty('taken_twice');
+    expect(about(await more(3239))).toHaveProperty('taken_twice', [orderId]);
   });
 
   it('payout: a payout is the sum of its lines, all of one streamer, and one that failed gave them back', async () => {

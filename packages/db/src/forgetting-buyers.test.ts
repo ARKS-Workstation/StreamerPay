@@ -58,6 +58,11 @@ describe('forgetting what buyers and players left', () => {
 
   /** What is due at `NOW` when it is kept for so many days. */
   const old = (days: number, limit = 100) => ({ before: ago(days), limit });
+  /** The bank decides for the buyer. */
+  const loseDispute = async (orderId: string) => {
+    await db.sql`UPDATE orders SET status = 'dispute_lost' WHERE id = ${orderId}`;
+    await db.sql`UPDATE disputes SET status = 'lost', outcome = 'lost' WHERE order_id = ${orderId}`;
+  };
 
   describe('an order', () => {
     /** An order with all that a checkout and a card tell us. */
@@ -123,7 +128,7 @@ describe('forgetting what buyers and players left', () => {
       for (const order of [disputed, refunding]) {
         expect(await kept(order)).toMatchObject({ network: 3, traces: 3 });
       }
-      await db.sql`UPDATE orders SET status = 'dispute_lost' WHERE id = ${disputed.orderId}`;
+      await loseDispute(disputed.orderId);
       await db.sql`UPDATE refunds SET status = 'declined' WHERE id = ${refund?.id ?? ''}`;
       for (const forget of [forgetOrderNetworks, forgetOrderTraces]) {
         expect(await forget(app, old(MONTHS_13))).toBe(2);
@@ -275,7 +280,7 @@ describe('forgetting what buyers and players left', () => {
       await downloaded(mine, ago(499));
       expect(await forgetPlaySessions(app, old(MONTHS_13))).toBe(0);
       expect(await forgetDownloads(app, old(MONTHS_13))).toBe(0);
-      await db.sql`UPDATE orders SET status = 'dispute_lost' WHERE id = ${orderId}`;
+      await loseDispute(orderId);
       expect(await forgetPlaySessions(app, old(MONTHS_13))).toBe(1);
       expect(await forgetDownloads(app, old(MONTHS_13))).toBe(1);
     });

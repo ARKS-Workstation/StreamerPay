@@ -168,7 +168,9 @@ export function LibraryItem({
       <section className={styles.about} aria-labelledby={titleId}>
         <div className={styles.name}>
           <h2 id={titleId} className="t-h3">
-            <a href={gamePath(slug)}>{title}</a>
+            <a href={gamePath(slug)} className="sp-tap">
+              {title}
+            </a>
           </h2>
           <p className={`t-body-sm ${styles.quiet}`}>{howTheyHaveIt(game, dates)}</p>
         </div>

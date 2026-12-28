@@ -408,10 +408,15 @@ const MISTAKES: Mistake[] = [
   {
     scenario: 'outage',
     sdk: 'takes whatever says 200 for our answer',
-    broken: 'It tries `uploadOfflineSessions` 20 times in 20 minutes',
-    sends: async ({ path, send }) =>
+    broken: 'The server has counted only',
+    sends: async ({ path, body, send }) =>
       answers(await send(), (text) =>
-        path === '/sessions/batch' && text === '{}' ? '{"results":[]}' : text,
+        path.startsWith('/sessions') && text === '{}'
+          ? JSON.stringify({
+              ...{ session_id: body.session_id ?? path.split('/')[2], ended_at: null },
+              ...{ started_at: body.started_at ?? body.client_time, last_seq: body.seq ?? 0 },
+            })
+          : text,
       ),
   },
   {

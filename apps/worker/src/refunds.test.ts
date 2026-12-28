@@ -531,7 +531,7 @@ describe('a refund does not get there (plan 5.5, P4, Refund Policy 9.6)', () => 
     const [mail, ...more] = shop.outbox.sent;
     expect(more).toEqual([]);
     expect(mail).toMatchObject({ to: order.email, subject: 'Your refund for Horror game' });
-    expect(words(mail?.text)).toContain('We paid you back another way.');
+    expect(mail?.html).toContain('We paid you back another way.');
     expect(words(mail?.text)).toContain('We refunded your order for Horror game in full.');
     expect(words(mail?.text)).toContain('The game has left your library.');
     // Their bank shows no such credit on the card.

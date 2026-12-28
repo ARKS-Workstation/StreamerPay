@@ -69,11 +69,14 @@ describe('a checkout whose buyer has deleted their account', () => {
     const lines = await shop.ledger(order.orderId);
     const toMaya = lines.filter(([, , whose]) => whose === maya.creatorId);
     expect(toMaya.reduce((sum, [, , , cents]) => sum + cents, 0)).toBe(0);
-    expect(await address(order)).toBeNull();
     // It is over: another look changes nothing.
     await shop.hearAll();
     expect(await closePages()).toEqual({ closed: 0, failed: 0 });
     expect(await shop.refunds(order.orderId)).toHaveLength(1);
+    // Their bank can still send the money back, and then we have to write to them (policy 23.1).
+    expect(await address(order)).toBe(order.email);
+    shop.later(26);
+    expect(await address(order)).toBeNull();
   });
 
   it('leaves a sale alone whose buyer deletes their account after they had the game', async () => {

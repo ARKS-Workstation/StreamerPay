@@ -327,7 +327,7 @@ describe('offline play (plan 8.5)', () => {
     const refused = () => Promise.all(batch.map(async (one) => (await row(one))?.refused_minutes));
     for (const now of [at('15:00'), at('15:00'), at('12:00', 2)]) {
       await send(who, batch, now);
-      expect(await refused()).toEqual([0, 120, 25, 20, 10, undefined]);
+      expect(await refused()).toEqual([0, 120, 25, 20, 10, 0]);
     }
     expect(await total(who)).toBe(115);
     // On two computers the same time can be played twice (Refund Policy 4.3).

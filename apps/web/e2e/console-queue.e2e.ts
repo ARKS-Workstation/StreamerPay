@@ -102,15 +102,17 @@ test('decides an item from the keyboard alone, and the audit log shows who and w
   await expect(heading).toBeFocused();
   await expect(row(page, 'Second Night')).toHaveAttribute('aria-current', 'page');
 
-  // The evidence folds and unfolds.
+  // The evidence folds and unfolds: what we know now first, then what was asked for.
   await page.keyboard.press('Tab');
-  const order = page.locator('details').first();
-  await expect(order.locator('summary')).toBeFocused();
-  await expect(order).toContainText('$26.99');
+  const evidence = page.locator('details');
+  await expect(evidence.first().locator('summary')).toBeFocused();
+  const known = evidence.first().getByText('The game was never activated on a computer.');
+  await expect(known).toBeVisible();
   await page.keyboard.press('Space');
-  await expect(order.getByText('$26.99')).toBeHidden();
+  await expect(known).toBeHidden();
   await page.keyboard.press('Space');
-  await expect(order.getByText('$26.99')).toBeVisible();
+  await expect(known).toBeVisible();
+  await expect(evidence.filter({ hasText: '$26.99' })).toHaveCount(1);
 
   // Declining says what happens, and needs a reason. Leaving it gives the keyboard back.
   const decline = page

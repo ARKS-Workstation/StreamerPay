@@ -237,7 +237,8 @@ test('a figure counts up when it rose since they last saw it, on any device, and
   await expect(pending.locator('.sp-delta')).toHaveCount(0);
   expect(await inTheBrowser(page)).toEqual([]);
 
-  // On their phone it counts up from what they saw here.
+  // On their phone it counts up from what they saw here. An open page would show it within a minute.
+  await page.goto('about:blank');
   await sell(creator);
   const phone = await dashboardOf(browser, creator, { viewport: PHONE });
   await phone.goto('/dashboard/money');

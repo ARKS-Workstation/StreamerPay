@@ -65,9 +65,7 @@ describe('the tier of new streamers', () => {
       VALUES (${of}, ${platform}, ${id}, 'oauth', ${at}, ${at})
     `;
     if (platform === 'twitch') {
-      await sql.begin((tx) =>
-        watchTwitchChannel(tx, { creatorId: of, twitchUserId: id, now: at }),
-      );
+      await sql.begin((tx) => watchTwitchChannel(tx, { creatorId: of, twitchUserId: id, now: at }));
     }
     return id;
   };

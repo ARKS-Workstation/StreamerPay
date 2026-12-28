@@ -77,8 +77,11 @@ export function useRealWorld(keys: readonly TestKey[]): World {
       });
       return {
         status: answer.statusCode,
+        // Node dates an answer by this machine's clock, and the time here is the world's.
         headers: Object.fromEntries(
-          Object.entries(answer.headers).map(([name, value]) => [name, String(value)]),
+          Object.entries(answer.headers)
+            .filter(([name]) => name !== 'date')
+            .map(([name, value]) => [name, String(value)]),
         ),
         body: answer.rawPayload,
       };

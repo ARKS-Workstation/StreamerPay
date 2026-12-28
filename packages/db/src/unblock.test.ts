@@ -260,7 +260,9 @@ describe('letting mail to an address through again', () => {
     const eventId = `evt_later_${n}`;
     const event = { provider: 'resend', eventId, type: 'email.complained', payload: {} } as const;
     await storeProviderEvent(app, { ...event, now: BLOCKED });
-    const harm = () => ({ reason: 'complaint', recipients: [email], emailId: null }) as const;
+    const harm = () => ({
+      ...{ reason: 'complaint' as const, recipients: [email], emailId: null },
+    });
     await applyResendEvent(app, eventId, harm, BLOCKED);
     await write('Who are you?', early);
     expect((await blockNow())?.reason).toBe('complaint');

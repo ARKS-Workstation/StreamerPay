@@ -315,11 +315,13 @@ describe('a licence in the console', () => {
   it('says before each decision that nothing reaches them, and what happens all the same', async () => {
     now = NOW;
     const who = await buyer();
-    const stop = (reason: string) => db.sql`
-      INSERT INTO suppressions (email_normalized, reason, source)
-      VALUES (${who.email}, ${reason}, 'test')
-      ON CONFLICT (email_normalized) DO UPDATE SET reason = excluded.reason
-    `;
+    const stop = async (reason: string) => {
+      await db.sql`DELETE FROM suppressions WHERE email_normalized = ${who.email}`;
+      await db.sql`
+        INSERT INTO suppressions (email_normalized, reason, source)
+        VALUES (${who.email}, ${reason}, 'test')
+      `;
+    };
     await stop('complaint');
     const { id } = await licenceOf(who);
     const [end] = await offered(who);

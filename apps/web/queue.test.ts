@@ -193,6 +193,7 @@ describe('the console’s queue (plan 14.2, P36)', () => {
   });
 
   it('says what goes on by itself, and what not to write where little of it belongs', async () => {
+    let subjects = 900;
     const given = async (why: 'new_sign_in' | 'shared_account') => {
       subjects += 1;
       const { id } = await openQueueItem(app, {

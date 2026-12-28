@@ -424,7 +424,7 @@ describe('the console’s creators', () => {
     expect(item).toEqual({ kind: 'payee_hold', status: 'open' });
     expect(await labels()).not.toContain('Hold their payouts');
     expect(await change('hold-payouts', { reason: 'Again.' })).toEqual([409, 'held_already']);
-    expect(await change('hold-payouts', { reason: '' })).toMatchObject([400]);
+    expect(await change('hold-payouts', { reason: '' })).toEqual([400, 'invalid_request']);
   });
 
   it('offer a second suspension for what somebody fixed once and did again', async () => {

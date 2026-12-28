@@ -65,12 +65,13 @@ test.describe('public layout', () => {
     await expectSkipLink(page);
 
     await page.goto('/dev/public');
-    expect(await tabThrough(page, 12)).toEqual([
+    expect(await tabThrough(page, 13)).toEqual([
       'a:Skip to content',
       'a:StreamerPay home',
       'a:Games',
       'a:For streamers',
       'a:Help',
+      'a:Library',
       'a:A link in the page',
       'a:Help',
       'a:Terms',

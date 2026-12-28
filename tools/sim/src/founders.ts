@@ -137,6 +137,12 @@ export class Founders {
       case 'account_case':
       case 'licence_case':
         return { decision: 'looked' };
+      case 'payee_check':
+        return { decision: 'clear' };
+      case 'new_details':
+        return { decision: 'own' };
+      case 'payee_hold':
+        return { decision: 'end' };
       case 'support':
         return { decision: 'close' };
       case 'alert':

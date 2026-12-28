@@ -442,7 +442,8 @@ describe('Refund confirmation (design 10.2, Refund Policy 9.7, 11 and 13)', () =
 
   it('says nothing of the card when a founder paid it back some other way (9.6)', async () => {
     const { html, text, plain } = await refund({ cause: 'other', to: 'another_way' });
-    expect(text).toContain('We paid you back another way.');
+    expect(html).toContain('We paid you back another way.');
+    expect(text).not.toContain('5 to 10 days');
     expect(plain).toContain(
       'We refunded your order for Horror in full. Your card’s bank could not accept the money, so we sent it the way we agreed on with you.',
     );

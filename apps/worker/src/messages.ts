@@ -408,7 +408,7 @@ export async function sendQueuedMessage(
                 tags: { kind: template.kind },
               },
               // On this very connection: a send must never wait for a second one.
-              (email) => recipientState(sp, email),
+              (email) => recipientState(sp, email, now),
             );
             mailerAnswered = true;
           } finally {

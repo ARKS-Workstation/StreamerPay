@@ -398,7 +398,7 @@ describe('ending a licence (Game Licence 14)', () => {
       // Nor does it keep us from putting right what we got wrong, or from what they ask for.
       await giveBack(who);
       await giveUp(who, day(31));
-      expect((await said(who)).map(([, subject]) => subject.replace(/ \(#.+$/, ''))).toEqual([
+      expect((await said(who)).map(([, subject = '']) => subject.replace(/ \(#.+$/, ''))).toEqual([
         'You gave it up',
       ]);
       expect(await licenceOf(who)).toMatchObject({ status: 'revoked' });

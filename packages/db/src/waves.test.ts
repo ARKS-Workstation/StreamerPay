@@ -479,7 +479,11 @@ describe('lead waves (plan 11.2, P21)', () => {
     // One that was held back goes later.
     expect(await getWave(db.sql, done)).toMatchObject({ remaining: 0, waitForNews: 1 });
     await db.sql`
-      UPDATE messages SET cancel_reason = 'opted_out' WHERE lead_id = ${third} AND sequence_step = 3
+      INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id, idempotency_key,
+                            created_at, cancelled_at, cancel_reason)
+      SELECT recipient, lead_id, kind, sequence_step, template_id, idempotency_key || ':2',
+             created_at + interval '1 day', ${now}, 'opted_out'
+      FROM messages WHERE lead_id = ${third} AND sequence_step = 3
     `;
     expect(await getWave(db.sql, done)).toMatchObject({ remaining: 0, waitForNews: 0 });
     await resendEvent(third, 'complaint', emailId(third, 2));

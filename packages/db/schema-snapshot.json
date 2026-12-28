@@ -117,7 +117,9 @@
         "message_id uuid",
         "shown_at timestamptz",
         "read_at timestamptz",
-        "created_at timestamptz not null default now()"
+        "created_at timestamptz not null default now()",
+        "emailed_at timestamptz",
+        "undelivered bool not null default false"
       ],
       "constraints": [
         "account_notices_body_check: CHECK (((body <> ''::text) AND (char_length(body) <= 20000)))",
@@ -1476,6 +1478,25 @@
         "CREATE TRIGGER ledger_entry_groups_stamp BEFORE INSERT ON public.ledger_entry_groups FOR EACH ROW EXECUTE FUNCTION ledger_group_stamp()"
       ]
     },
+    "left_leads": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "address text",
+        "address_hash text",
+        "key_version int2",
+        "left_at timestamptz not null"
+      ],
+      "constraints": [
+        "left_leads_address_hash_check: CHECK ((address_hash ~ '^[0-9a-f]{64}$'::text))",
+        "left_leads_hashed: CHECK (((num_nonnulls(address, address_hash) = 1) AND ((address_hash IS NULL) = (key_version IS NULL))))",
+        "left_leads_key_version_check: CHECK ((key_version > 0))",
+        "left_leads_pkey: PRIMARY KEY (id)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX left_leads_pkey ON public.left_leads USING btree (id)"
+      ],
+      "triggers": []
+    },
     "licence_cases": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -1696,6 +1717,7 @@
         "CREATE UNIQUE INDEX messages_idempotency_key_key ON public.messages USING btree (idempotency_key)",
         "CREATE INDEX messages_lead ON public.messages USING btree (lead_id) WHERE (lead_id IS NOT NULL)",
         "CREATE UNIQUE INDEX messages_lead_id_sequence_step_key ON public.messages USING btree (lead_id, sequence_step) WHERE ((cancel_reason IS NULL) OR (cancel_reason <> ALL (ARRAY['refused'::text, 'paused'::text])))",
+        "CREATE INDEX messages_lost_receipts ON public.messages USING btree (order_id) WHERE ((template_id = 'receipt'::text) AND (cancel_reason = ANY (ARRAY['refused'::text, 'refused_maybe_sent'::text, 'send_failed'::text])))",
         "CREATE UNIQUE INDEX messages_news ON public.messages USING btree (news_id, news_user_id) WHERE (news_id IS NOT NULL)",
         "CREATE INDEX messages_notify ON public.messages USING btree (notify_signup_id) WHERE (notify_signup_id IS NOT NULL)",
         "CREATE INDEX messages_one_nudge_per_gap ON public.messages USING gist (creator_id, tstzrange(sent_at, gate_until)) WHERE ((kind = 'nudge'::text) AND (sent_at IS NOT NULL))",
@@ -3393,7 +3415,7 @@
     }
   },
   "functions": [
-    "account_cases_decided_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=801de8edf06a26412420388d934cfa21",
+    "account_cases_decided_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=d374bdc78e3b9b27a4760cbc6c23e030",
     "account_notices_seen_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=65d9faf33ba71cea6d7b625ff1edb9bc",
     "alert_incidents_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f317fc61dc6702dc3091ecffaccb0521",
     "answer_bank_frozen() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3a89873aa4efcf60709a178db065abee",
@@ -3416,7 +3438,7 @@
     "forbid_update_delete() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=504766737ebf7621b842aff38bc9d8cc",
     "forget_account_cases(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=741195f4e902d5d5f3b106476ac210e2",
     "forget_closed_counts(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=374d9ace7f83c91c23695d6a72c817e6",
-    "forget_closed_creator(uuid,timestamp with time zone) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=4aaacca3246332956753a94fd918e46a",
+    "forget_closed_creator(uuid,timestamp with time zone) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=ef944ff39796a4f7df39890e2b54cc41",
     "forget_downloads(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=91f6e9241cc6b44bbc50d9293ef608ef",
     "forget_email_notices(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=d466ef52ee95a43a6e19bb7b50167f3b",
     "forget_gone_games(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=e54d3b022dfea07daffb712247817423",
@@ -3496,7 +3518,7 @@
     "release_tokens_audited() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3724602fcdb82a69b6dcac59650cdb38",
     "release_tokens_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=57eedc750f6c67ad72698f07942aeee3",
     "releases_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=8f00e2cb7b2a6547f2c87c569c539421",
-    "reopen_closed_creator(uuid,uuid,timestamp with time zone) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=69020b4445996f5e9e6db15a610dcd63",
+    "reopen_closed_creator(uuid,uuid,timestamp with time zone) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=55934bce4d8890ec9a8ce35c3145d994",
     "retention_days(text) owner=sp_migrator config=search_path=public, pg_temp acl=sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=95489044d6c7f230923e5c0731d70872",
     "runtime_switches_audited() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=6d94ae806151cbbda1034bccb359653a",
     "runtime_switches_by_founder() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1ae11251d868229a208ea94c93179627",
@@ -3522,6 +3544,7 @@
     "sp_app DELETE devices",
     "sp_app DELETE eventsub_subscriptions",
     "sp_app DELETE forgotten_crash_logs",
+    "sp_app DELETE left_leads",
     "sp_app DELETE live_status",
     "sp_app DELETE message_send_attempts",
     "sp_app DELETE oauth_identities",
@@ -3737,6 +3760,7 @@
     "sp_app SELECT ledger_check_runs",
     "sp_app SELECT ledger_entries",
     "sp_app SELECT ledger_entry_groups",
+    "sp_app SELECT left_leads",
     "sp_app SELECT licence_cases",
     "sp_app SELECT licence_tokens",
     "sp_app SELECT live_status",
@@ -3911,6 +3935,9 @@
     "sp_app UPDATE leads(status)",
     "sp_app UPDATE leads(wave_id)",
     "sp_app UPDATE ledger_check_runs",
+    "sp_app UPDATE left_leads(address)",
+    "sp_app UPDATE left_leads(address_hash)",
+    "sp_app UPDATE left_leads(key_version)",
     "sp_app UPDATE licence_cases(ended_at)",
     "sp_app UPDATE licence_cases(looked_at)",
     "sp_app UPDATE licence_cases(outcome)",
@@ -4083,6 +4110,7 @@
     "sp_definer DELETE visit_totals",
     "sp_definer INSERT audit_log",
     "sp_definer INSERT forgotten_crash_logs",
+    "sp_definer INSERT left_leads",
     "sp_definer INSERT order_corrections",
     "sp_definer INSERT referral_voids",
     "sp_definer INSERT referrals",
@@ -4091,6 +4119,7 @@
     "sp_definer INSERT users(email_normalized)",
     "sp_definer SELECT account_cases",
     "sp_definer SELECT account_news_told",
+    "sp_definer SELECT account_notices",
     "sp_definer SELECT account_sightings",
     "sp_definer SELECT badge_settings",
     "sp_definer SELECT command_hits",
@@ -4137,6 +4166,10 @@
     "sp_definer SELECT terms_acceptances",
     "sp_definer SELECT users",
     "sp_definer SELECT visit_totals",
+    "sp_definer UPDATE account_cases(ended_at)",
+    "sp_definer UPDATE account_cases(outcome)",
+    "sp_definer UPDATE account_notices(emailed_at)",
+    "sp_definer UPDATE account_notices(undelivered)",
     "sp_definer UPDATE creator_closures(closed_user_id)",
     "sp_definer UPDATE creator_closures(counts_deleted_at)",
     "sp_definer UPDATE creator_closures(reopened_at)",

@@ -15,7 +15,10 @@ describe('what a streamer last saw of their money (design 6.2; Cookie Notice 4.2
   const streamer = async () => (await seedStreamer(db.sql, `seen_${(made += 1)}`)).creatorId;
   /** As the site does both. */
   const save = (creatorId: string, seen: Partial<SeenMoney>) =>
-    asApp(db.sql, (tx) => saveSeenMoney(tx, creatorId, { ...NOTHING, ...seen }));
+    db.sql.begin(async (tx) => {
+      await tx`SET LOCAL ROLE sp_app`;
+      await saveSeenMoney(tx, creatorId, { ...NOTHING, ...seen });
+    });
   const read = (creatorId: string) => asApp(db.sql, (tx) => seenMoney(tx, creatorId));
 
   it('is nothing before they have seen any', async () => {

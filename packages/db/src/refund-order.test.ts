@@ -28,7 +28,12 @@ describe('loading an order for the refund rules', () => {
     const fresh = await load(order.orderId);
     expect(fresh).toEqual({
       ...{ paidAt: day(-20), country: 'SE', timeZone: 'Europe/Stockholm', askedAt: null },
-      ...{ withdrawalConsentAt: day(-20), consentConfirmedAt: null, downloadedAt: null },
+      ...{
+        withdrawalConsentAt: day(-20),
+        consentConfirmedAt: null,
+        downloadedAt: null,
+        refusedMinutes: 0,
+      },
       ...{ activated: false, played: null, offlineDevices: [] },
       snapshot: { refund_window_days: 30, refund_max_play_minutes: 120 },
     });

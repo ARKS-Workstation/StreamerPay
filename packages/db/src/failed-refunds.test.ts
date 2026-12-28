@@ -177,7 +177,7 @@ describe('a refund that the bank sent back, for the founders (Refund Policy 9.6)
     ]);
     await sales.sql`
       INSERT INTO messages (kind, recipient, template_id, idempotency_key, order_id, sent_at)
-      VALUES ('receipt', 'maya.buys@buyer.test', 'refund-failed', ${`refund_failed:${id}`},
+      VALUES ('service', 'maya.buys@buyer.test', 'refund-failed', ${`refund_failed:${id}`},
               ${order.orderId}, ${sales.now})
     `;
     await sales.sql`

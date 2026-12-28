@@ -60,7 +60,7 @@ export function createView({ later }: Pick<Around, 'later'>, root: HTMLElement):
   let calm = false;
   let counted: Counter | null = null;
   /** Keeps an alert on the screen that was on its way out. */
-  let stay = () => undefined as void;
+  let stay: () => void = () => undefined;
 
   /**
    * Writes a number. When it `rises`, the digits that change roll up by one line, each in a cell of

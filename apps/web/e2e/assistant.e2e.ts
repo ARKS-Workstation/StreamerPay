@@ -170,11 +170,15 @@ test('a founder can pause it, and the form takes its place', async ({ browser })
     }).toPass({ timeout: 20_000 });
     await expect(field(page)).toHaveValue(ASKED.devices);
     await expect(sheet(page).getByRole('link', { name: 'Write to a person' }).last()).toBeVisible();
+    // The pages read the switch every few seconds, each on its own.
+    await expect(async () => {
+      await page.goto('/help/devices');
+      await expect(offer(page)).toHaveCount(0, { timeout: 1_000 });
+      await page.goto('/help/ask');
+      await expect(page).toHaveURL(/\/help\/contact$/, { timeout: 1_000 });
+    }).toPass({ timeout: 30_000 });
     await page.goto('/help/devices');
-    await expect(offer(page)).toHaveCount(0);
     await expect(page.getByRole('main').getByRole('link', { name: 'Write to us' })).toBeVisible();
-    await page.goto('/help/ask');
-    await expect(page).toHaveURL(/\/help\/contact$/);
   } finally {
     await flip(true);
   }

@@ -22,6 +22,7 @@ import {
   EmailTransportError,
   memoryTransport,
   type EmailTransport,
+  type Mailer,
   type MemoryTransport,
 } from '@sp/integrations';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
@@ -695,14 +696,9 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
 
   it('withdraws a try the mailer failed before asking Resend (its own lookup failed)', async () => {
     const { id } = await payout('lookup-failed');
-    const broken = createMailer({
-      transport,
-      senders,
-      company,
-      recipient: async () => {
-        throw new Error('Connection terminated unexpectedly');
-      },
-    });
+    const broken: Mailer = {
+      send: () => Promise.reject(new Error('Connection terminated unexpectedly')),
+    };
     await expect(sendQueuedMessage(deps({ mailer: broken }), id)).rejects.toThrow(
       'Connection terminated',
     );
@@ -859,6 +855,9 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
       // The worker creates its queues when it registers its jobs, before anything is queued.
       await registerJobs(boss, [job as never], log, { pollingIntervalSeconds: 0.5 });
       const realQueue = transactionalQueue(boss, [job as never]);
+      const jobs = async () =>
+        (await db.sql`SELECT id FROM pgboss.job WHERE name = ${MESSAGE_SEND_JOB}`).length;
+      const before = await jobs();
       // A transaction that rolls back leaves neither the row nor the job.
       await expect(
         app.begin(async (tx) => {
@@ -876,9 +875,7 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
       expect(
         await db.sql`SELECT 1 FROM messages WHERE idempotency_key = 'payout:rolled-back'`,
       ).toHaveLength(0);
-      expect(await db.sql`SELECT 1 FROM pgboss.job WHERE name = ${MESSAGE_SEND_JOB}`).toHaveLength(
-        0,
-      );
+      expect(await jobs()).toBe(before);
 
       const { id } = await queue(
         {

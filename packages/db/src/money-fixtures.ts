@@ -58,7 +58,7 @@ export async function seedSale(
   return { ...seeded, at };
 }
 
-/** Says when the lines of an order's group were written. */
+/** Says when the lines of an order's last group of this kind were written. */
 async function written(sql: postgres.Sql, orderId: string, kind: string, at: Date): Promise<void> {
   await sql.begin(async (tx) => {
     // The ledger's own rules hold for everybody else: its lines are never changed.
@@ -66,6 +66,7 @@ async function written(sql: postgres.Sql, orderId: string, kind: string, at: Dat
     await tx`
       UPDATE ledger_entries SET created_at = ${at} WHERE entry_group_id IN (
         SELECT id FROM ledger_entry_groups WHERE order_id = ${orderId} AND kind = ${kind}
+        ORDER BY created_at DESC LIMIT 1
       )
     `;
   });

@@ -27,6 +27,7 @@ const OPEN = [
   '(public)/join/go/page.tsx',
   '(public)/join/start/route.ts',
 ];
+const PICTURE = 'dashboard/content/videos/[video]/route.ts';
 /** The buttons behind a link of ours: they answer with the page that the link opened. */
 const BEHIND_A_LINK = /^dashboard\/settings\/[a-z-]+\/confirm\/route\.ts$/;
 /** Their pages, which say themselves that somebody has to sign in first. */
@@ -79,7 +80,7 @@ describe('a session made with the code of an email, in a streamer’s account', 
       WITH maya AS (INSERT INTO creators (user_id, handle) VALUES (${userId}, 'maya') RETURNING id)
       INSERT INTO creator_codes (creator_id, code, is_primary) SELECT id, 'MAYA', true FROM maya
     `;
-    await agreeToTerms(app, { userId, document: 'creator', version: '1.0' });
+    await agreeToTerms(app, { userId, document: 'creator', version: '1.0', now: new Date() });
     await db.sql`
       INSERT INTO dashboard_settings (creator_id, streamer_safe)
       SELECT id, true FROM creators WHERE user_id = ${userId}
@@ -103,17 +104,15 @@ describe('a session made with the code of an email, in a streamer’s account', 
     for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) {
       const handler = handlers[method];
       if (!handler) continue;
-      const request = new Request(
-        `https://streamerpay.example/${file.replace(/\/route\.ts$/, '')}`,
-        {
-          method,
-          headers: { cookie, 'content-type': 'application/json' },
-          ...(method === 'GET' ? {} : { body: '{}' }),
-        },
-      );
-      const response = await handler(request, { params: Promise.resolve(PARAMS) }).catch(
-        () => null,
-      );
+      const url = `https://streamerpay.example/${file.replace(/\/route\.ts$/, '')}`;
+      const send = (type: string, body: string) => {
+        const what = { method, headers: { cookie, 'content-type': type } };
+        const request = new Request(url, method === 'GET' ? what : { ...what, body });
+        return handler(request, { params: Promise.resolve(PARAMS) }).catch(() => null);
+      };
+      let response = await send('application/json', '{}');
+      // One that a plain form is posted to.
+      if (response?.status === 415) response = await send('application/x-www-form-urlencoded', '');
       said[method] =
         response && `${response.status} ${response.headers.get('location') ?? ''}`.trim();
     }
@@ -128,7 +127,8 @@ describe('a session made with the code of an email, in a streamer’s account', 
   });
 
   it.each(routes.filter((file) => !BEHIND_A_LINK.test(file)))('is refused at %s', async (file) => {
-    const refusals = ['401', `303 ${BY_CODE}`];
+    // To whoever may not see a picture there is none.
+    const refusals = ['401', `303 ${BY_CODE}`, ...(file === PICTURE ? ['404'] : [])];
     const byMethod = await answers(file, byCode);
     expect(Object.keys(byMethod)).not.toEqual([]);
     for (const [method, answer] of Object.entries(byMethod)) {
@@ -201,7 +201,7 @@ describe('a session made with the code of an email, in a streamer’s account', 
     for (const file of routes.filter((route) => !route.endsWith('settings/close/route.ts'))) {
       for (const [method, answer] of Object.entries(await answers(file, byTwitch))) {
         expect(answer, `${method} ${file}`).not.toBe('401');
-        expect(answer, `${method} ${file}`).not.toMatch(/^303 \/join(\?|$)/);
+        expect(answer ?? '', `${method} ${file}`).not.toMatch(/^303 \/join(\?|$)/);
       }
     }
   });

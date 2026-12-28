@@ -304,6 +304,8 @@ export async function payOut(
   options: {
     /** Runs while the lines sit in the draft batch's payout ('included'), before approval. */
     whileIncluded?: () => Promise<void>;
+    /** Exported, and in a file that nobody has taken along to the bank yet. */
+    inFile?: boolean;
     to?: 'draft' | 'approved' | 'exported' | 'paid' | 'failed';
   } = {},
 ): Promise<string> {
@@ -341,7 +343,9 @@ export async function payOut(
   if (to === 'approved') return payoutId;
   await sql.begin(async (tx) => {
     await tx`
-      UPDATE payouts SET status = 'exported', exported_at = now(), left_at = now() WHERE id = ${payoutId}
+      UPDATE payouts SET status = 'exported', exported_at = now(),
+        left_at = CASE WHEN NOT ${options.inFile ?? false} THEN now() END
+      WHERE id = ${payoutId}
     `;
     await tx`
       UPDATE payout_batches SET status = 'exported', exported_at = now(), provider = 'bank_file', file_format = 'csv-1', provider_reference = ${`1:${'e'.repeat(64)}`}

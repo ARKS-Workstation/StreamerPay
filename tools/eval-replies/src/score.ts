@@ -69,6 +69,8 @@ export function judge(
     from,
     senderCheck: 'pass',
     quotesUs: from !== 'unknown',
+    // Neither of these can be read from the reply itself.
+    ...{ namesSupport: false, waits: false },
   });
   return {
     ...base,

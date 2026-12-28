@@ -126,7 +126,9 @@ export default async function MessagesPage() {
           {policyLine(policy.stand)}
         </p>
         <p className="t-body">
-          <Link href="/console/messages/terms/transfer">A game moves to another company</Link>
+          <Link href="/console/messages/terms/transfer" className="sp-tap">
+            A game moves to another company
+          </Link>
         </p>
         <p className={`t-body ${styles.muted}`}>
           Each email below sends its approved variants in turn, at most three. Open one to see it as

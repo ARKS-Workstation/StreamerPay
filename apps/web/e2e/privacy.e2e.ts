@@ -36,6 +36,7 @@ const ADDRESSES = readdirSync(APP, { recursive: true, encoding: 'utf8' })
 const OTHERS: readonly (readonly [prefix: string, why: string])[] = [
   ['/console', 'only founders come in'],
   ['/library', 'what somebody bought themselves'],
+  ['/account', 'what somebody bought themselves, and who they are'],
   ['/checkout', 'what somebody is about to buy themselves'],
   ['/activate', 'somebody’s own copy of a game'],
   ['/code', 'keeps a code for a visitor'],

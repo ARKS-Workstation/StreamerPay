@@ -63,16 +63,13 @@ export function Download({
   const [platform, setPlatform] = useState(first);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  /** The link of the last press: until when it works, and whether that has passed. */
-  const [link, setLink] = useState<{ until: number; over: boolean } | null>(null);
+  /** The link of the last press: how long it works, and whether that has passed. */
+  const [link, setLink] = useState<{ lasts: number; over: boolean } | null>(null);
   const build = builds.find((one) => one.platform === platform) ?? builds[0];
 
   useEffect(() => {
     if (!link || link.over) return;
-    const timer = setTimeout(
-      () => setLink({ ...link, over: true }),
-      Math.max(0, link.until - Date.now()),
-    );
+    const timer = setTimeout(() => setLink({ ...link, over: true }), link.lasts);
     return () => clearTimeout(timer);
   }, [link]);
 
@@ -85,7 +82,7 @@ export function Download({
       setProblem(answer.problem);
       return;
     }
-    setLink({ until: Date.parse(answer.expiresAt), over: false });
+    setLink({ lasts: answer.lastsSeconds * 1000, over: false });
     window.location.assign(answer.url);
   };
 

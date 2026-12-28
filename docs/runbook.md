@@ -1,6 +1,6 @@
 # Runbook
 
-One page for when something is wrong (plan 3.8). Details: docs/infra.md, docs/db.md, docs/secrets.md.
+For when something is wrong (plan 3.8). Details: docs/infra.md, docs/db.md, docs/secrets.md.
 
 ## Kill switches
 
@@ -42,9 +42,9 @@ Warnings, suspensions, closing, lost sign-ins, wrong inviters, disputed codes:
 ## Status banner
 
 One plain sentence under the header of every page, for an incident or maintenance (`status_banner`).
-Show or hide it in the console (Kill switches, Status banner), with a reason; it takes up to 10
-seconds. Its link, a path on the site or an https URL, reads "Details". Info and warning can be
-dismissed, danger cannot. Say whether money moved ("Payouts are running late today. Nothing is
+Show or hide it in the console (Kill switches, Status banner), with a reason; it takes 10 seconds.
+Its link, a path on the site or an https URL, reads "Details". Info and warning can be dismissed,
+danger cannot. Say whether money moved ("Payouts are running late today. Nothing is
 lost.").
 
 ## Roll back a deploy
@@ -60,8 +60,7 @@ Staging deploys every push to `main`; production deploys only by hand (docs/infr
 Run the `release-cli` command from the console's Releases page, then publish its release there
 (docs/key-ceremony.md, "Publishing a build"). It signs the older build again with a higher sequence,
 since games refuse a lower one: never delete or re-sign an old manifest. "Nobody can download
-release ..." means that somebody has replaced its file in the bucket: send your own copy again and
-replace the key that writes there (the same page, "A wrong file").
+release ..." is there too ("A wrong file").
 
 ## Rotate a secret
 

@@ -1,0 +1,22 @@
+StreamerPay
+
+
+WE PAID YOU BACK ANOTHER WAY.
+
+We refunded your order for Horror in full. Your card’s bank could not accept the money, so we sent it the way we agreed on with you. If it does not arrive, reply to this email.
+
+The game has left your library.
+
+Game            Horror
+Paid            $29.15
+Refunded        $29.15
+Tax, included   $2.16
+
+Refunded on Mar 11, 2027, 20:05 UTC
+
+Order ID
+0193f1c2-7a41-7c3e-9d52-4b8e6f0a1c35
+
+Go to your library https://streamerpay.example/library
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden

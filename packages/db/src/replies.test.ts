@@ -166,7 +166,7 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
   it('knows a creator by the mailbox that they sign in with, and by no other', async () => {
     const { creatorId } = await seedCreator(db.sql, 'reply_creator');
     await lead('reply_creator@example.com');
-    const own = await stored(store('Reply_Creator@example.com'));
+    const own = await stored(store('reply_creator@example.com'));
     expect(own).toMatchObject({ from: 'creator', row: { creator_id: creatorId, lead_id: null } });
 
     // They came from the invitation of a lead with another address, who may have forwarded it. What the

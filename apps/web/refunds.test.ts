@@ -317,13 +317,18 @@ describe('refunds in the library (plan 6.6, design 7.2 Refund flow)', () => {
     expect(await lines()).toEqual([]);
 
     // A streamer's free copy cost nothing.
-    const streamer = await bought('szr');
-    await db.sql`
-      UPDATE entitlements SET kind = 'creator', order_id = NULL WHERE order_id = ${streamer.orderId}
+    const [streamer] = await db.sql<{ id: string }[]>`
+      WITH person AS (
+        INSERT INTO users (email, email_normalized) VALUES ('free@copy.test', 'free@copy.test')
+        RETURNING id
+      )
+      INSERT INTO entitlements (user_id, game_id, kind)
+      SELECT person.id, games.id, 'creator' FROM person, games WHERE slug = 'szr'
+      RETURNING user_id AS id
     `;
-    const games = await libraryOf(app, streamer.buyerUserId);
+    const games = await libraryOf(app, streamer?.id ?? '');
     expect(games).toMatchObject([{ state: 'ready', order: null }]);
-    expect(await refundStandings(app, streamer.buyerUserId, games, zone, now)).toEqual(new Map());
+    expect(await refundStandings(app, streamer?.id ?? '', games, zone, now)).toEqual(new Map());
   });
 });
 

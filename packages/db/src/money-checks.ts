@@ -60,7 +60,10 @@ const rate = (sql: Sql, name: string) => sql`(o.snapshot ->> ${name}::text)::big
 const boostRate = (sql: Sql) =>
   sql`greatest(${rate(sql, 'boost_creator_bps')}, ${BOOST_PROMISED_BPS.toString()}::bigint)`;
 
-/** A bank can take less or more than was paid, by its own rate: from this part on it is all of it. */
+/**
+ * A bank can take less or more than was paid, by its own rate: from this part on it is all of it, and
+ * up to as much above it is no more than that.
+ */
 const WHOLE_PERCENT = 80;
 
 /**
@@ -554,7 +557,9 @@ const CHECKS = {
         SELECT coalesce(sum(d.taken_cents), 0) AS cents FROM disputes d
         WHERE d.order_id = p.of AND d.second_payment_id IS NOT DISTINCT FROM p.second
       ) taken
-      WHERE refunded.cents + taken.cents > p.total
+      -- What the bank took can be more than was left by as much as it can be less, and is still the same.
+      WHERE refunded.cents > p.total OR (taken.cents > 0
+        AND taken.cents * 100 > greatest(p.total - refunded.cents, 0) * ${200 - WHOLE_PERCENT})
     `,
   },
 

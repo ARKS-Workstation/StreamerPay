@@ -526,11 +526,10 @@ describe('cases about an account', () => {
       const again = await back();
       expect(again).toMatchObject({ creatorId, code: made.code, reopened: true });
       expect(await status()).toBe('active');
-      const last = (await audited()).at(-1);
-      expect(last).toMatchObject({
-        action: 'creator.may_return',
-        reason: 'They wrote, and Bo agrees',
-      });
+      expect((await audited()).slice(-2)).toMatchObject([
+        { action: 'creator.may_return', reason: 'They wrote, and Bo agrees' },
+        { action: 'creator.come_back', actor: 'system:sign-in' },
+      ]);
     });
 
     it('finds it suspended if they had closed it so, until a founder ends that', async () => {

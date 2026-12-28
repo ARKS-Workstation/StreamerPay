@@ -166,7 +166,8 @@ test('past the window, two ways lead to a person, and nothing typed is lost', as
   await field.fill('It stops on the loading screen.');
   await box.uncheck();
   const [session] = await withAdmin(
-    (sql) => sql`UPDATE sessions SET revoked_at = now() WHERE user_id = ${userId} RETURNING id`,
+    (sql) =>
+      sql`UPDATE sessions SET revoked_at = now() WHERE user_id = ${userId} RETURNING token_hash`,
   );
   await dialog(page).getByRole('button', { name: 'Request refund' }).click();
   await expect(dialog(page).getByRole('alert')).toContainText(
@@ -176,7 +177,8 @@ test('past the window, two ways lead to a person, and nothing typed is lost', as
   await expect(box).not.toBeChecked();
   await expectNoAxeViolations(page);
   await withAdmin(
-    (sql) => sql`UPDATE sessions SET revoked_at = NULL WHERE id = ${String(session?.id)}`,
+    (sql) =>
+      sql`UPDATE sessions SET revoked_at = NULL WHERE token_hash = ${String(session?.token_hash)}`,
   );
   // No connection either.
   await page.route('**/library/refunds/tell', (route) => route.abort());

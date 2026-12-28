@@ -62,9 +62,18 @@
 }
 
 .sources ul {
+  display: grid;
+  gap: var(--sp-space-4);
+  justify-items: start;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* 24px high to press, as WCAG 2.2 asks. */
+.sources a {
+  display: inline-block;
+  padding-block: 2px;
 }
 
 .ask {

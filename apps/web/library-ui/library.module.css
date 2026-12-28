@@ -99,6 +99,29 @@
   margin-block-end: var(--sp-space-12);
 }
 
+/* 44px high to a finger, with its arrow. */
+@media (pointer: coarse) {
+  .howTo summary {
+    padding-block: 10px;
+  }
+}
+
+/* On a narrow phone all but the name has the whole width of the card. */
+@media (max-width: 479.98px) {
+  .about {
+    display: contents;
+  }
+
+  .about > * {
+    grid-column: 1 / -1;
+  }
+
+  .about > .name {
+    grid-column: 2;
+    align-self: center;
+  }
+}
+
 .download {
   display: grid;
   gap: var(--sp-space-12);

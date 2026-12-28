@@ -295,10 +295,10 @@ export function SecretField({
   const [copied, copy] = useCopied();
   if (safe.on && revealed !== null) setRevealed(null);
   const masked = revealed === null;
-  const ask = async (use: (secret: Promise<string | null>) => Promise<void>) => {
+  const ask = async (take: (secret: Promise<string | null>) => Promise<void>) => {
     if (asking) return;
     setAsking(true);
-    await use(read());
+    await take(read());
     setAsking(false);
   };
   const [front, end] = splitForTruncation(withoutScheme(revealed ?? maskSecret(start)));

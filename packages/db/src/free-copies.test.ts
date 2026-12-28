@@ -597,16 +597,16 @@ describe('free copies of the games (plan 4.1, 9.2, T36, P14)', () => {
       ({ game, endedAt }) => game === 'Cozy platformer' && !endedAt,
     ).length;
     expect(await listGameCopies(sql)).toMatchObject([
-      { slug: 'horror', status: 'announced', playtestEndsAt: null, creator: 2, playtest: 0 },
+      { slug: 'horror', status: 'announced', playtestEndsAt: null, creator: 1, playtest: 0 },
       {
         slug: 'cozy',
         status: 'playtest',
         playtestEndsAt: days(14),
-        creator: 2,
+        creator: 1,
         playtest: 1,
         review,
       },
-      { slug: 'szr', creator: 2, playtest: 0 },
+      { slug: 'szr', creator: 1, playtest: 0 },
     ]);
   });
 });

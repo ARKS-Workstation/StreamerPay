@@ -239,17 +239,14 @@ describe('the sale list (plan 9.4)', () => {
         [after, 'reversed', 762, null, after],
         [why, 'reversed', -762, null, after],
       ];
-      const paidOut = ['sale', 'paid', 762, null, null];
-      expect(await ends()).toEqual([...stands, ...Array(4).fill(paidOut)]);
+      const paidOut = [1, 2, 3, 4].map(() => ['sale', 'paid', 762, null, null]);
+      expect(await ends()).toEqual([...stands, ...paidOut]);
       // No sale was reversed.
       expect(await shown(maya)).toMatchObject(money({ paidCents: 4n * SHARE }));
       // Taken back once more after that, it does come off a payout. The pair says what it said.
-      await seedTakenBack(db.sql, sold, 'refund', daysAgo(2));
-      expect(await ends()).toEqual([
-        ['refund', 'cleared', -762, null, null],
-        ...stands,
-        ...Array(4).fill(paidOut),
-      ]);
+      const again = why === 'refund' ? 'dispute_withdrawn' : 'refund';
+      await seedTakenBack(db.sql, sold, again, daysAgo(2));
+      expect(await ends()).toEqual([[again, 'cleared', -762, null, null], ...stands, ...paidOut]);
     },
   );
 

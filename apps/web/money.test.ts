@@ -216,7 +216,7 @@ describe('a row of the sale list, in words', () => {
         `${long}, so this sale counts again`,
       ]);
       const words = `${long}, so this sale still counts. Both lines stay here so the math adds up.`;
-      expect([off.meaning, on.meaning]).toEqual(Array(2).fill({ safe: words, full: words }));
+      for (const row of [off, on]) expect(row.meaning).toEqual({ safe: words, full: words });
       expect(copyProblems(words)).toEqual([]);
     }
   });

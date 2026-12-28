@@ -363,7 +363,7 @@ describe('the referral identity check', () => {
         SELECT id FROM ledger_entries WHERE account_id = ${leo.creatorId} AND line = 'referral'
       `;
       const payoutId = await payOut(sales.sql, leo.creatorId, [share?.id ?? ''], {
-        to: 'exported',
+        ...{ to: 'exported', inFile: true },
         whileIncluded: async () => {
           expect(await run()).toEqual([1, 0, 0]);
         },

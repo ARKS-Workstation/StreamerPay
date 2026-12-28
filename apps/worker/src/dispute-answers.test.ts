@@ -438,7 +438,7 @@ describe('answers to disputed payments', () => {
     // Of the other we know only by what moved on our balance, which is read every day.
     expect(await standing(sentBack.order)).toEqual(['refunded', 'revoked']);
     const stripe = stripeClient(shop.standIn.settings);
-    await readStripeBalance({ sql: shop.app, stripe, clock: () => shop.now });
+    await readStripeBalance({ ...shop.deps, stripe }, shop.context);
     const payment = { paymentIntentId: sentBack.charge.payment_intent };
     expect(await openRefunds(shop.app)).toContainEqual(payment);
     await nightly();

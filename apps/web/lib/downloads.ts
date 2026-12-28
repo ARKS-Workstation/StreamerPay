@@ -43,7 +43,8 @@ const wanted = z.object({
 /** What it gives: one build, and the link to it. */
 export interface DownloadLink {
   url: string;
-  expiresAt: string;
+  /** How long it starts a download: a browser's clock may be off, so no time of day. */
+  lastsSeconds: number;
   fileName: string;
   version: string;
   size: number;
@@ -75,8 +76,9 @@ export function downloadRoute(getDeps: () => DownloadDeps = webDeps) {
     }
     const { licence: entitlementId, platform, channel } = parsed.data;
     const { userId } = session;
+    const now = clock();
     const result = await sql.begin((tx) =>
-      giveDownload(tx, builds, { entitlementId, userId, platform, channel }, clock()),
+      giveDownload(tx, builds, { entitlementId, userId, platform, channel }, now),
     );
     // Not the link: whoever has it can download the build.
     requestLogger(request.headers, logger).info(
@@ -85,7 +87,8 @@ export function downloadRoute(getDeps: () => DownloadDeps = webDeps) {
     );
     if (result.status === 'given') {
       const { expiresAt, sizeBytes: size, ...download } = result.download;
-      const link: DownloadLink = { ...download, size, expiresAt: expiresAt.toISOString() };
+      const lastsSeconds = Math.floor((expiresAt.getTime() - now.getTime()) / 1000);
+      const link: DownloadLink = { ...download, size, lastsSeconds };
       return Response.json(link, { headers: { 'Cache-Control': 'no-store' } });
     }
     if (result.status === 'rate_limited') {

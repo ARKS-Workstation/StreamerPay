@@ -204,8 +204,9 @@ describe('sign-in codes (plan 6.1 step 2)', () => {
       (tx) => tx`SELECT FROM sign_in_codes WHERE id = ${code.id} FOR UPDATE`,
       [() => wrong(code), () => wrong(code), () => wrong(code)],
     );
-    expect(results.map((result) => 'triesLeft' in result && result.triesLeft).sort()).toEqual([
-      2, 3, 4,
+    // The third one ends the code.
+    expect(results.map((result) => ('triesLeft' in result ? result.triesLeft : 0)).sort()).toEqual([
+      0, 1, 2,
     ]);
   });
 
