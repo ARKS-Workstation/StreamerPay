@@ -111,7 +111,9 @@ struct Screen
 	/** The agreement that the player has to accept before they see the code. */
 	std::optional<Eula> EulaToAccept;
 	std::optional<UserCode> Code;
-	/** Seconds until it asks for a code again. */
+	/** Whether nobody has answered yet, and how many seconds it is until the next try. 0 while one is on its
+	 * way. */
+	bool bRetries = false;
 	int RetrySeconds = 0;
 	/** The licence token runs out, and there is no connection. */
 	bool bGoOnline = false;

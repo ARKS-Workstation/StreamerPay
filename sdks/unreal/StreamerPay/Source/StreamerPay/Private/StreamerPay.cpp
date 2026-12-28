@@ -181,7 +181,7 @@ void UStreamerPay::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	if (FSlateApplication::IsInitialized())
 	{
-		const auto OnPress = [this](StreamerPay::EPress Which)
+		auto OnPress = [this](StreamerPay::EPress Which)
 		{
 			if (Run->Game ? Run->Game->Screens.Press(Which) : Which == StreamerPay::EPress::QuitGame)
 			{
@@ -190,7 +190,7 @@ void UStreamerPay::Initialize(FSubsystemCollectionBase& Collection)
 			}
 			Refresh();
 		};
-		const auto OnBadgeKey = [this]
+		auto OnBadgeKey = [this]
 		{
 			const bool bOurs = Run->Game && Run->Game->Client.ToggleBadge();
 			if (bOurs)
@@ -201,8 +201,8 @@ void UStreamerPay::Initialize(FSubsystemCollectionBase& Collection)
 		};
 		Run->Window =
 			MakeUnique<FStreamerPayWindow>(ReadCorner(), GetDefault<UStreamerPaySettings>()->BadgeKey,
-				FStreamerPayOnPress::CreateWeakLambda(this, OnPress),
-				FStreamerPayOnBadgeKey::CreateWeakLambda(this, OnBadgeKey));
+				FStreamerPayOnPress::CreateWeakLambda(this, MoveTemp(OnPress)),
+				FStreamerPayOnBadgeKey::CreateWeakLambda(this, MoveTemp(OnBadgeKey)));
 	}
 	Run->Ticker = FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateUObject(this, &UStreamerPay::Tick), TickSeconds);

@@ -48,10 +48,12 @@ struct Shown
 	{
 		return Screens->Look();
 	}
-	/** Presses the button with this label, as a player would. */
+	/** Presses the button with this label, as a player would: a moment after the screen has come. */
 	bool Press(const std::string& Label)
 	{
-		for (const ViewButton& Button : Look().Buttons)
+		const View Seen = Look();
+		Device.Pass(0.5);
+		for (const ViewButton& Button : Seen.Buttons)
 		{
 			if (Button.Label == Label)
 			{
@@ -143,7 +145,8 @@ View Check(const View& Seen)
 		Backs += Button.bBack ? 1 : 0;
 		EXPECT(!Button.Label.empty() && (Button.Does != EPress::QuitGame || !Button.bBack));
 	}
-	EXPECT(Backs <= 1 && !Seen.Name.empty() && !Seen.Heading.empty() && !Seen.Buttons.empty());
+	EXPECT(Backs <= 1 && !Seen.Name.empty() && !Seen.Heading.empty());
+	EXPECT(Seen.Buttons.empty() == (Seen.Name == "waits"));
 	// Sentence case, and nobody shouts.
 	for (const ViewBlock& Block : Seen.Blocks)
 	{
@@ -207,7 +210,8 @@ void TestTrouble()
 	EXPECT(Says(Game.Look(), "We'll retry in 1 second."));
 	Game.Press("Retry now");
 	Game.Tick();
-	EXPECT(Game.Device.Waits("/device-codes"));
+	EXPECT(Game.Device.Waits("/device-codes") && Says(Check(Game.Look()), "We're trying again."));
+	EXPECT(Game.Look().Buttons.size() == 2);
 	Game.Device.bNetwork = false;
 	EXPECT(Says(Check(Game.Look()), "This computer is offline."));
 	Game.Device.bNetwork = true;
@@ -397,6 +401,21 @@ void TestPrompts()
 	EXPECT(First.HasPlacesOf(Second));
 	Second.Blocks[0].Text = "Two.";
 	EXPECT(!First.HasPlacesOf(Second) && !First.HasPlacesOf({}));
+
+	Testing::Begin("Screens: a key that was pressed before anybody could read the screen does nothing");
+	Shown Fast;
+	Fast.Launch();
+	EXPECT(Fast.Look().Name == "crash-log");
+	Fast.Device.Pass(0.4);
+	Fast.Screens->Press(EPress::SendCrashLog);
+	EXPECT(Fast.Look().Name == "crash-log" && !Fast.Screens->Press(EPress::QuitGame));
+	Fast.Device.Pass(0.1);
+	Fast.Screens->Press(EPress::KeepCrashLog);
+	Fast.Device.Answer("/device-codes", 200, FakeServer::Codes());
+	Fast.Tick();
+	EXPECT(Fast.Look().Name == "eula");
+	Fast.Screens->Press(EPress::AcceptEula);
+	EXPECT(Fast.Look().Name == "eula" && Fast.Press("Quit the game"));
 
 	Testing::Begin("Screens: the keys in the labels");
 	EXPECT(ScrollHint(EInput::Keyboard) != ScrollHint(EInput::Xbox));

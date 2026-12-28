@@ -17,7 +17,8 @@ namespace ENamedThreads
 {
 enum Type
 {
-	GameThread
+	GameThread,
+	AnyBackgroundThreadNormalTask
 };
 }
 template <typename Functor>

@@ -66,7 +66,8 @@ void SStreamerPayScreen::Show(const StreamerPay::View& Next)
 		// The texts are read anew each time that the screen is drawn.
 		return;
 	}
-	Focused = bOther ? 0 : FMath::Min(Focused, static_cast<int32>(Shown.Buttons.size()) - 1);
+	const int32 Last = FMath::Max(static_cast<int32>(Shown.Buttons.size()) - 1, 0);
+	Focused = bOther ? 0 : FMath::Clamp(Focused, 0, Last);
 	SetVisibility(IsShown() ? EVisibility::Visible : EVisibility::Collapsed);
 	Build();
 }

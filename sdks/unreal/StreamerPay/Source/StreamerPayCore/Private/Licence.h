@@ -76,6 +76,11 @@ public:
 	{
 		return Activation() == EActivation::Renews ? Renewing.Wait() : Asking.Wait();
 	}
+	/** Whether nobody has answered the last time that it did. */
+	bool HasFailed() const
+	{
+		return Activation() == EActivation::Renews ? Renewing.HasFailed() : Asking.HasFailed();
+	}
 
 	/** The player wants to activate the game. */
 	void Activate();

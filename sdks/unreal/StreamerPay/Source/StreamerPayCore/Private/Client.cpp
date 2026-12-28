@@ -95,6 +95,7 @@ Screen GameClient::See() const
 	Out.Activation = Mine.Activation();
 	Out.EulaToAccept = Mine.NeededEula();
 	Out.Code = Mine.ShownCode();
+	Out.bRetries = Mine.HasFailed();
 	Out.RetrySeconds = static_cast<int>(std::ceil(Mine.Wait()));
 	Out.bGoOnline = Mine.AsksToGoOnline();
 	Out.DaysLeft = Mine.LeftMs() > 0 ? static_cast<int>(std::min<Millis>(Mine.LeftMs() / DayMs, 365)) : 0;

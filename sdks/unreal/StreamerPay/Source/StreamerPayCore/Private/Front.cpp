@@ -10,6 +10,9 @@ namespace StreamerPay
 namespace
 {
 
+/** So long nobody can have read a screen. */
+constexpr double ReadingSeconds = 0.5;
+
 /** As people write an address: without the part that every address has. */
 std::string WithoutScheme(const std::string& Url)
 {
@@ -112,9 +115,11 @@ View LookAtOnline(const Screen& Seen)
 		return Stop("go-online", "Go online once",
 			"This computer has been offline for 30 days. Connect it to the internet to play on.");
 	}
-	const std::string Left = Seen.DaysLeft > 1	  ? "in the next " + std::to_string(Seen.DaysLeft) + " days"
-							 : Seen.DaysLeft == 1 ? "by tomorrow"
-												  : "today";
+	std::string Left = Seen.DaysLeft == 1 ? "by tomorrow" : "today";
+	if (Seen.DaysLeft > 1)
+	{
+		Left = "in the next " + std::to_string(Seen.DaysLeft) + " days";
+	}
 	return Notice("go-online", "Go online once",
 		"Connect this computer to the internet " + Left +
 			". After that you can play offline for another 30 days.");
@@ -132,15 +137,21 @@ View LookAtWaiting(const Screen& Seen)
 							 "This computer is offline. Connect it to the internet, and your code shows up "
 							 "here.");
 	}
-	if (Seen.RetrySeconds == 0)
+	if (!Seen.bRetries)
 	{
-		return bRenews ? Stop("waits", "One moment", "We're checking your copy.")
-					   : Stop("waits", "Activate the game", "We're getting your code.");
+		// This takes a moment, or ten seconds at most. A button would only be pressed by mistake.
+		View Out = bRenews ? MakeView("waits", "One moment", "We're checking your copy.")
+						   : MakeView("waits", "Activate the game", "We're getting your code.");
+		Out.bCovers = true;
+		return Out;
 	}
-	return Stop("retries", "Can't reach StreamerPay",
-		"We'll retry in " + std::to_string(Seen.RetrySeconds) +
-			(Seen.RetrySeconds == 1 ? " second." : " seconds."),
-		{{EPress::RetryNow, "Retry now", false}});
+	std::string Line = "We're trying again.";
+	if (Seen.RetrySeconds > 0)
+	{
+		Line = "We'll retry in " + std::to_string(Seen.RetrySeconds) +
+			   (Seen.RetrySeconds == 1 ? " second." : " seconds.");
+	}
+	return Stop("retries", "Can't reach StreamerPay", Line, {{EPress::RetryNow, "Retry now", false}});
 }
 
 }
@@ -212,18 +223,49 @@ void Front::Update()
 
 View Front::Look()
 {
-	const Screen Seen = Client.See();
-	const bool bNewUpdate = Seen.Update && Seen.Update->Version != ClosedUpdate;
-	Last = !bInMenu								   ? View()
-		   : bBadgeSettings						   ? LookAtBadge(Seen)
-		   : Seen.bAsksForCrashLog				   ? AskForLog()
-		   : Seen.Update && Seen.Update->bRequired ? LookAtUpdate(Seen)
-		   : !Seen.bLicensed					   ? LookAtActivation(Seen)
-		   : Seen.bLicenceOver && !bClosedEnding   ? LookAtEnding(Seen.Ending)
-		   : Seen.bGoOnline && !bClosedOnline	   ? LookAtOnline(Seen)
-		   : bNewUpdate							   ? LookAtUpdate(Seen)
-												   : View();
+	const std::string Before = Last.Name;
+	Last = Choose(Client.See());
+	ShownAt = Last.Name == Before ? ShownAt : Device.Uptime();
 	return Last;
+}
+
+View Front::Choose(const Screen& Seen)
+{
+	if (!bInMenu)
+	{
+		return {};
+	}
+	if (bBadgeSettings)
+	{
+		return LookAtBadge(Seen);
+	}
+	// First what stands in the way of playing,
+	if (Seen.bAsksForCrashLog)
+	{
+		return AskForLog();
+	}
+	if (Seen.Update && Seen.Update->bRequired)
+	{
+		return LookAtUpdate(Seen);
+	}
+	if (!Seen.bLicensed)
+	{
+		return LookAtActivation(Seen);
+	}
+	// and then what is only good to know.
+	if (Seen.bLicenceOver && !bClosedEnding)
+	{
+		return LookAtEnding(Seen.Ending);
+	}
+	if (Seen.bGoOnline && !bClosedOnline)
+	{
+		return LookAtOnline(Seen);
+	}
+	if (Seen.Update && Seen.Update->Version != ClosedUpdate)
+	{
+		return LookAtUpdate(Seen);
+	}
+	return {};
 }
 
 View Front::LookAtActivation(const Screen& Seen)
@@ -285,14 +327,22 @@ View Front::LookAtUpdate(const Screen& Seen) const
 		Out.Blocks.push_back({EBlock::Document, Offer.Notes});
 	}
 	const bool bLibrary = !Options.LibraryAddress.empty();
-	if (Seen.Download != EDownload::None)
+	switch (Seen.Download)
 	{
+	case EDownload::None:
+		break;
+	case EDownload::Asks:
+		Out.Blocks.push_back({EBlock::Line, "Starting the download in your browser."});
+		break;
+	case EDownload::Opened:
+		Out.Blocks.push_back(
+			{EBlock::Line, "Your browser has the download. Quit the game before you install it."});
+		break;
+	case EDownload::Failed:
 		Out.Blocks.push_back({EBlock::Line,
-			Seen.Download == EDownload::Asks ? "Starting the download in your browser."
-			: Seen.Download == EDownload::Opened
-				? "Your browser has the download. Quit the game before you install it."
-			: bLibrary ? "The download didn't start. Try again in a minute, or get it from your library."
-					   : "The download didn't start. Try again in a minute."});
+			bLibrary ? "The download didn't start. Try again in a minute, or get it from your library."
+					 : "The download didn't start. Try again in a minute."});
+		break;
 	}
 	Out.Buttons = {{EPress::Download, "Download", false}};
 	if (Seen.Download == EDownload::Failed && bLibrary)
@@ -328,6 +378,12 @@ View Front::LookAtBadge(const Screen& Seen) const
 
 bool Front::Press(EPress Which)
 {
+	// Whoever pressed a key when this screen had just come meant another one. Nobody accepts an agreement or
+	// sends a log like that.
+	if (Device.Uptime() - ShownAt < ReadingSeconds)
+	{
+		return false;
+	}
 	const Screen Seen = Client.See();
 	switch (Which)
 	{

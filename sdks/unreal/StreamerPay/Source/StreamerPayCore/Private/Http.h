@@ -141,6 +141,11 @@ public:
 	void Rest(double Seconds);
 	/** How long until the next try. */
 	double Wait() const;
+	/** Whether nobody has answered the last one. */
+	bool HasFailed() const
+	{
+		return Failures > 0;
+	}
 
 private:
 	void Finish(const Outcome& Came);

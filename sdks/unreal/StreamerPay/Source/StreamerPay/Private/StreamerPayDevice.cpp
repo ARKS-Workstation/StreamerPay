@@ -212,21 +212,15 @@ bool FStreamerPayDevice::ProtectsLicence() const
 
 bool FStreamerPayDevice::Load(EStored Name, std::string& Bytes)
 {
+	if (Name == EStored::Queue)
+	{
+		// What is on the disk may still be on its way there.
+		Flush();
+	}
 	TArray<uint8> Content;
-	bool bFound = false;
-	if (Name == EStored::Licence && Vault->Exists())
-	{
-		bFound = Vault->Load(Content);
-	}
-	else if (Name == EStored::Queue && bQueueWaits)
-	{
-		Content = Queue;
-		bFound = true;
-	}
-	else
-	{
-		bFound = StreamerPayFiles::Read(GetPath(Name), Content);
-	}
+	const bool bFound = Name == EStored::Licence && Vault->Exists()
+							? Vault->Load(Content)
+							: StreamerPayFiles::Read(GetPath(Name), Content);
 	Bytes = ToText(Content);
 	return bFound;
 }
@@ -271,7 +265,8 @@ void FStreamerPayDevice::Tick()
 	if (Now - LookedAt >= LookEverySeconds)
 	{
 		LookedAt = Now;
-		Async(EAsyncExecution::ThreadPool, [Found = Network] { Found->store(FindNetwork()); });
+		AsyncTask(
+			ENamedThreads::AnyBackgroundThreadNormalTask, [Found = Network] { Found->store(FindNetwork()); });
 	}
 }
 

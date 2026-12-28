@@ -1,7 +1,6 @@
 #include "RunnerGame.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <utility>
 
 using StreamerPay::Json;
@@ -34,27 +33,33 @@ int64_t WholeAt(const Json& From, const char* Name)
 	return Found ? Found->AsWhole().value_or(0) : 0;
 }
 
+/** So many digits as a number. */
+int64_t DigitsAt(const std::string& Source, size_t At, size_t Count)
+{
+	int64_t Value = 0;
+	for (const char Digit : Source.substr(At, Count))
+	{
+		Value = Value * 10 + (Digit - '0');
+	}
+	return Value;
+}
+
 /** `2027-03-01T08:00:00.000Z`, as the runner writes every time. */
 int64_t TimeAt(const Json& From, const char* Name)
 {
 	const std::string Source = TextAt(From, Name);
-	int Year = 0;
-	int Month = 0;
-	int Day = 0;
-	int Hour = 0;
-	int Minute = 0;
-	int Second = 0;
-	int Part = 0;
-	if (std::sscanf(Source.c_str(), "%4d-%2d-%2dT%2d:%2d:%2d.%3dZ", &Year, &Month, &Day, &Hour, &Minute,
-			&Second, &Part) < 6)
+	if (Source.size() != 24)
 	{
 		return 0;
 	}
+	const int64_t Month = DigitsAt(Source, 5, 2);
 	// The days since 1970, in the calendar that begins its years with March.
-	const int64_t Shifted = Month <= 2 ? Year - 1 : Year;
-	const int64_t DayOfYear = (153 * (Month > 2 ? Month - 3 : Month + 9) + 2) / 5 + Day - 1;
-	const int64_t Days = Shifted * 365 + Shifted / 4 - Shifted / 100 + Shifted / 400 + DayOfYear - 719468;
-	return (((Days * 24 + Hour) * 60 + Minute) * 60 + Second) * 1000 + Part;
+	const int64_t Year = DigitsAt(Source, 0, 4) - (Month <= 2 ? 1 : 0);
+	const int64_t DayOfYear =
+		(153 * (Month > 2 ? Month - 3 : Month + 9) + 2) / 5 + DigitsAt(Source, 8, 2) - 1;
+	const int64_t Days = Year * 365 + Year / 4 - Year / 100 + Year / 400 + DayOfYear - 719468;
+	const int64_t Minutes = (Days * 24 + DigitsAt(Source, 11, 2)) * 60 + DigitsAt(Source, 14, 2);
+	return (Minutes * 60 + DigitsAt(Source, 17, 2)) * 1000 + DigitsAt(Source, 20, 3);
 }
 
 std::vector<StreamerPay::PublicKey> KeysAt(const Json& From, const char* Name)

@@ -117,7 +117,10 @@ public:
 	STREAMERPAYCORE_API void Update();
 	/** The screen to show now. */
 	STREAMERPAYCORE_API View Look();
-	/** Gives true for `QuitGame`, which only the engine can do. */
+	/**
+	 * A button of the last `Look` was pressed. Gives true for `QuitGame`, which only the engine can do. In
+	 * the first half second of a screen it does nothing: that press was meant for something else.
+	 */
 	STREAMERPAYCORE_API bool Press(EPress Which);
 
 	/**
@@ -133,6 +136,7 @@ public:
 	STREAMERPAYCORE_API static View DescribeProblem(const std::string& Problem);
 
 private:
+	View Choose(const Screen& Seen);
 	View LookAtActivation(const Screen& Seen);
 	View LookAtEula(const Eula& Shown);
 	View LookAtUpdate(const Screen& Seen) const;
@@ -150,8 +154,9 @@ private:
 	/** The built-in text of the agreement, and the version that it was asked for. */
 	std::string EulaVersion;
 	std::string EulaText;
-	/** The screen that a press is meant for. */
+	/** The screen that a press is meant for, and since when it is there, by the engine's uptime. */
 	View Last;
+	double ShownAt = 0;
 };
 
 }

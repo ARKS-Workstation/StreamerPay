@@ -1,0 +1,22 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.3",
+	"Category": "",
+	"Description": "A game without a picture that makes every call of the StreamerPay SDK.",
+	"Modules": [
+		{
+			"Name": "StreamerPaySample",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "StreamerPay",
+			"Enabled": true
+		}
+	],
+	"AdditionalPluginDirectories": [
+		"../StreamerPay"
+	]
+}

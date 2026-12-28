@@ -101,6 +101,19 @@ constexpr bool ArePrintable =
 class FString;
 class FName;
 
+template <typename Signature>
+class TFunction;
+template <typename Result, typename... Types>
+class TFunction<Result(Types...)>
+{
+public:
+	template <typename Functor, typename = std::enable_if_t<std::is_invocable_r_v<Result, Functor, Types...>>>
+	TFunction(Functor&&)
+	{
+	}
+	Result operator()(Types... Values) const;
+};
+
 template <typename Type>
 class TArray
 {
@@ -528,6 +541,11 @@ using FSimpleMulticastDelegate = TMulticastDelegate<void()>;
 		bool ExecuteIfBound() const;                                                                         \
 		void Execute() const;                                                                                \
 		bool operator==(const Name&) const;                                                                  \
+		template <typename Type, typename Method>                                                            \
+		void BindDynamic(Type*, Method)                                                                      \
+		{                                                                                                    \
+			static_assert(std::is_invocable_v<Method, Type*>, "This does not fit the event.");               \
+		}                                                                                                    \
 	}
 
 bool IsInGameThread();
