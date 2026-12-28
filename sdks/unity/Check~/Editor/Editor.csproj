@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The one class that runs in the Editor, against stand-ins as in ../Engine. With Unity at hand:
+        dotnet build Editor -p:UnityManaged="<Editor>/Data/Managed/UnityEngine"
+  -->
+  <PropertyGroup>
+    <AssemblyName>StreamerPay.Editor</AssemblyName>
+    <TargetFramework>netstandard2.1</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Runtime)../Editor/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UnityManaged)' == ''">
+    <Compile Include="../StandIns/UnityEditor.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UnityManaged)' != ''">
+    <Reference Include="$(UnityManaged)/UnityE*.dll" />
+  </ItemGroup>
+</Project>

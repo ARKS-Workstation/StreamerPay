@@ -111,6 +111,12 @@ namespace StreamerPaySdk.Core
         /// <summary>Whether the server has not answered a renewal.</summary>
         public bool RenewalUnanswered => _renewable && _renew.Failures > 0;
 
+        /// <summary>
+        /// Whether the server has said no to a renewal without ending the licence, as while its payment is
+        /// disputed. It may say yes later.
+        /// </summary>
+        public bool OnHold { get; private set; }
+
         private double Now => _device.Now / 1000.0;
 
         private double Age => Claims == null ? 0 : Now - Claims.IssuedAt;
@@ -340,6 +346,7 @@ namespace StreamerPaySdk.Core
             }
 
             _serversDown = false;
+            OnHold = false;
             // If the device's clock is wrong, even a new token looks old. Once an hour is enough.
             _renew.Rest(Hour);
             if (answer.Ok)
@@ -366,6 +373,7 @@ namespace StreamerPaySdk.Core
             else
             {
                 _doubt = null;
+                OnHold = true;
             }
 
             if (!_renewable) Judge();

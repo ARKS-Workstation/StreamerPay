@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The layer that connects the core to Unity. There is no Unity here, so it is compiled against
+    stand-ins of the engine's types (../StandIns). That finds typing mistakes, and proves no more.
+
+    Whoever has Unity can compile it against the real thing, with the folder that holds
+    UnityEngine.CoreModule.dll:
+        dotnet build Engine -p:UnityManaged="<Editor>/Data/Managed/UnityEngine"
+
+    INPUT is the input system that a game has switched on: old, new, both or none. The tests use the
+    old one.
+  -->
+  <PropertyGroup>
+    <AssemblyName>StreamerPay.Unity</AssemblyName>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <INPUT Condition="'$(INPUT)' == ''">old</INPUT>
+    <DefineConstants Condition="'$(INPUT)' == 'old' or '$(INPUT)' == 'both'">$(DefineConstants);ENABLE_LEGACY_INPUT_MANAGER</DefineConstants>
+    <DefineConstants Condition="'$(INPUT)' == 'new' or '$(INPUT)' == 'both'">$(DefineConstants);ENABLE_INPUT_SYSTEM;STREAMERPAY_INPUT_SYSTEM;STREAMERPAY_UGUI</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Runtime)Unity/**/*.cs" />
+    <ProjectReference Include="../Core/Core.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UnityManaged)' == ''">
+    <Compile Include="../StandIns/UnityEngine.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UnityManaged)' != ''">
+    <Reference Include="$(UnityManaged)/UnityEngine*.dll" />
+  </ItemGroup>
+  <!-- The two packages are not part of the engine, so these are stand-ins in every case. -->
+  <ItemGroup>
+    <Compile Include="../StandIns/Packages.cs" />
+  </ItemGroup>
+</Project>

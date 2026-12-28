@@ -33,11 +33,16 @@ namespace StreamerPaySdk.Core
                 });
         }
 
-        public void Reach(string chapter)
+        /// <summary>
+        /// False if that is no ID of a chapter. The server would refuse it, and all that are sent with it.
+        /// </summary>
+        public bool Reach(string chapter)
         {
-            if (_licence.Claims?.IsCreator != true) return;
+            if (!Shape.IsName(chapter)) return false;
+            if (_licence.Claims?.IsCreator != true) return true;
             _store.Queue.Events.Add(new StoredEvent(Request.NewId(), chapter, _device.Now));
             _store.Save();
+            return true;
         }
 
         public void Update() => _outbox.Update();

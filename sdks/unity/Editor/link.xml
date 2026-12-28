@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Keeps the classes that check our signatures and encrypt the licence file. The SDK makes them by hand,
+  so Unity's linker sees those. But inside, .NET looks some of them up by name, which it does not see.
+  Without them no licence and no update holds, whatever is in it. LinkFile.cs hands this file on.
+-->
+<linker>
+  <assembly fullname="mscorlib">
+    <type fullname="System.Security.Cryptography.CryptoConfig" preserve="all" />
+    <type fullname="System.Security.Cryptography.RSACryptoServiceProvider" preserve="all" />
+    <type fullname="System.Security.Cryptography.RSAPKCS1SignatureDescription" preserve="all" />
+    <type fullname="System.Security.Cryptography.RSAPKCS1SHA256SignatureDescription" preserve="all" />
+    <type fullname="System.Security.Cryptography.RSAPKCS1SignatureDeformatter" preserve="all" />
+    <type fullname="System.Security.Cryptography.SHA256" preserve="all" />
+    <type fullname="System.Security.Cryptography.SHA256Managed" preserve="all" />
+    <type fullname="System.Security.Cryptography.HMACSHA256" preserve="all" />
+    <type fullname="System.Security.Cryptography.RijndaelManaged" preserve="all" />
+    <type fullname="System.Security.Cryptography.RNGCryptoServiceProvider" preserve="all" />
+  </assembly>
+  <assembly fullname="System.Core">
+    <type fullname="System.Security.Cryptography.AesManaged" preserve="all" />
+    <type fullname="System.Security.Cryptography.AesCryptoServiceProvider" preserve="all" />
+  </assembly>
+</linker>
