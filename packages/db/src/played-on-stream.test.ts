@@ -14,10 +14,11 @@ import {
   streamStarted,
   twitchLiveStatus,
 } from './streams';
-import { seedCreator, useMigratedDatabase } from './test-helpers';
+import { seedCreator, someoneWaits, useMigratedDatabase } from './test-helpers';
 import { recordLinkLook } from './video-links';
 import { recordVideo, registerVideo, type VideoFacts } from './videos';
 import { watchYouTubeChannel } from './websub';
+import { leaveAlone } from './youtube-live';
 
 const EVENING = new Date('2026-12-24T18:00:00.000Z');
 /** Minutes into the evening. */
@@ -324,6 +325,114 @@ describe('a creator copy that was played', () => {
       expect(await rowOf(tagged)).toEqual({ game: 'szr', by: ['played', 'played', 'tags'] });
       await registerVideo(sql, { creatorId, video: either, game: 'horror', at: at(3) });
       expect(await rowOf(either)).toMatchObject({ game: 'horror' });
+    });
+
+    describe('and of one that is live, when nothing else speaks for it', () => {
+      let one: VideoFacts;
+      beforeEach(async () => {
+        await play(-2 * DAY, 30);
+        one = video({ broadcast: 'live', startedAt: at(0), title: 'Malenia, attempt 41' });
+      });
+      /** What a look says of it at this minute; the one after a notice is `edited`. */
+      const looked = (minute: number, given: Partial<VideoFacts> = {}, edited = false) =>
+        recordVideo(sql, { ...one, ...given }, at(minute), { edited });
+      const links = (minute: number, found: 'link' | 'none' = 'none') =>
+        recordLinkLook(sql, { videoId: one.id, look: { found }, at: at(minute) });
+      /** Its first notice, and the look at its links that finds nothing. */
+      const leftAlone = async () => {
+        expect(await looked(1, {}, true)).toBe('ours');
+        await links(2);
+        expect(await rowOf(one)).toBeUndefined();
+      };
+
+      it('looks at its links once, and leaves it alone from then on, until its end', async () => {
+        await leftAlone();
+        for (const minute of [5, 10, 15]) {
+          expect(await looked(minute)).toBe('other');
+          expect(await rowOf(one)).toBeUndefined();
+        }
+        // Nor by an earlier look that is only written now, nor by the word of its end.
+        expect(await looked(1.5)).toBe('other');
+        expect(await looked(62, { broadcast: 'none', endedAt: at(60) })).toBe('other');
+        expect(await rowOf(one)).toBeUndefined();
+        const [left] = await db.sql<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM youtube_broadcasts WHERE platform_video_id = ${one.id}
+        `;
+        expect(left?.n).toBe(0);
+      });
+
+      it('takes it on record once its words name our game, or its streamer does', async () => {
+        await leftAlone();
+        expect(await looked(5, { title: 'NightShift now' })).toBe('ours');
+        expect(await rowOf(one)).toEqual({ game: 'horror', by: ['title', 'played'] });
+        await links(6);
+        expect(await looked(10, { title: 'NightShift now' })).toBe('ours');
+
+        one = { ...one, id: String((made += 1)).padStart(11, 'q') };
+        await leftAlone();
+        expect(await looked(5, { description: 'Part of a NightShift evening' })).toBe('ours');
+
+        one = { ...one, id: String((made += 1)).padStart(11, 'q') };
+        await leftAlone();
+        // They need not say which game it is: they have played only this one lately.
+        expect(await registerVideo(sql, { creatorId, video: one, game: null, at: at(5) })).toBe(
+          true,
+        );
+        await links(6);
+        expect(await looked(10)).toBe('ours');
+        expect(await rowOf(one)).toEqual({ game: 'horror', by: ['registered', 'played'] });
+      });
+
+      it('looks at its links again after an edit, which may have put one there', async () => {
+        await leftAlone();
+        expect(await looked(5, {}, true)).toBe('ours');
+        await links(6);
+        expect(await looked(10)).toBe('other');
+        // The five-minute look does not know yet, and the notice does.
+        expect(await looked(15)).toBe('other');
+        expect(await looked(15.5, {}, true)).toBe('ours');
+        // A look at the description from before the edit says nothing of it.
+        expect(await links(15.2)).toBeNull();
+        await links(16, 'link');
+        expect(await looked(20)).toBe('ours');
+      });
+
+      it('looks at its links again once they begin to play our game, however late we hear', async () => {
+        // They are at another of ours as its links are looked at for the first time.
+        await play(0, 20, { game: 'cozy' });
+        await leftAlone();
+        expect(await looked(5)).toBe('other');
+        // Played from minute 7 on, which the game could only tell after a while.
+        expect(await looked(10)).toBe('other');
+        await play(7, 7);
+        expect(await looked(15)).toBe('ours');
+        expect(await rowOf(one)).toEqual({ game: 'horror', by: ['played'] });
+        await links(17);
+        // They go on after a break: the look at its links was after they had begun.
+        await play(20, 60);
+        for (const minute of [25, 40, 80]) expect(await looked(minute)).toBe('other');
+        expect(await rowOf(one)).toBeUndefined();
+      });
+
+      it('leaves it alone also when a look comes as the one at its links is being written', async () => {
+        expect(await looked(1, {}, true)).toBe('ours');
+        let look: Promise<unknown> | undefined;
+        await sql.begin(async (tx) => {
+          await tx`DELETE FROM videos WHERE platform_video_id = ${one.id}`;
+          look = looked(5);
+          await someoneWaits(db.sql);
+          await leaveAlone(tx, { videoId: one.id, at: at(2) });
+        });
+        expect(await look).toBe('other');
+        expect(await rowOf(one)).toBeUndefined();
+      });
+
+      it('does not miss that they begin in the minute of the look at its links', async () => {
+        expect(await looked(1, {}, true)).toBe('ours');
+        await links(2.5);
+        await play(2, 1);
+        expect(await looked(5)).toBe('ours');
+      });
     });
 
     it('and stays only with a link or a code of theirs, for it may be about any game', async () => {

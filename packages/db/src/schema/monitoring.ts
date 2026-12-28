@@ -495,6 +495,8 @@ export const youtubeBroadcasts = pgTable('youtube_broadcasts', {
   checkedAt: at('checked_at').notNull(),
   missedAt: at('missed_at'),
   nextCheckAt: at('next_check_at').notNull(),
+  /** When a look at its links found nothing of ours, and only their playing spoke for it (0301). */
+  leftAloneAt: at('left_alone_at'),
 });
 
 /** What we have used of YouTube's quota, by its days (0056). */

@@ -108,6 +108,29 @@ const looksAgain = (
   WHERE platform_video_id = ${videoId} AND links_looks NOT BETWEEN 1 AND ${QUICK_LOOKS}
 `;
 
+/**
+ * A look at the links under this video at `at` found nothing of ours, and only their playing spoke for
+ * it. While it is on, it is left alone from then on (`recordVideo`), or every look again would put it
+ * back on record. Nothing is kept of one that is not on.
+ */
+export async function leaveAlone(
+  tx: postgres.TransactionSql,
+  { videoId, at }: { videoId: string; at: Date },
+): Promise<void> {
+  await tx`UPDATE youtube_broadcasts SET left_alone_at = ${at} WHERE platform_video_id = ${videoId}`;
+}
+
+/** Since when a video that is on is left alone; null when it is not. */
+export async function leftAloneSince(
+  tx: postgres.TransactionSql,
+  videoId: string,
+): Promise<Date | null> {
+  const [row] = await tx<{ since: Date | null }[]>`
+    SELECT left_alone_at AS since FROM youtube_broadcasts WHERE platform_video_id = ${videoId}
+  `;
+  return row?.since ?? null;
+}
+
 /** A video is not, or no longer, on: nothing more is kept of it here. */
 export async function broadcastOver(
   tx: postgres.TransactionSql,

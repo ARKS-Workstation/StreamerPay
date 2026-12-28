@@ -11,6 +11,7 @@ import { recordActivation } from './creator-activation';
 import type { OnMissing } from './missing-links';
 import { cancelQueuedNudge } from './nudges';
 import { isDoubtful } from './videos';
+import { leaveAlone } from './youtube-live';
 
 /**
  * Whether the links under our videos sell for their streamers (plan 10.2, 10.4, 10.5, migration
@@ -103,7 +104,10 @@ export function recordLinkLook(
     `;
     if (after.status === 'missing' || (after.isShort && !after.codeInText)) {
       const doubtful = await tx`DELETE FROM videos WHERE id = ${contentId} AND ${isDoubtful(tx)}`;
-      if (doubtful.count > 0) return after;
+      if (doubtful.count > 0) {
+        await leaveAlone(tx, { videoId, at });
+        return after;
+      }
     }
     if (look.found === 'link' && !announced) {
       await recordActivation(tx, { creatorId, at, source: 'link_check' });

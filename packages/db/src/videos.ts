@@ -4,7 +4,7 @@ import type postgres from 'postgres';
 import { playedBefore } from './played-on-stream';
 import { jsonbSafe } from './provider-events';
 import { holdingYouTube } from './websub';
-import { broadcastOver, followBroadcast } from './youtube-live';
+import { broadcastOver, followBroadcast, leftAloneSince } from './youtube-live';
 
 /**
  * The videos about our games on our streamers' YouTube channels (plan 10.2, 10.6). What YouTube
@@ -12,7 +12,8 @@ import { broadcastOver, followBroadcast } from './youtube-live';
  * streamer registered, or that came out within 14 days of them playing one on their creator copy,
  * gets a row; any other loses the row it had, and leaves nothing behind once it is not live
  * (`followBroadcast`). One that only their playing speaks for may be about anything, so it stays
- * only if the first look at its links finds one of theirs (`recordLinkLook`).
+ * only if the first look at its links finds one of theirs (`recordLinkLook`). While it is live it is
+ * looked up every few minutes, and left alone after that look until there is something new.
  *
  * Two look-ups of one video may be written in either order, so a row keeps the time of its own
  * (`refreshed_at`), and an earlier one changes nothing. Whatever is written about a channel is
@@ -158,6 +159,8 @@ async function write(
     }
     return 'ours';
   }
+  // Before the word of its end, which takes this along.
+  const leftAlone = await leftAloneSince(tx, video.id);
   await followBroadcast(tx, { creatorId, video, at });
 
   const games = await tx<{ slug: string; streamNames: string[] }[]>`
@@ -166,7 +169,11 @@ async function write(
   const match = matchVideo(video, games);
   // A stream was made while it was on, and any other video before it came out.
   const madeBy = video.startedAt ? (video.endedAt ?? at) : (video.publishedAt ?? at);
-  const played = await playedBefore(tx, { creatorId, at: madeBy });
+  const played = await playedBefore(tx, {
+    ...{ creatorId, at: madeBy },
+    // What is new of one that was left alone is an edit, or a game of ours that they begin to play.
+    since: edited || registered || match ? null : leftAlone,
+  });
   const known = row?.evidence.seen ?? [];
   /** With the time it was first seen, if it has been. */
   const since = ({ by, game }: Pick<Reason, 'by' | 'game'>): Reason => ({

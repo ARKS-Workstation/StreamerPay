@@ -3,7 +3,8 @@ import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
 import { Writable } from 'node:stream';
 
-import { migrate, recordVideo, watchYouTubeChannel } from '@sp/db';
+import { dueBroadcasts, migrate, recordVideo, watchYouTubeChannel } from '@sp/db';
+import { seedPlay } from '@sp/db/fixtures';
 import { createLogger } from '@sp/domain';
 import { linkChecker, youTubeApi, type LinkCheck, type LinkChecker } from '@sp/integrations';
 import { YouTubeStandIn, type HostedVideo } from '@sp/integrations/fixtures';
@@ -13,6 +14,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { JobContext } from './jobs';
 import { checkVideoLinks, linkCheckJob, type LinkCheckDeps } from './youtube-links';
+import { checkBroadcasts } from './youtube-live';
 
 const NOW = new Date('2026-12-24T18:00:00Z');
 const minutes = (n: number) => new Date(NOW.getTime() + n * 60_000);
@@ -32,6 +34,7 @@ const NOTHING = { working: 0, missing: 0, shorts: 0, undecided: 0, gone: 0 };
 describe('the links under our videos (plan 10.2, 10.4, 10.5)', () => {
   const db = useTestDatabase();
   let sql: postgres.Sql;
+  let creatorId: string;
   let youTube: YouTubeStandIn;
   let now: Date;
   /** Where the links to other sites come out, elsewhere unless it says so here. */
@@ -65,7 +68,7 @@ describe('the links under our videos (plan 10.2, 10.4, 10.5)', () => {
       )
       INSERT INTO creators (user_id, handle) SELECT id, 'mossyrook' FROM u RETURNING id
     `;
-    const creatorId = creator?.id ?? '';
+    creatorId = creator?.id ?? '';
     await db.sql`
       INSERT INTO creator_codes (creator_id, code, is_primary)
       VALUES (${creatorId}, 'MOSSY', true), (${creatorId}, 'ROOK77', false)
@@ -388,6 +391,25 @@ describe('the links under our videos (plan 10.2, 10.4, 10.5)', () => {
     expect(await rowOf(videoId(2))).toMatchObject({ status: 'missing', looks: 3 });
     expect(await check(35)).toEqual({ ...NOTHING, gone: 1 });
     expect(await rowOf(videoId(2))).toBeUndefined();
+  });
+
+  it('are looked at once under a live video that shows nothing of ours', async () => {
+    // Two days ago they played our game on their own copy, which speaks for every video of theirs.
+    await seedPlay(db.sql, { creatorId, from: minutes(-2 * DAY), minutes: 30 });
+    host({ title: 'Malenia, attempt 41', broadcast: 'live', startedAt: NOW });
+    await found(0, { edited: true });
+    const looks: [number, unknown, number][] = [];
+    for (let minute = 2; minute <= 60; minute += 1) {
+      now = minutes(minute);
+      const due = await dueBroadcasts(sql, { now, limit: 50 });
+      await checkBroadcasts(deps(), due);
+      const checks = minute % 2 === 0 ? await check(minute) : null;
+      const rows = await db.sql`SELECT FROM videos`;
+      if (checks || rows.count > 0) looks.push([minute, checks, rows.count]);
+    }
+    expect(looks).toEqual([[2, { ...NOTHING, missing: 1 }, 0]]);
+    // It was asked about all the same, every five minutes: its streamer is live.
+    expect(youTube.calls.length).toBeGreaterThan(11);
   });
 
   it('stay due while YouTube does not answer, and that fails nothing', async () => {

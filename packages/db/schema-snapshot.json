@@ -3409,7 +3409,8 @@
         "started_at timestamptz",
         "checked_at timestamptz not null",
         "missed_at timestamptz",
-        "next_check_at timestamptz not null"
+        "next_check_at timestamptz not null",
+        "left_alone_at timestamptz"
       ],
       "constraints": [
         "youtube_broadcasts_channel_id_fkey: FOREIGN KEY (channel_id) REFERENCES websub_subscriptions(channel_id) ON DELETE CASCADE",
@@ -4107,6 +4108,7 @@
     "sp_app UPDATE websub_subscriptions(wanted)",
     "sp_app UPDATE worker_heartbeats",
     "sp_app UPDATE youtube_broadcasts(checked_at)",
+    "sp_app UPDATE youtube_broadcasts(left_alone_at)",
     "sp_app UPDATE youtube_broadcasts(missed_at)",
     "sp_app UPDATE youtube_broadcasts(next_check_at)",
     "sp_app UPDATE youtube_broadcasts(started_at)",

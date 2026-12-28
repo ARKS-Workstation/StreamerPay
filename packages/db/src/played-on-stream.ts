@@ -59,16 +59,28 @@ export async function playedOnStream(
   return [...rows];
 }
 
-/** The games that a streamer played in the days before a video of theirs was made at `at`. */
+/** Whoever has not played for so long begins anew. */
+const BREAK_MINUTES = 15;
+
+/**
+ * The games that a streamer played in the days before a video of theirs was made at `at`. With `since`,
+ * only those that they have begun to play after that. A game may tell of it long after, when it was
+ * played without a connection, so that goes by its minutes alone.
+ */
 export async function playedBefore(
   sql: Sql,
-  { creatorId, at }: { creatorId: string; at: Date },
+  { creatorId, at, since = null }: { creatorId: string; at: Date; since?: Date | null },
 ): Promise<string[]> {
   const from = new Date(at.getTime() - PLAY_EVIDENCE.videoDays * DAY);
+  const minute = since && Math.floor(since.getTime() / MINUTE);
+  const begun = minute
+    ? sql`played.minutes && int4range(${minute}, NULL)
+        AND NOT played.minutes && int4range(${minute - BREAK_MINUTES}, ${minute})`
+    : sql`true`;
   const rows = await sql<{ game: string }[]>`
     SELECT g.slug AS game FROM creators c CROSS JOIN games g
     CROSS JOIN LATERAL (${playedMinutes(sql, minutesFrom(sql, from, at))}) AS played
-    WHERE c.id = ${creatorId} AND ${minutesIn(sql, sql`played.minutes`)} > 0
+    WHERE c.id = ${creatorId} AND ${minutesIn(sql, sql`played.minutes`)} > 0 AND ${begun}
     ORDER BY g.slug
   `;
   return rows.map(({ game }) => game);
