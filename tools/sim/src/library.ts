@@ -7,6 +7,7 @@ import {
   giveDownload,
   giveFirstLicence,
   pollActivation,
+  readTokenLicence,
   startActivation,
 } from '@sp/db';
 
@@ -32,12 +33,18 @@ export interface Bought {
 /** Where the builds are. Nobody downloads one here; that somebody asked for it is written down. */
 const BUILDS = { presignGet: async (key: string) => `https://builds.example/${key}` };
 
-/** Downloads the game, activates it on a computer, and plays for so long. */
-export async function play(
+/** A computer that a game is activated on, and the licence that it has there. */
+export interface Computer {
+  installId: string;
+  entitlementId: string;
+  tokenId: string;
+}
+
+/** Downloads the game, and activates it on a computer. */
+export async function install(
   world: World,
   { orderId, game, buyer: { userId } }: Bought,
-  minutes: number,
-): Promise<void> {
+): Promise<Computer> {
   const { worker: sql, time } = world;
   const began = time.now;
   const [licence] = await sql<{ id: string }[]>`
@@ -55,18 +62,31 @@ export async function play(
     SELECT id FROM device_codes WHERE user_code = ${codes?.userCode ?? ''} AND status = 'pending'
   `;
   await approveActivation(sql, { activationId: waiting?.id ?? '', userId }, began);
-  await sql.begin(async (tx) => {
+  const tokenId = await sql.begin(async (tx) => {
     const poll = await pollActivation(
       tx,
       { deviceCode: codes?.deviceCode ?? '', installId },
       began,
     );
     if (poll.status !== 'approved') throw new Error(`an activation is ${poll.status}`);
-    await giveFirstLicence(tx, poll.activation, 'simulated', began);
+    const given = await giveFirstLicence(tx, poll.activation, 'simulated', began);
+    if (given.status !== 'given') throw new Error(`a licence is ${given.status}`);
     await consumeActivation(tx, poll.activation.id);
+    return given.licence.tokenId;
   });
-  if (minutes === 0) return;
+  return { installId, entitlementId, tokenId };
+}
+
+/** Plays there for so long. The game tells us afterwards, with its licence, as it does online. */
+export async function playOn(
+  world: World,
+  { installId, entitlementId, tokenId }: Computer,
+  minutes: number,
+): Promise<void> {
+  const { worker: sql, time } = world;
+  const began = time.now;
   await time.wait((minutes + 2) * MINUTE);
+  await readTokenLicence(sql, tokenId, time.now);
   const from = new Date(Math.ceil(began.getTime() / MINUTE) * MINUTE);
   const to = new Date(from.getTime() + minutes * MINUTE);
   const session = { sessionId: randomUUID(), version: '1.0.0', platform: 'windows' } as const;
@@ -79,6 +99,11 @@ export async function play(
     ),
   );
   if (told?.minutesAdded !== minutes) throw new Error(`${minutes} minutes were not all counted`);
+}
+
+/** Both: for whoever plays as soon as they have the game. */
+export async function play(world: World, bought: Bought, minutes: number): Promise<void> {
+  await playOn(world, await install(world, bought), minutes);
 }
 
 /** Presses something in the refund dialog, through the route that it posts to. */

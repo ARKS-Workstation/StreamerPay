@@ -5,9 +5,10 @@ import { bpsOf } from '@sp/ledger';
 import type { Chance } from './chance';
 import { comeBack, goOnToPay, priceOf, type Basket } from './checkout';
 import type { Founders } from './founders';
-import { askForMoney, play, tellUs, type Bought } from './library';
+import type { Letters } from './letters';
+import { askForMoney, install, play, playOn, tellUs, type Bought } from './library';
 import { newBuyer, onAir, type Buyer, type Streamer } from './people';
-import { ASKED, DISPUTES, PER_10_000, REFUNDS, RISK, SALES, STRIPE } from './rates';
+import { ASKED, DISPUTES, LETTERS, PER_10_000, REFUNDS, RISK, SALES, STRIPE } from './rates';
 import { DAY, HOUR, MINUTE, SECOND } from './timeline';
 import type { World } from './world';
 
@@ -50,6 +51,7 @@ interface Choices {
   unheard: boolean;
   sign: 'device' | 'address' | 'card';
   objects: boolean;
+  writes: boolean;
   risk: (typeof RISK)[number][0];
 }
 
@@ -65,6 +67,7 @@ export interface Story {
 export const EACH_ONCE: readonly Story[] = [
   { kind: 'keeps the game', as: { risk: 'elevated' } },
   { kind: 'keeps the game', as: { risk: 'highest' } },
+  { kind: 'keeps the game', as: { writes: true } },
   { kind: 'asks for a refund', as: { asked: 'unplayed', slow: false, sentBack: false } },
   { kind: 'asks for a refund', as: { asked: 'unplayed', slow: true, sentBack: false } },
   { kind: 'asks for a refund', as: { asked: 'unplayed', sentBack: true, buysAgain: false } },
@@ -137,6 +140,7 @@ export class Stories {
     private readonly world: World,
     private readonly streamers: readonly Streamer[],
     private readonly founders: Founders,
+    private readonly letters: Letters,
   ) {}
 
   /** Somebody comes to buy. */
@@ -158,6 +162,9 @@ export class Stories {
 
     const paid = await this.buys(buyer, basket, chance, as);
     if (!paid) return;
+    if (as.writes ?? chance.happens(LETTERS.support * LETTERS.leftByAssistant)) {
+      this.writes(paid, chance);
+    }
     switch (kind) {
       case 'asks for a refund':
         return this.asks(paid, chance, as);
@@ -188,7 +195,7 @@ export class Stories {
     return this.streamers.map((one) => [one, one.weight] as const);
   }
 
-  private count(what: string): void {
+  count(what: string): void {
     this.tally.set(what, (this.tally.get(what) ?? 0) + 1);
   }
 
@@ -245,6 +252,15 @@ export class Stories {
     };
   }
 
+  /** Somebody whom neither the help pages nor the assistant could help. They write to us (14.1). */
+  private writes({ buyer, orderId }: Bought & { buyer: Buyer }, chance: Chance): void {
+    const { time } = this.world;
+    this.count('writes to support');
+    time.join(new Date(time.now.getTime() + chance.whole(1, 10 * 24) * HOUR), () =>
+      this.letters.needsHelp(buyer, orderId),
+    );
+  }
+
   /** Goes on to Stripe's page. Null when our own page says that there is nothing to pay. */
   private async page(buyer: Buyer, basket: Basket): Promise<string | null> {
     const pressed = await goOnToPay(this.world, buyer, basket);
@@ -288,7 +304,7 @@ export class Stories {
   /** Stripe says what it took for the card, some time later. */
   private settles(chargeId: string, { fees }: Payment, chance: Chance): void {
     const { time, standIn } = this.world;
-    const wait = chance.happens(0.1) ? chance.whole(20, 40) * HOUR : chance.whole(5, 7200) * SECOND;
+    const wait = chance.whole(5, STRIPE.feeWithinMinutes * 60) * SECOND;
     time.join(new Date(time.now.getTime() + wait), async () => {
       standIn.settle(chargeId, fees ? { fees } : {});
       this.world.stir();
@@ -376,7 +392,7 @@ export class Stories {
     if (does === 'does not work') return this.tells(paid, 'not_working');
     if (does === 'little played') await play(world, paid, chance.whole(5, 110));
     if (does === 'played long') await play(world, paid, chance.whole(120, 900));
-    if (does === 'no playtime') await play(world, paid, 0);
+    const computer = does === 'no playtime' ? await install(world, paid) : null;
     if (does === 'too late') await time.wait(chance.whole(14, 18) * DAY);
 
     // The bank takes this one, or the way there takes days: the stand-in has one switch for it.
@@ -390,10 +406,12 @@ export class Stories {
       return this.tells(paid, chance.happens(0.5) ? 'not_working' : 'legal_rights');
     }
     // They are asked to open the game once. Whoever never does has a person look after two days.
-    if (answer !== 'sync' || !(as.syncs ?? !chance.happens(REFUNDS.neverSync))) return;
+    if (answer !== 'sync' || !computer) return;
+    if (!(as.syncs ?? !chance.happens(REFUNDS.neverSync))) return;
     await time.wait(chance.whole(1, 40) * HOUR);
-    await play(world, paid, chance.whole(1, 30));
-    await askForMoney(world, paid);
+    await playOn(world, computer, chance.whole(1, 30));
+    const then = await askForMoney(world, paid);
+    this.count(`and once they had opened it: ${then.answer}`);
   }
 
   /** What becomes of a refund that went to Stripe. */

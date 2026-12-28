@@ -56,8 +56,11 @@ export function nextTime(cron: string, after: Date): Date {
  */
 export class Jobs implements TransactionalQueue {
   readonly givenUp: GivenUp[] = [];
-  /** Runs by the name of the job, and how many of them failed and were tried again. */
-  readonly runs = new Map<string, { runs: number; failed: number }>();
+  /**
+   * Runs by the name of the job, how many of them failed and were tried again, and what they took of
+   * our own time, in milliseconds: at the volume of a month, that is what the worker has to do.
+   */
+  readonly runs = new Map<string, { runs: number; failed: number; took: number; most: number }>();
   private readonly known = new Map<string, JobDefinition<never>>();
   private made = 0;
   private ended = false;
@@ -114,26 +117,31 @@ export class Jobs implements TransactionalQueue {
   /** Runs a job, and again after its own waits for as long as it may fail. */
   private async work(job: JobDefinition<never>, payload: object, requestId: string): Promise<void> {
     const jobId = `job-${(this.made += 1)}`;
-    const count = this.runs.get(job.name) ?? { runs: 0, failed: 0 };
+    const count = this.runs.get(job.name) ?? { runs: 0, failed: 0, took: 0, most: 0 };
     this.runs.set(job.name, count);
     const log = this.log.child({ job: job.name, jobId });
     for (let retryCount = 0; ; retryCount += 1) {
       count.runs += 1;
       const { signal } = new AbortController();
       const context = { requestId, jobId, retryCount, log, signal };
-      try {
-        await this.around(job.name, () => job.handler(payload as never, context));
+      const began = performance.now();
+      const failed = await this.around(job.name, () => job.handler(payload as never, context)).then(
+        () => null,
+        (error: unknown) => ({ error }),
+      );
+      const took = performance.now() - began;
+      count.took += took;
+      count.most = Math.max(count.most, took);
+      if (!failed) return;
+      const { error } = failed;
+      count.failed += 1;
+      log.warn({ err: error, retryCount }, 'a job failed');
+      if (retryCount >= job.retryLimit) {
+        this.givenUp.push({ job: job.name, at: this.time.now, error });
         return;
-      } catch (error) {
-        count.failed += 1;
-        log.warn({ err: error, retryCount }, 'a job failed');
-        if (retryCount >= job.retryLimit) {
-          this.givenUp.push({ job: job.name, at: this.time.now, error });
-          return;
-        }
-        const wait = job.retryDelaySeconds * 2 ** retryCount;
-        await this.time.wait(Math.min(wait, job.retryDelayMaxSeconds ?? 3600) * SECOND);
       }
+      const wait = job.retryDelaySeconds * 2 ** retryCount;
+      await this.time.wait(Math.min(wait, job.retryDelayMaxSeconds ?? 3600) * SECOND);
     }
   }
 }

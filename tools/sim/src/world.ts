@@ -21,6 +21,7 @@ import postgres from 'postgres';
 import { buildServer, type ApiServer } from '../../../apps/api/src/server';
 import { stripeWebhook } from '../../../apps/api/src/stripe-webhook';
 import type { CheckoutDeps } from '../../../apps/web/lib/checkout';
+import { webLogger } from '../../../apps/web/lib/log';
 import { clearingJob } from '../../../apps/worker/src/clearing';
 import {
   disputeAnswersJob,
@@ -124,6 +125,7 @@ export class World {
   readonly keys = {
     ipHash: parseKeyring(generateKeyEntry(1), { min: 32, max: 64 }, 'IP_HASH_KEYS'),
     sealing: parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'SEALING_KEYS'),
+    accounts: parseKeyring(generateKeyEntry(1), { min: 32, max: 64 }, 'ACCOUNT_HASH_KEYS'),
   };
   /** What the checkout has on the web server (`checkoutDeps`), with the clock and Stripe of here. */
   readonly checkout: CheckoutDeps;
@@ -145,6 +147,8 @@ export class World {
     const { web, worker } = connections;
     this.chance = chance.apart('stripe');
     this.log = createLogger({ level: logLevel });
+    // For the pages that write into the web app's own.
+    webLogger().level = logLevel;
     this.jobs = new Jobs(time, this.log, (job, run) => this.withTrouble(job, run));
     const { clock, jobs } = this;
     const tell = async ({ title }: { title: string }) => void this.alerts.push(title);

@@ -1,9 +1,15 @@
 /**
- * What the simulated month assumes about people. The plan says from which rate on it calls something
- * suspicious. It does not say how many buyers want their money back, for nobody knows that before the
- * first sale. So each number here names the place in the plan that it is taken from, or says that it
- * is a guess. What the first real weeks show belongs in their place.
+ * What the simulated month assumes about people. The plan says how many founder-queue items a month of
+ * 15,000 sales may bring (P36), and from which rate on it calls something suspicious. It does not say
+ * how many buyers want their money back, for nobody knows that before the first sale. So each number
+ * here names the place in the plan that it is taken from, or says that it is a guess. What the first
+ * real weeks show belongs in their place.
+ *
+ * Nothing here is ever bent to make a run pass: a month with more than 40 items a week is a finding.
  */
+
+/** Plan 15, Launch gate, and P36: at about 15,000 sales a month at most about 40 items a week. */
+export const QUEUE_ITEMS_A_WEEK = 40;
 
 /** How the month sells. */
 export const SALES = {
@@ -44,8 +50,12 @@ export const SALES = {
 
 /** What Stripe does besides taking the money. All guesses: the types of its API allow each of them. */
 export const STRIPE = {
-  /** The balance transaction, and with it the card fee, comes minutes or hours after the payment. */
+  /**
+   * The balance transaction, and with it the card fee, comes after the payment: within an hour, as
+   * Stripe promises (docs.stripe.com, "Asynchronous capture").
+   */
   feeLater: 0.05,
+  feeWithinMinutes: 60,
   /** Of its messages to us: overtaken by others, sent twice, and never seen. */
   late: 0.05,
   twice: 0.04,
@@ -160,10 +170,50 @@ export const PLACES: readonly (readonly [Place, number])[] = [
   [{ country: 'JP', state: null, taxBps: 1_000 }, 6],
 ];
 
-/** Two streamers of whom one invited the other (12.3). Guesses. */
+/** People who write to us. */
+export const LETTERS = {
+  /** Plan 11.2: the leads get their emails in weekly waves of 100 to 300. */
+  leadsAWeek: 200,
+  /** Guess: of 100 leads so many answer one of the two emails (E1 and E2). */
+  answer: 0.06,
+  /** What they write (11.3), of each 100. Guesses; each is drawn from the labelled set of M1b.8. */
+  replies: [
+    ['interested', 35],
+    ['sent_channel_link', 15],
+    ['question', 15],
+    ['unsubscribe', 12],
+    ['auto_reply', 10],
+    ['not_a_streamer', 8],
+    ['other', 3],
+    ['hostile', 2],
+  ],
+  /**
+   * Guess: of 100 buyers two write to support, and the assistant answers four of these five (T66:
+   * founders see only the exceptions). The fifth comes to a person.
+   */
+  support: 0.02,
+  leftByAssistant: 0.2,
+} as const;
+
+/** Two streamers of whom one invited the other (12.3). Guess. */
 export const PAIRS = {
   /** They share a home, or are one person: a network or a browser in common. */
   alike: 0.03,
-  /** Streamers who have told us where to send their money. */
-  bankDetails: 0.6,
+} as const;
+
+/** Streamers who tell us where to send their money (7.4). */
+export const PAYEES = {
+  /** Guess: so many of all streamers have done it. */
+  details: 0.6,
+  /**
+   * Guess: one in five of these does it in this month, and the others did before. Plan 15 has 15,000
+   * sales a month in Q2 and about 50,000 in Q4, so from one quarter to the next the streamers nearly
+   * double.
+   */
+  newThisMonth: 0.2,
+  /**
+   * Guess: so many of the new ones have a name like one on the sanctions lists, which a founder looks at.
+   * By this volume we are taken to have the lists (O8). Until then a founder looks up each new name.
+   */
+  likeOneListed: 0.02,
 } as const;
