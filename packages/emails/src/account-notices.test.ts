@@ -62,7 +62,11 @@ const asked: Notice<string>[] = [
 ];
 /** Somebody got in, which is nobody's decision. */
 const gotIn = BOTH.flatMap((hadAnother) =>
-  (['twitch', 'google'] as const).map((provider) => addedSignInNotice({ provider, hadAnother })),
+  (['twitch', 'google'] as const).flatMap((provider) =>
+    ([[], ['twitch'], ['google', 'twitch', 'google']] as const).map((others) =>
+      addedSignInNotice({ provider, hadAnother, others }),
+    ),
+  ),
 );
 /** Decisions, which say how to object (28). */
 const decided: Notice<string>[] = [
@@ -79,16 +83,31 @@ const decided: Notice<string>[] = [
 
 describe('a Twitch or Google account that got into somebody’s account by its address (13)', () => {
   it('is named, with what to do if it was not them', () => {
-    const { kind, subject, body } = addedSignInNotice({ provider: 'google', hadAnother: false });
+    const { kind, subject, body } = addedSignInNotice({
+      ...{ provider: 'google', hadAnother: false, others: [] },
+    });
     expect([kind, subject]).toEqual(['sign_in', 'A Google account signed in to yours']);
     expect(body).toContain('It can sign in from now on.');
     expect(body).toContain('If it wasn’t, reply to our email right away.');
     expect(body).toContain('change the password of your mailbox too');
     expect(body).not.toContain('another StreamerPay account');
+    expect(body).not.toContain('also opens');
+  });
+
+  it('names the others that open it, since one of those can be the stranger', () => {
+    const said = (others: ('twitch' | 'google')[]) =>
+      addedSignInNotice({ provider: 'twitch', hadAnother: false, others }).body;
+    const one = said(['google']);
+    expect(one).toContain('Your account also opens with a Google account.');
+    expect(one).toContain('If both are yours, there’s nothing to do. If one isn’t, reply');
+    expect(one).toContain('change the password of your mailbox too');
+    const three = said(['google', 'twitch', 'google']);
+    expect(three).toContain('also opens with a Twitch account and 2 Google accounts.');
+    expect(three).toContain('If all of these are yours, there’s nothing to do.');
   });
 
   it('says how to have back the account that it had itself', () => {
-    const { body } = addedSignInNotice({ provider: 'twitch', hadAnother: true });
+    const { body } = addedSignInNotice({ provider: 'twitch', hadAnother: true, others: [] });
     expect(body).toMatch(/It had another StreamerPay account, which was closed\./);
     expect(body).toContain('close this one in Settings and sign in with Twitch again');
     expect(body).not.toContain('It can sign in from now on');

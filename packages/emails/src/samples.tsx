@@ -630,7 +630,10 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
     {
       name: 'notice-sign-in-added',
       description: 'Notice: another Google account signed in to the streamer’s account.',
-      element: noticeSample(addedSignInNotice({ provider: 'google', hadAnother: false }), origin),
+      element: noticeSample(
+        addedSignInNotice({ provider: 'google', hadAnother: false, others: [] }),
+        origin,
+      ),
     },
     {
       name: 'confirm-came-back',

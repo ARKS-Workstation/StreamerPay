@@ -1,11 +1,14 @@
 import {
   announceNews,
   askEmailChange,
+  CAME_BACK_TEMPLATE_ID,
+  closeAccount,
   confirmEmailChange,
   creatorNotices,
   markMessageSending,
   migrate,
   pauseCreatorMail,
+  PAYOUT_DETAILS_TEMPLATE_ID,
   queueMessage,
   recipientState,
   tellAboutNews,
@@ -15,8 +18,9 @@ import {
   type Alerter,
   type TransactionalQueue,
 } from '@sp/db';
-import { generateKeyEntry, parseKeyring, readEmailChangeToken } from '@sp/domain';
-import { warningNotice } from '@sp/emails';
+import { seedPayee } from '@sp/db/test-books';
+import { generateKeyEntry, parseKeyring, readEmailChangeToken, type NoticeText } from '@sp/domain';
+import { addedSignInNotice, warningNotice } from '@sp/emails';
 import { createMailer, memoryTransport, type MemoryTransport } from '@sp/integrations';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
@@ -77,12 +81,12 @@ describe('emails about an account (Creator Terms 26.1 (d), 26.6, 34.6)', () => {
     origin: ORIGIN,
   });
   /** Tells the creator, and gives the ID of the email. */
-  const told = async (): Promise<string> => {
+  const told = async (notice: NoticeText = warning, key = 'warning:1'): Promise<string> => {
     const { id } = await app.begin((tx) =>
       tellCreator(tx, queue, {
         creatorId,
-        notice: warning,
-        key: 'warning:1',
+        notice,
+        key,
         requestId: 'req_notice',
         now: NOW,
       }),
@@ -162,6 +166,39 @@ describe('emails about an account (Creator Terms 26.1 (d), 26.6, 34.6)', () => {
     expect(await creatorNotices(app, creatorId, NOW)).toMatchObject([
       { emailedAt: NOW, undelivered: false, startedAt: NOW },
     ]);
+  });
+
+  it('goes out also when their account closes before it has, if somebody else could be behind it', async () => {
+    const added = addedSignInNotice({ provider: 'google', hadAnother: false, others: ['twitch'] });
+    const signIn = await told(added, 'sign_in_add:1');
+    // What is over with the account goes with it.
+    const over = await told();
+    const queued = (kind: 'security_notice' | 'confirm' | 'nudge', templateId: string) =>
+      app.begin(async (tx) => {
+        const about = { recipient: email, creatorId, requestId: 'req_closing' };
+        const idempotencyKey = `closing:${templateId}_${n}`;
+        return (await queueMessage(tx, queue, { ...about, kind, templateId, idempotencyKey })).id;
+      });
+    const cameBack = await queued('security_notice', CAME_BACK_TEMPLATE_ID);
+    const details = await queued('confirm', PAYOUT_DETAILS_TEMPLATE_ID);
+    const tip = await queued('nudge', 'nudge.test');
+    await seedPayee(db.sql, { sealing, accounts: sealing }, creatorId, { checked: false });
+    await db.sql`
+      UPDATE payout_profiles SET message_id = ${details} WHERE creator_id = ${creatorId}
+    `;
+    await closeAccount(app, { userId, scope: 'account', now: NOW });
+    for (const id of [signIn, cameBack, details]) {
+      expect(await sendQueuedMessage(deps(NOW), id)).toMatchObject({ status: 'sent' });
+    }
+    for (const id of [over, tip]) {
+      expect(await sendQueuedMessage(deps(NOW), id)).toEqual({ status: 'missing' });
+    }
+    expect(transport.sent.map(({ to, subject }) => [to, subject])).toEqual([
+      [email, added.subject],
+      [email, 'Your StreamerPay account is open again'],
+      [email, 'Confirm your bank details'],
+    ]);
+    expect(alerts).toEqual([]);
   });
 
   it('sends none to an address that is stopped, and the dashboard knows it', async () => {

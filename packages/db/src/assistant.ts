@@ -472,7 +472,8 @@ function refundWord(standing: RefundStanding | null): keyof typeof ASSISTANT_REF
     case 'open':
       return standing.answer;
     case 'with_buyer':
-      if (standing.answer === 'review') return 'with_us';
+      // After a founder's no nothing waits, and nobody looks before they ask again.
+      if (standing.answer === 'review') return standing.waits ? 'with_us' : 'review';
       return standing.answer === 'refund' ? 'asked' : 'asked_sync';
     case 'over':
       return standing.why;

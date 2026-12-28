@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { generateKeyEntry, parseKeyring } from '@sp/domain';
+import { generateKeyEntry, normalizeEmail, parseKeyring } from '@sp/domain';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -1012,6 +1012,123 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       expect(await told(quiet.creatorId)).toMatchObject({
         ...{ after: { address: 'forgotten' }, recipient: null },
       });
+    });
+
+    it('is told to the address before also when it closes again before that email went out', async () => {
+      const queue = async () => ({ send: async () => 'job' });
+      const mail = {
+        ...{ queue, requestId: 'req_haste' },
+        added: () => ({ kind: 'sign_in' as const, subject: 'Somebody signed in', body: 'By it.' }),
+      };
+      const f = await seedPaidOrder(db.sql, 'in_haste');
+      const userId = await owner(f.creatorId);
+      const person = { ...twitch('in_haste'), channel: null, now: day(2) };
+      await insert('oauth_identities', {
+        ...{ user_id: userId, provider: 'twitch', provider_subject: person.subject, scopes: [] },
+      });
+      await sell(f);
+      await close(userId);
+      const before = await address(userId);
+      const back = await signInCreator(app, person, mail);
+      expect(back).toMatchObject({ creatorId: f.creatorId, reopened: true });
+      // Another account signs in as well, a tip of ours waits, and one email was given up.
+      const google = { ...person, provider: 'google' as const, subject: 'g-haste' };
+      await signInCreator(app, google, mail);
+      await insert('messages', {
+        ...{ creator_id: f.creatorId, recipient: person.email, kind: 'nudge' },
+        ...{ template_id: 'invite-ask', idempotency_key: 'nudge:haste' },
+      });
+      const mails = async () => {
+        const rows = await db.sql<{ id: string; to: string; template: string }[]>`
+          SELECT id, recipient AS to, template_id AS template FROM messages
+          WHERE creator_id = ${f.creatorId} ORDER BY id
+        `;
+        return rows.map((row) => ({ ...row }));
+      };
+      await insert('messages', {
+        ...{ creator_id: f.creatorId, recipient: person.email, kind: 'service' },
+        ...{ template_id: 'account.came_back', idempotency_key: 'came_back:haste' },
+        ...{ cancelled_at: day(2), cancel_reason: 'refused' },
+      });
+      const [cameBack, notice, tip, givenUp] = await mails();
+      expect([cameBack, notice, tip, givenUp]).toMatchObject([
+        { to: before, template: 'account.came_back' },
+        { to: person.email, template: 'account.notice' },
+        { template: 'invite-ask' },
+        { to: person.email, template: 'account.came_back' },
+      ]);
+
+      // What tells them of it goes out, whatever happens to the account; what we start ourselves does not.
+      await close(back.userId, 'account', day(2));
+      expect(await mails()).toEqual([cameBack, notice]);
+      const again = await signInCreator(app, { ...person, now: day(3) }, mail);
+      expect(again).toMatchObject({ creatorId: f.creatorId, reopened: true });
+      expect(await mails()).toEqual([cameBack, notice]);
+      expect(
+        await db.sql`
+        SELECT emailed_at, undelivered FROM account_notices WHERE message_id = ${notice?.id ?? ''}
+      `,
+      ).toEqual([{ emailed_at: null, undelivered: false }]);
+
+      // Once they went, they go with the account like any other.
+      await db.sql`
+        UPDATE messages SET sent_at = ${day(3)}, provider_id = 'sent-' || id
+        WHERE creator_id = ${f.creatorId}
+      `;
+      await close(again.userId, 'account', day(4));
+      expect(await mails()).toEqual([]);
+      expect(
+        await db.sql`
+        SELECT emailed_at, undelivered FROM account_notices
+        WHERE creator_id = ${f.creatorId} AND subject = 'Somebody signed in'
+      `,
+      ).toEqual([{ emailed_at: day(3), undelivered: false }]);
+      // A notice whose email is gone by now keeps nothing else here.
+      const last = await signInCreator(app, { ...person, now: day(5) });
+      await insert('messages', {
+        ...{ creator_id: f.creatorId, recipient: person.email, kind: 'nudge' },
+        ...{ template_id: 'invite-ask', idempotency_key: 'nudge:haste-2' },
+      });
+      await close(last.userId, 'account', day(6));
+      expect(await mails()).toEqual([]);
+    });
+
+    it('is told to that address when the new one only looks like it', async () => {
+      const queue = async () => ({ send: async () => 'job' });
+      const mail = {
+        ...{ queue, requestId: 'req_tag' },
+        added: (): never => {
+          throw new Error('no sign-in was added');
+        },
+      };
+      /** Closed at `from` with money on its way, and back at `to`: who heard of it, and what was logged. */
+      const moves = async (seed: string, from: string, to: string) => {
+        const f = await seedPaidOrder(db.sql, seed);
+        const userId = await owner(f.creatorId);
+        await db.sql`UPDATE users SET email = ${from}, email_normalized = ${normalizeEmail(from)}
+          WHERE id = ${userId}`;
+        const person = { ...twitch(seed), email: to, channel: null, now: day(2) };
+        await insert('oauth_identities', {
+          ...{ user_id: userId, provider: 'twitch', provider_subject: person.subject, scopes: [] },
+        });
+        await sell(f);
+        await close(userId);
+        await signInCreator(app, person, mail);
+        const [row] = await db.sql<{ logged: string; heard: string | null }[]>`
+          SELECT a.after->>'address' AS logged, m.recipient AS heard
+          FROM audit_log a LEFT JOIN messages m
+            ON m.creator_id = ${f.creatorId} AND m.template_id = 'account.came_back'
+          WHERE a.entity = ${`creator:${f.creatorId}`} AND a.action = 'creator.come_back'
+        `;
+        return [row?.logged, row?.heard];
+      };
+      // At most hosts a "+" is a letter like any other, so this can be somebody else's mailbox.
+      expect(await moves('with_tag', 'rosa@stream.test', 'rosa+x@stream.test')).toEqual([
+        ...['other', 'rosa@stream.test'],
+      ]);
+      expect(await moves('at_gmail', 'rosa.b@gmail.com', 'RosaB+x@googlemail.com')).toEqual([
+        ...['same', null],
+      ]);
     });
 
     it('gives the share of a sale by somebody they invited to who earned it, and to nobody twice', async () => {

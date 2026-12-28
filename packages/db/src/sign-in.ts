@@ -5,6 +5,7 @@ import {
   normalizeEmail,
   canonicalEmail,
   readTwitchLogin,
+  sameMailbox,
   type NoticeText,
 } from '@sp/domain';
 import type postgres from 'postgres';
@@ -34,9 +35,11 @@ export interface ProvedChannel {
   avatarUrl?: string | null;
 }
 
+type Provider = 'twitch' | 'google';
+
 /** A person back from a platform's sign-in, with what the platform proved about them. */
 export interface PlatformSignIn {
-  provider: 'twitch' | 'google';
+  provider: Provider;
   /** The platform's stable ID for the account. */
   subject: string;
   /** The account's verified address. */
@@ -62,8 +65,12 @@ export interface SignInMail {
   /** Asked for only when there is something to tell. */
   queue: () => Promise<TransactionalQueue>;
   requestId: string;
-  /** The notice about another Twitch or Google account. */
-  added: (news: { provider: 'twitch' | 'google'; hadAnother: boolean }) => NoticeText;
+  /** The notice about another Twitch or Google account. `others` can sign in there already. */
+  added: (news: {
+    provider: Provider;
+    hadAnother: boolean;
+    others: readonly Provider[];
+  }) => NoticeText;
 }
 
 /** The email about an account that came back, as the worker knows it (`messages.template_id`). */
@@ -223,7 +230,8 @@ export async function signInKnown(
   });
 }
 
-type PlatformIdentity = Pick<PlatformSignIn, 'provider' | 'subject' | 'scopes'>;
+type PlatformAccount = Pick<PlatformSignIn, 'provider' | 'subject'>;
+type PlatformIdentity = PlatformAccount & Pick<PlatformSignIn, 'scopes'>;
 
 /** What they allow us now. An identity that is still a closed account's keeps nothing. */
 const keepScopes = (
@@ -295,7 +303,8 @@ const addIdentity = (tx: postgres.TransactionSql, userId: string, input: Platfor
  * bank details that follow are looked at (`aboutToWatch` in `payout-details.ts`). The owner hears of each
  * of them once in 30 days, by email and on their dashboard: whoever did it may have their mailbox.
  *
- * Nobody hears of the one that they signed up with: there is no streamer's account yet at that moment.
+ * Nobody hears of the one that the streamer's account was made with: there is nobody else to tell yet.
+ * That one can be the stranger, so the notice about the next one names all that open the account.
  */
 async function noteAddedSignIn(
   tx: postgres.TransactionSql,
@@ -305,8 +314,13 @@ async function noteAddedSignIn(
   /** It had another streamer's account with us, which its owner closed and can have back. */
   { hadAnother = false }: { hadAnother?: boolean } = {},
 ): Promise<void> {
-  const [streamer] = await tx<{ creatorId: string; identity: string; told: boolean }[]>`
-    SELECT c.id AS "creatorId", i.id AS identity, EXISTS (
+  const [streamer] = await tx<
+    { creatorId: string; identity: string; others: Provider[]; told: boolean }[]
+  >`
+    SELECT c.id AS "creatorId", i.id AS identity, ARRAY(
+      SELECT o.provider FROM oauth_identities o
+      WHERE o.user_id = c.user_id AND o.id <> i.id ORDER BY o.created_at, o.id
+    ) AS others, EXISTS (
       SELECT FROM audit_log a
       WHERE a.entity = 'creator:' || c.id AND a.action = 'creator.sign_in_add'
         AND a.after->>'identity' = i.id::text
@@ -317,7 +331,7 @@ async function noteAddedSignIn(
       AND i.provider = ${provider} AND i.provider_subject = ${subject}
   `;
   if (!streamer) return;
-  const { creatorId, identity, told } = streamer;
+  const { creatorId, identity, others, told } = streamer;
   await writeAudit(
     tx,
     {
@@ -331,11 +345,35 @@ async function noteAddedSignIn(
   if (!mail || told) return;
   await tellCreator(tx, await mail.queue(), {
     creatorId,
-    notice: mail.added({ provider, hadAnother }),
+    notice: mail.added({ provider, hadAnother, others }),
     key: `sign_in_add:${identity}:${now.getTime()}`,
     requestId: mail.requestId,
     now,
   });
+}
+
+/** The Twitch and Google accounts that can sign in to an account, the first one first. */
+const signInsOf = (tx: postgres.TransactionSql, userId: string) => tx<PlatformAccount[]>`
+  SELECT provider, provider_subject AS subject FROM oauth_identities
+  WHERE user_id = ${userId} ORDER BY created_at, id
+`;
+
+/**
+ * Those that could sign in to it before it was a streamer's, or while that side of it was closed: they
+ * got in on a page for players, and there was no streamer to tell (`signInKnown`). From this sign-in on
+ * they open the dashboard, so each of them is noted as one that was added with it.
+ */
+async function noteEarlierSignIns(
+  tx: postgres.TransactionSql,
+  userId: string,
+  earlier: readonly PlatformAccount[],
+  { provider, subject, now }: PlatformAccount & Pick<PlatformSignIn, 'now'>,
+  mail: SignInMail | null,
+): Promise<void> {
+  for (const one of earlier) {
+    if (one.provider === provider && one.subject === subject) continue;
+    await noteAddedSignIn(tx, userId, { ...one, now }, mail);
+  }
 }
 
 /**
@@ -354,7 +392,8 @@ async function noteReturn(
   const at = (id: string) => people.find((person) => person.id === id)?.email ?? null;
   // Forgotten by now, unless money waited for them while the account was closed.
   const [before, after] = [at(from), at(to)];
-  const same = before && after && normalizeEmail(before) === normalizeEmail(after);
+  // One that only looks like the other is another person's mailbox at some providers.
+  const same = before !== null && after !== null && sameMailbox(before, after);
   const address = before === null ? 'forgotten' : same ? 'same' : 'other';
   const entity = `creator:${creatorId}`;
   const action = 'creator.come_back';
@@ -429,8 +468,11 @@ async function findOrMakeCreator(
   // Nothing is kept of someone who cannot join: the user made above goes with the transaction.
   if (!input.signupsOpen) throw new SignupsClosedError();
   if (closed) {
+    // Read before those of the closed account come along, which its owner knows.
+    const earlier = await signInsOf(tx, userId);
     await reopenCreator(tx, { ...closed, to: userId, now: input.now });
     await noteReturn(tx, { ...closed, to: userId, now: input.now }, mail);
+    await noteEarlierSignIns(tx, userId, earlier, input, mail);
     return { ...had(closed.creatorId), reopened: true };
   }
   // The handle as the code is made: the channel name and a free variant, or a neutral one.
@@ -443,7 +485,11 @@ async function findOrMakeCreator(
       ON CONFLICT DO NOTHING
       RETURNING id
     `;
-    if (row) return { creatorId: row.id, newCreator: true, reopened: false };
+    if (row) {
+      // Read once the streamer's account is there: whoever adds one at this moment finds it.
+      await noteEarlierSignIns(tx, userId, await signInsOf(tx, userId), input, mail);
+      return { creatorId: row.id, newCreator: true, reopened: false };
+    }
     const raced = await find();
     if (raced) return had(raced);
     tries += 1;

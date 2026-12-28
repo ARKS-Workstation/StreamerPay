@@ -85,7 +85,9 @@ const cutOff = (now: Date) => new Date(now.getTime() - CLOSED_ACCOUNT_DAYS * 86_
  * watching them stored, their settings and overlay links, what founders noted about them, what was
  * taken off their page, the emails to them and from them, their record from the form, and where their
  * dashboard was opened from.
- * `before` is null at the closing itself (`forget_closed_creator`, migration 0102).
+ * `before` is null at the closing itself (`forget_closed_creator`, migration 0102). Two kinds of email
+ * outlast it (0295): one that has not gone yet and tells the owner of a sign-in or a hold, and the one
+ * from which the days are counted until their first bank details count.
  */
 async function forgetStreamer(
   tx: postgres.TransactionSql,
@@ -681,6 +683,7 @@ const leftBehind = (sql: Sql, before: Date) => sql`
     EXISTS (
       SELECT FROM messages m
       WHERE m.creator_id = c.id AND coalesce(m.sent_at, m.cancelled_at) < ${before}
+        AND NOT first_details_wait_for(m.id)
     )
     OR EXISTS (
       SELECT FROM inbound_replies r

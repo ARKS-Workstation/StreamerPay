@@ -28,7 +28,7 @@ import { seedSale } from './money-fixtures';
 import { personOf } from './people';
 import { personHistory } from './person-history';
 import { QUEUE_KINDS, type EvidenceSection, type LetterToSend } from './queue-kinds';
-import { askForRefund } from './refund-requests';
+import { askForRefund, refundStanding, requestReview } from './refund-requests';
 import { storeReply, type IncomingReply } from './replies';
 import { forgetSupport } from './forgetting';
 import { shownBalances } from './shown-money';
@@ -409,6 +409,46 @@ describe('buyer support (M2.28)', () => {
         'Refund asked for': day(-2).toISOString(),
         'Refund by the rules': 'Yes: in time, and never activated',
       });
+    });
+
+    it('goes by the day that counts in the buyer’s library, also after a founder’s no', async () => {
+      const maya = await buyer({ at: day(-16) });
+      const words = { path: 'legal_rights', message: 'Please.', withDetails: false } as const;
+      const ask = (now: Date) => requestReview(app, { ...maya, ...words }, now);
+      const refuse = async (now: Date) => {
+        const asked = (await openQueueItems(app)).items.find(({ evidence }) =>
+          JSON.stringify(evidence).includes(maya.orderId),
+        );
+        await decideQueueItem(app, asked?.id ?? '', {
+          ...{ founderId: ada, decision: 'decline', reason: 'It starts here.', now },
+        });
+      };
+      // Asked for and turned down on day 13, and today is day 16.
+      await ask(day(-3));
+      await refuse(day(-3));
+      const { item } = await waiting(maya);
+      const goesOn = {
+        'Refund asked for': day(-3).toISOString(),
+        'Refund by the rules': 'Yes: in time, and never activated',
+      };
+      const read = async (now = NOW) => rowsOf(await reads(item, null, now), 'The order');
+      expect(await read()).toMatchObject({
+        ...{ ...goesOn, 'Refund declined': day(-3).toISOString() },
+      });
+      expect(await refundStanding(app, { ...maya, timeZone: null }, NOW)).toMatchObject({
+        ...{ stands: 'with_buyer', askedAt: day(-3), answer: 'refund' },
+      });
+      // While another request of theirs is with a person, the first day counts as well.
+      await ask(NOW);
+      expect(await read()).toMatchObject(goesOn);
+      await refuse(NOW);
+      expect(await read()).toMatchObject({ ...goesOn, 'Refund declined': NOW.toISOString() });
+
+      // A week after the first, only that they were turned down is left.
+      const later = await read(day(4.1));
+      expect(later).toMatchObject({ 'Refund by the rules': 'No: too late' });
+      expect(later).not.toHaveProperty('Refund asked for');
+      expect(later).toHaveProperty('Refund declined');
     });
 
     it('has crash logs and system details only while they let us, and for 90 days', async () => {

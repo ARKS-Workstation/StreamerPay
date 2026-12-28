@@ -747,7 +747,8 @@ export async function settlePayoutDetails(sql: postgres.Sql, now: Date): Promise
 /**
  * First details whose link nobody has opened (16.9). They count 7 days after the email with it went out:
  * its reader had that long to say that they are not theirs. If it came back or never could go, nobody was
- * told, so the payouts wait until a founder knows whose details these are.
+ * told, so the payouts wait until a founder knows whose details these are. That email outlasts the account
+ * if it closes meanwhile (`first_details_wait_for`), so a last payout waits no longer than any other.
  */
 async function countFirstDetails(sql: postgres.Sql, now: Date): Promise<boolean> {
   const waiting = await sql<{ id: string; creatorId: string; lost: boolean }[]>`

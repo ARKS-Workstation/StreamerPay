@@ -11,6 +11,7 @@ import {
   signInKnown,
   SignupsClosedError,
   type PlatformSignIn,
+  type SignInMail,
 } from './sign-in';
 import { moveCodeAway, useMigratedDatabase } from './test-helpers';
 
@@ -235,29 +236,35 @@ describe('signing a creator in from a platform', () => {
     });
   });
 
-  it('tells a streamer when an account that we did not know can sign in to theirs', async () => {
+  /** What a sign-in has us tell somebody, and the emails that it queued. */
+  const listening = () => {
     const jobs: string[] = [];
-    const mail = {
+    const mail: SignInMail = {
       queue: async () => ({
-        send: async (_name: string, { payload }: { payload: object }) => {
+        send: async (_name, { payload }) => {
           jobs.push((payload as { messageId: string }).messageId);
           return 'job';
         },
       }),
       requestId: 'req_added',
-      added: ({ provider, hadAnother }: { provider: string; hadAnother: boolean }) => ({
-        kind: 'sign_in' as const,
+      added: ({ provider, hadAnother, others }) => ({
+        kind: 'sign_in',
         subject: `A ${provider} account signed in`,
-        body: hadAnother ? 'It had another account.' : 'We did not know it.',
+        body: `${hadAnother ? 'It had another account.' : 'We did not know it.'} Beside ${others.join(', ')}.`,
       }),
     };
-    const added = (creatorId: string) => db.sql`
-      SELECT actor, after->>'provider' AS provider, at FROM audit_log
-      WHERE entity = ${`creator:${creatorId}`} AND action = 'creator.sign_in_add' ORDER BY id
-    `;
-    const told = (creatorId: string) => db.sql`
-      SELECT subject, body FROM account_notices WHERE creator_id = ${creatorId} ORDER BY created_at, id
-    `;
+    return { jobs, mail };
+  };
+  const added = (creatorId: string) => db.sql`
+    SELECT actor, after->>'provider' AS provider, at FROM audit_log
+    WHERE entity = ${`creator:${creatorId}`} AND action = 'creator.sign_in_add' ORDER BY id
+  `;
+  const told = (creatorId: string) => db.sql`
+    SELECT subject, body FROM account_notices WHERE creator_id = ${creatorId} ORDER BY created_at, id
+  `;
+
+  it('tells a streamer when an account that we did not know can sign in to theirs', async () => {
+    const { jobs, mail } = listening();
     const input = twitch();
     const made = await signInCreator(app, input, mail);
     // The account that they sign up with is nothing to tell of.
@@ -275,7 +282,7 @@ describe('signing a creator in from a platform', () => {
     ]);
     // On their dashboard as well: whoever did it may be reading their emails.
     expect(await told(made.creatorId)).toEqual([
-      { subject: 'A google account signed in', body: 'We did not know it.' },
+      { subject: 'A google account signed in', body: 'We did not know it. Beside twitch.' },
     ]);
     expect(jobs).toHaveLength(1);
     const [message] = await db.sql`
@@ -310,7 +317,8 @@ describe('signing a creator in from a platform', () => {
     }
     expect([(await added(made.creatorId)).length, jobs.length]).toEqual([5, 3]);
     expect((await told(made.creatorId)).at(-1)).toEqual({
-      ...{ subject: 'A twitch account signed in', body: 'It had another account.' },
+      ...{ subject: 'A twitch account signed in' },
+      body: 'It had another account. Beside twitch, google, twitch.',
     });
     // Not for one that nobody has used for a month: then it is news once more.
     await signInCreator(app, at(62), mail);
@@ -318,6 +326,98 @@ describe('signing a creator in from a platform', () => {
     // The page that makes no accounts knows it as well.
     expect(await signInKnown(app, at(63), mail)).toEqual({ userId: made.userId });
     expect([(await added(made.creatorId)).length, jobs.length]).toEqual([7, 4]);
+  });
+
+  describe('that another account could sign in to before it was a streamer’s', () => {
+    const on = (days: number) => new Date(NOW.getTime() + days * 86_400_000);
+    const google = (email: string, days: number) =>
+      twitch({ provider: 'google', channel: null, email, now: on(days) });
+    const buyer = async (email: string) => {
+      const [user] = await db.sql<{ id: string }[]>`
+        INSERT INTO users (email, email_normalized) VALUES (${email}, ${email}) RETURNING id
+      `;
+      return user?.id ?? '';
+    };
+
+    it('tells them of it as they join', async () => {
+      const { jobs, mail } = listening();
+      const person = twitch({ email: 'plays.first@example.com', now: on(40) });
+      const userId = await buyer(person.email);
+      // On a page for players, where nobody is told of it: there is no streamer yet.
+      const earlier = google(person.email, 0);
+      expect(await signInKnown(app, earlier, mail)).toEqual({ userId });
+      const made = await signInCreator(app, person, mail);
+      expect(made).toMatchObject({ userId, newCreator: true });
+      // From now on it opens their dashboard. Of the one that they join with there is nothing to tell.
+      expect(await added(made.creatorId)).toEqual([
+        { actor: 'system:sign-in', provider: 'google', at: on(40) },
+      ]);
+      expect(await told(made.creatorId)).toEqual([
+        { subject: 'A google account signed in', body: 'We did not know it. Beside twitch.' },
+      ]);
+      const [message] = await db.sql`SELECT recipient FROM messages WHERE id = ${jobs[0] ?? ''}`;
+      expect([message?.recipient, jobs.length]).toEqual([person.email, 1]);
+
+      await signInCreator(app, { ...person, now: on(41) }, mail);
+      await signInCreator(app, { ...earlier, now: on(41) }, mail);
+      expect([(await added(made.creatorId)).length, jobs.length]).toEqual([1, 1]);
+    });
+
+    it('tells nobody of the one that they always had, whichever way they join', async () => {
+      const { jobs, mail } = listening();
+      const person = google('same.google@example.com', 0);
+      await buyer(person.email);
+      await signInKnown(app, person, mail);
+      const made = await signInCreator(app, { ...person, now: on(1) }, mail);
+      expect(made).toMatchObject({ newCreator: true });
+      expect([await added(made.creatorId), jobs]).toEqual([[], []]);
+    });
+
+    it('names it to them also when the account was made with it', async () => {
+      const { mail } = listening();
+      const stranger = google('joined.before@example.com', 0);
+      const { creatorId } = await signInCreator(app, stranger, mail);
+      const person = twitch({ email: stranger.email, now: on(1) });
+      expect(await signInCreator(app, person, mail)).toMatchObject({ creatorId });
+      expect(await told(creatorId)).toEqual([
+        { subject: 'A twitch account signed in', body: 'We did not know it. Beside google.' },
+      ]);
+    });
+
+    it('tells them as they come back to an account that they had closed, and only of the new one', async () => {
+      const { jobs, mail } = listening();
+      const person = twitch({ email: 'kept.games@example.com' });
+      const own = google(person.email, 1);
+      const made = await signInCreator(app, person, mail);
+      await signInCreator(app, own, mail);
+      expect([(await added(made.creatorId)).length, jobs.length]).toEqual([1, 1]);
+      // They keep their games, so the address still opens an account while the streamer's side is closed.
+      await db.sql`
+        INSERT INTO entitlements (user_id, game_id, kind)
+        SELECT ${made.userId}, id, 'review' FROM games WHERE slug = 'horror'
+      `;
+      await closeAccount(app, { userId: made.userId, scope: 'creator', now: on(2) });
+      const meanwhile = google(person.email, 3);
+      expect(await signInKnown(app, meanwhile, mail)).toEqual({ userId: made.userId });
+
+      const back = await signInCreator(app, { ...person, now: on(50) }, mail);
+      expect(back).toMatchObject({ userId: made.userId, reopened: true });
+      const identity = async ({ subject }: PlatformSignIn) => {
+        const [row] = await db.sql`
+          SELECT id FROM oauth_identities WHERE provider = 'google' AND provider_subject = ${subject}
+        `;
+        return String(row?.id);
+      };
+      const noted = await db.sql`
+        SELECT after->>'identity' AS identity, at FROM audit_log
+        WHERE entity = ${`creator:${made.creatorId}`} AND action = 'creator.sign_in_add' ORDER BY id
+      `;
+      expect(noted).toEqual([
+        { identity: await identity(own), at: on(1) },
+        { identity: await identity(meanwhile), at: on(50) },
+      ]);
+      expect([(await told(made.creatorId)).length, jobs.length]).toEqual([2, 2]);
+    });
   });
 
   it('keeps one account per person: a buyer with the same address becomes the creator', async () => {

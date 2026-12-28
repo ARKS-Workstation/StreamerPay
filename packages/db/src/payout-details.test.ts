@@ -13,6 +13,8 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { payableLines } from './balances';
+import { closeAccount, emptyClosedCreators } from './closing';
+import { closeSecondAccount } from './creator-access';
 import { seedOrder } from './fixtures';
 import { decideQueueItem, liveEvidence } from './founder-queue';
 import type { TransactionalQueue } from './messages';
@@ -28,6 +30,7 @@ import {
   settlePayoutDetails,
   tellHeldPayees,
 } from './payout-details';
+import { signInCreator, signInKnown } from './sign-in';
 import { books, type Streamer } from './test-books';
 import { atOnce, useMigratedDatabase } from './test-helpers';
 
@@ -416,6 +419,168 @@ describe('payout details as a streamer gives them (plan 7.4, P10; Creator Terms 
       await settlePayoutDetails(app, now);
       expect((await shown(bounced)).current?.state).toBe('held');
       expect((await shown(left)).current?.state).toBe('ready');
+    });
+
+    describe('of somebody who closes their account meanwhile (30.5)', () => {
+      const close = (by: Streamer) =>
+        closeAccount(app, { userId: by.userId, scope: 'account', now });
+      /** The Twitch account that they signed up with, as it signs in. */
+      const twitchOf = async (by: Streamer, email?: string) => {
+        const subject = `t-${by.creatorId}`;
+        await db.sql`
+          INSERT INTO oauth_identities (user_id, provider, provider_subject, scopes)
+          VALUES (${by.userId}, 'twitch', ${subject}, '{}')
+        `;
+        const person = { email: email ?? (await addressOf(by)), scopes: [], channel: null };
+        return () =>
+          signInCreator(app, {
+            ...{ ...person, provider: 'twitch', subject, now },
+            ...{ lead: null, inviterId: null, signupsOpen: true },
+          });
+      };
+      const given = async () => {
+        const by = await earner();
+        jobs = [];
+        await save(by);
+        return { by, message: jobs[0] ?? '' };
+      };
+      const minutesOn = (minutes: number) => {
+        now = new Date(now.getTime() + minutes * 60_000);
+      };
+      const bounced = (message: string) => db.sql`
+        INSERT INTO email_harm (provider_id, reason, at)
+        VALUES (${`resend_${message}`}, 'bounce', ${now})
+      `;
+
+      it('count 7 days after our email all the same, and the last payout goes out', async () => {
+        const { by, message } = await given();
+        await sent(message);
+        now = daysOn(1);
+        await close(by);
+        minutesOn(5);
+        await settlePayoutDetails(app, now);
+        // Our email arrived: there is nothing to tell them, and nothing for a founder to end.
+        await tellHeldPayees(app, queue, { notice: heldNotice, requestId: 'r', now });
+        expect([await holdsOf(by), await notices(by)]).toEqual([[], []]);
+        now = new Date(daysOn(7).getTime() - 1);
+        await settlePayoutDetails(app, now);
+        expect(await drafted(by)).toBeNull();
+        now = daysOn(7);
+        expect(await settlePayoutDetails(app, now)).toBe(true);
+        expect(await drafted(by)).toBe(3000n);
+
+        // The email goes with the rest that had to wait, and not before the details count.
+        const forget = (days: number) =>
+          emptyClosedCreators(app, { before: daysOn(days - 25), now: daysOn(days), limit: 100 });
+        expect(await forget(24.9)).toBe(0);
+        expect(await forget(25.1)).toBe(1);
+        expect(await email(message)).toBeUndefined();
+      });
+
+      it('count from when it went out, if it had not when they closed it', async () => {
+        const { by, message: replaced } = await given();
+        await sent(replaced);
+        jobs = [];
+        await save(by, { bank: by.german });
+        const [message = ''] = jobs;
+        await close(by);
+        // The link of the first email leads nowhere any more, so that one goes with the account.
+        expect([await email(replaced), await email(message)]).toMatchObject([
+          undefined,
+          { template: 'payout.details_confirm' },
+        ]);
+        minutesOn(5);
+        await settlePayoutDetails(app, now);
+        expect(await holdsOf(by)).toEqual([]);
+        now = daysOn(2);
+        await sent(message);
+        now = daysOn(8);
+        await settlePayoutDetails(app, now);
+        expect((await versions(by)).at(-1)).toMatchObject({ verifiedAt: null });
+        now = daysOn(9);
+        await settlePayoutDetails(app, now);
+        expect((await versions(by)).at(-1)).toMatchObject({ verifiedAt: daysOn(9) });
+      });
+
+      it('say so when they come back, and the link still works', async () => {
+        const { by, message } = await given();
+        const signIn = await twitchOf(by);
+        await sent(message);
+        now = daysOn(1);
+        await close(by);
+        now = daysOn(2);
+        expect(await signIn()).toMatchObject({ creatorId: by.creatorId, reopened: true });
+        expect((await shown(by)).current).toMatchObject({
+          ...{ state: 'unconfirmed', countsFrom: daysOn(7) },
+        });
+        expect((await link(message, by))?.state).toBe('waiting');
+        // Then it is a case of 16.9 (a): 7 days, and a founder has a look.
+        expect(await confirm(message, by)).toBe('done');
+        expect(await watched(by)).toEqual([[1, 'came_back']]);
+        expect((await shown(by)).current).toMatchObject({ heldUntil: daysOn(9) });
+      });
+
+      it('wait for a founder when it bounced, also after the closing, and on another address', async () => {
+        const [closed, back] = [await given(), await given()];
+        const signIn = await twitchOf(back.by, 'another.address@stream.test');
+        for (const { by, message } of [closed, back]) {
+          await sent(message);
+          await close(by);
+          await bounced(message);
+        }
+        minutesOn(5);
+        expect(await signIn()).toMatchObject({ reopened: true });
+        await settlePayoutDetails(app, now);
+        for (const { by } of [closed, back]) {
+          expect(await holdsOf(by)).toMatchObject([{ reason: 'details_check', urgent: true }]);
+        }
+        // For as long as nobody has decided, and the job finds nothing to do for them every day.
+        now = daysOn(40);
+        await settlePayoutDetails(app, now);
+        expect(await versions(closed.by)).toMatchObject([{ verifiedAt: null }]);
+        const old = { before: daysOn(15), now, limit: 100 };
+        await emptyClosedCreators(app, old);
+        expect(await emptyClosedCreators(app, old)).toBe(0);
+        const [held] = await holdsOf(closed.by);
+        await decide(held?.id, 'end', 'She told us on her stream that they are hers');
+        expect(await versions(closed.by)).toMatchObject([{ verifiedAt: now }]);
+        expect(await emptyClosedCreators(app, old)).toBe(1);
+      });
+
+      it('hold their payout as before, and tell them of it although the account is closed', async () => {
+        const { by, message } = await given();
+        await sent(message);
+        await signedInBy(by, 'google', now);
+        await confirm(message, by);
+        // Whoever opened the link closes the account before our notice about it has gone.
+        const [, notice = ''] = jobs;
+        await close(by);
+        expect(await email(message)).toBeUndefined();
+        expect(await email(notice)).toMatchObject({ template: 'account.notice' });
+        now = new Date(daysOn(7).getTime() - 1);
+        await settlePayoutDetails(app, now);
+        expect(await payable(by)).toBe(0n);
+        now = daysOn(7);
+        await settlePayoutDetails(app, now);
+        expect(await payable(by)).toBe(3000n);
+      });
+
+      it('also those of a second account that a founder closes', async () => {
+        const [stays, { by, message }] = [await earner(), await given()];
+        await sent(message);
+        await closeSecondAccount(app, queue, {
+          ...{ creatorId: stays.creatorId, secondId: by.creatorId, founderId },
+          ...{ reason: 'They wrote from both', requestId: 'r', now },
+          notices: () => ({
+            stays: { kind: 'sign_in', subject: 'One account', body: 'This one.' },
+            closes: { kind: 'closing', subject: 'Closed', body: 'Not this one.' },
+          }),
+        });
+        now = daysOn(7);
+        await settlePayoutDetails(app, now);
+        expect(await holdsOf(by)).toEqual([]);
+        expect(await drafted(by)).toBe(3000n);
+      });
     });
 
     it('can be given once more before anybody opened the link, which then leads nowhere', async () => {
@@ -807,6 +972,36 @@ describe('payout details as a streamer gives them (plan 7.4, P10; Creator Terms 
       expect(await notices(by)).toMatchObject([{ body: 'Since 2027-03-01. First.' }]);
       expect((await audited(by)).at(-1)?.after).toMatchObject({ watched: ['new_sign_in'] });
 
+      now = daysOn(7);
+      await settlePayoutDetails(app, now);
+      expect(await payable(by)).toBe(3000n);
+    });
+
+    it('knows an account that could sign in before there was a streamer’s account', async () => {
+      const email = 'player.first@stream.test';
+      await db.sql`INSERT INTO users (email, email_normalized) VALUES (${email}, ${email})`;
+      const google = {
+        ...({ provider: 'google', subject: 'g-before', email, scopes: [], channel: null } as const),
+        ...{ lead: null, inviterId: null, signupsOpen: true, now: daysOn(-20) },
+      };
+      expect(await signInKnown(app, google)).not.toBeNull();
+      const joined = await signInCreator(app, {
+        ...{ ...google, provider: 'twitch', subject: 't-after', now: daysOn(-10) },
+        channel: {
+          ...{ platform: 'twitch', platformChannelId: 't-after', name: 'playerfirst' },
+          displayName: 'PlayerFirst',
+        },
+      });
+      expect(joined).toMatchObject({ newCreator: true });
+      const by = withAccounts({ ...joined, code: joined.code ?? '' });
+      await book.enoughSales(by, 1000n);
+      // It is their account that it opens, and it has the mailbox too.
+      expect(await signInCreator(app, { ...google, now })).toMatchObject({
+        ...{ creatorId: by.creatorId, newIdentity: false },
+      });
+      await giveAndConfirm(by);
+      expect(await watched(by)).toEqual([[1, 'new_sign_in']]);
+      expect([await payable(by), await drafted(by)]).toEqual([0n, null]);
       now = daysOn(7);
       await settlePayoutDetails(app, now);
       expect(await payable(by)).toBe(3000n);

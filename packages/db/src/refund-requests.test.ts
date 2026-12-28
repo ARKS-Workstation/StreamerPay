@@ -26,7 +26,7 @@ import {
   requestReview,
 } from './refund-requests';
 import { refundByItself } from './refunds';
-import { atOnce, useMigratedDatabase } from './test-helpers';
+import { atOnce, someoneWaits, useMigratedDatabase } from './test-helpers';
 
 /** Asking for a refund (plan 6.6, Refund Policy 3 to 8) on a real database, as the app role. */
 
@@ -144,6 +144,7 @@ describe('asking for a refund', () => {
       askedAt: now,
       until: after(24 + 7 * 24),
       answer: 'refund',
+      waits: true,
     });
 
     expect(await confirm(order, after(25))).toMatchObject({
@@ -351,6 +352,67 @@ describe('asking for a refund', () => {
     expect(await rows(player)).toMatchObject([{ status: 'canceled' }]);
   });
 
+  it('takes none for an account that is being deleted: nothing says any more how it was played', async () => {
+    const settledAndPlayed = async () => {
+      const order = await bought();
+      await online(await played(order, 300), after(24));
+      // Its sale is in the ledger, so what the game told us goes with the account.
+      await db.sql.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          INSERT INTO ledger_entry_groups (idempotency_key, kind, order_id)
+          VALUES (${`alloc:${order.orderId}`}, 'sale', ${order.orderId})
+        `;
+      });
+      expect(await ask(order, after(24))).toMatchObject({ why: 'played_too_long' });
+      return order;
+    };
+    const words = { path: 'legal_rights', message: 'Now.', withDetails: false } as const;
+    for (const request of [
+      (order: Bought) => ask(order, after(25)),
+      (order: Bought) => confirm(order, after(25)),
+      (order: Bought) => requestReview(app, { ...order, ...words }, after(25)),
+    ]) {
+      const order = await settledAndPlayed();
+      // The deletion has the order first, and the request waits for it.
+      let asked: Promise<unknown> = Promise.resolve();
+      let left: Promise<unknown> = Promise.resolve();
+      await db.sql.begin(async (tx) => {
+        await tx`SELECT FROM orders WHERE id = ${order.orderId} FOR UPDATE`;
+        left = closeAccount(app, { userId: order.userId, scope: 'account', now: after(25) });
+        await someoneWaits(db.sql);
+        asked = request(order);
+        await someoneWaits(db.sql, 2);
+      });
+      expect(await left).toBe('account');
+      expect(await asked).toEqual({ answer: 'no_order' });
+      expect(await rows(order)).toEqual([]);
+    }
+    expect(await followRequests(app, after(26))).toMatchObject({ approved: 0, reviewed: 0 });
+
+    // One that has the order first is there when the account goes, and keeps what it is judged by.
+    const order = await settledAndPlayed();
+    const [reviewed, closed] = await atOnce<unknown>(
+      db.sql,
+      (tx) => tx`SELECT FROM orders WHERE id = ${order.orderId} FOR UPDATE`,
+      [
+        () => requestReview(app, { ...order, ...words }, after(25)),
+        async () => {
+          await someoneWaits(db.sql);
+          return closeAccount(app, { userId: order.userId, scope: 'account', now: after(25) });
+        },
+      ],
+    );
+    expect([reviewed, closed]).toEqual([{ answer: 'in_review', path: 'legal_rights' }, 'account']);
+    expect(await items(order)).toMatchObject([
+      { evidence: { minutes_played: 300, rules: { say: 'played_too_long' } } },
+    ]);
+    const [kept] = await db.sql`
+      SELECT count(*)::int AS n FROM play_sessions WHERE entitlement_id = ${order.licenceId}
+    `;
+    expect(kept).toEqual({ n: 1 });
+  });
+
   it('lets a buyer in the EU withdraw who never started the download, however late in the day', async () => {
     const withdrawal = { consentedAt: PAID, version: '1.0' };
     const order = await bought({ withdrawal });
@@ -526,6 +588,8 @@ describe('asking for a refund', () => {
       await online(device, online_);
       expect(await stands(order, online_)).toEqual({
         ...{ stands: 'with_buyer', askedAt: first, until: after(20 * 24), answer: 'refund' },
+        // No request is open: they have to ask once more.
+        waits: false,
       });
       expect(await ask(order, online_)).toMatchObject({ answer: 'refund' });
       expect((await rows(order)).at(-1)).toMatchObject({ path: 'self_serve', asked: first });
@@ -552,6 +616,108 @@ describe('asking for a refund', () => {
       await review(late, after(13 * 24));
       await decline(late, after(19 * 24));
       expect(await ask(late, after(20 * 24))).toMatchObject({ answer: 'decline', why: 'too_late' });
+    });
+
+    const decline = async (order: Bought, now: Date) => {
+      const open = (await items(order)).find(({ status }) => status === 'open');
+      const no = { founderId, decision: 'decline', reason: 'It starts here.', now };
+      await decideQueueItem(app, String(open?.id), no);
+    };
+
+    it('counts the day of the first request also after a second no', async () => {
+      const order = await bought();
+      const device = await played(order, null);
+      const [first, day16] = [after(13 * 24), after(16 * 24)];
+      await ask(order, first);
+      await followRequests(app, after(15 * 24));
+      await decline(order, after(15 * 24 + 1));
+      const goesOn = { stands: 'with_buyer', askedAt: first, until: after(20 * 24) };
+      expect(await stands(order, day16)).toMatchObject({ ...goesOn, answer: 'review' });
+
+      // They try another way first, which a founder turns down as well.
+      await review(order, day16, 'legal_rights');
+      const [second] = (await items(order)).filter(({ status }) => status === 'open');
+      expect(second).toMatchObject({
+        evidence: { rules: { asked_at: first.toISOString(), say: 'no_playtime' } },
+      });
+      await decline(order, after(16 * 24 + 1));
+      expect(await stands(order, after(16 * 24 + 2))).toMatchObject(goesOn);
+      const online_ = after(16 * 24 + 3);
+      await plays(order.licenceId, device, 10, after(16 * 24 + 2));
+      await online(device, online_);
+      expect(await ask(order, online_)).toMatchObject({ answer: 'refund' });
+      expect((await rows(order)).filter(({ status }) => status === 'requested')).toMatchObject([
+        { path: 'self_serve', asked: first },
+      ]);
+      expect(await confirm(order, online_)).toMatchObject({ answer: 'approved' });
+
+      // Where two of them would do it is the first, since the 48 hours began with it (6.3).
+      const twice = await bought();
+      await played(twice, null);
+      for (const day of [12 * 24, 13 * 24 + 12]) {
+        await review(twice, after(day));
+        await decline(twice, after(day + 1));
+      }
+      expect(await stands(twice, after(14 * 24 + 12))).toMatchObject({
+        ...{ askedAt: after(12 * 24), answer: 'review' },
+      });
+    });
+
+    it('goes by a later request where they have played on since the first', async () => {
+      const order = await bought();
+      const device = await played(order, 10, { from: after(1) });
+      const [first, later] = [after(9 * 24), after(12 * 24)];
+      await review(order, first);
+      await decline(order, after(9 * 24 + 1));
+      // More than the two hours that a request allows, and it is still less than the limit in all.
+      await db.sql`UPDATE orders SET snapshot = jsonb_set(snapshot, '{refund_max_play_minutes}', '240')
+        WHERE id = ${order.orderId}`;
+      await plays(order.licenceId, device, 130, after(10 * 24));
+      await review(order, later);
+      await decline(order, after(12 * 24 + 1));
+      const day15 = after(15 * 24);
+      await online(device, day15);
+      expect(await stands(order, day15)).toMatchObject({
+        ...{ stands: 'with_buyer', askedAt: later, until: after(19 * 24), answer: 'refund' },
+      });
+      // And by none that is over: a week after the first, only the later one is left.
+      expect(await stands(order, after(19 * 24))).toMatchObject({ stands: 'over' });
+    });
+
+    it('goes by the first request when more play came to light than the one that waits allows', async () => {
+      /** A no on day 5 to somebody who then plays on, on a computer that is not online. */
+      const hidden = async () => {
+        const order = await bought();
+        const desk = await played(order, 100, { from: after(1), name: 'Desk' });
+        await online(desk, after(5 * 24));
+        await review(order, after(5 * 24));
+        await decline(order, after(5 * 24 + 1));
+        const laptop = await played(order, null, { seen: after(2), name: 'Laptop' });
+        await online(desk, after(7 * 24));
+        expect(await ask(order, after(7 * 24))).toMatchObject({ answer: 'sync' });
+        expect((await rows(order)).at(-1)).toMatchObject({ asked: after(7 * 24) });
+        // It has thirty minutes from the day before they asked again: 130 in all, and 100 by day 5.
+        await plays(order.licenceId, laptop, 30, after(6 * 24));
+        for (const device of [desk, laptop]) await online(device, after(9 * 24));
+        return order;
+      };
+      const waiting = ({ status }: Record<string, unknown>) => status === 'requested';
+      const here = await hidden();
+      const first = { stands: 'with_buyer', askedAt: after(5 * 24), answer: 'refund' };
+      expect(await stands(here, after(9 * 24))).toMatchObject({ ...first, waits: false });
+      expect(await ask(here, after(9 * 24))).toMatchObject({ answer: 'refund' });
+      expect((await rows(here)).filter(waiting)).toMatchObject([{ asked: after(5 * 24) }]);
+      expect(await confirm(here, after(9 * 24))).toMatchObject({ answer: 'approved' });
+
+      // The job leaves it to a buyer who is there, and does it for one who has left.
+      const [idle, gone] = [await hidden(), await hidden()];
+      await closeAccount(app, { userId: gone.userId, scope: 'account', now: after(9 * 24) });
+      expect(await followRequests(app, after(9 * 24))).toMatchObject({ approved: 1, failures: [] });
+      expect((await rows(idle)).filter(waiting)).toMatchObject([{ asked: after(5 * 24) }]);
+      expect(await stands(idle, after(9 * 24))).toMatchObject({ ...first, waits: true });
+      expect((await rows(gone)).filter(({ status }) => status === 'pending')).toMatchObject([
+        { reason: 'little_played', asked: after(5 * 24) },
+      ]);
     });
 
     it('says what a device told us of that we could not count', async () => {

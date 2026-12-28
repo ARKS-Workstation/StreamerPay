@@ -31,8 +31,11 @@ import { refundCause } from './refunds';
  * Everything that changes one holds the order while it looks, so a second press, a payment's news and
  * a founder's decision are taken one after the other.
  *
- * After a founder's no they can ask again, and the day on which they first asked still counts. If that
- * goes to a person too, it waits for one, however long it takes (Refund Policy 8.3).
+ * After a founder's no they can ask again, and the day on which they first asked still counts, also
+ * after a second one. If that goes to a person too, it waits for one, however long it takes (Refund
+ * Policy 8.3).
+ *
+ * Nobody asks for anything whose account is deleted (`heldOrder`).
  */
 
 type Sql = postgres.Sql | postgres.TransactionSql;
@@ -96,10 +99,10 @@ export type RefundStanding =
    */
   | { stands: 'open'; until: Date; maxPlayMinutes: number; answer: Outlook }
   /**
-   * They have asked, and it waits for them until then: also after a founder's no, where only the day
-   * they asked on gives it to them.
+   * They have asked, and it waits for them until then. `waits` when that request is open: after a
+   * founder's no none is, and only the day they asked on gives it to them, once they ask again.
    */
-  | { stands: 'with_buyer'; askedAt: Date; until: Date; answer: Outlook }
+  | { stands: 'with_buyer'; askedAt: Date; until: Date; answer: Outlook; waits: boolean }
   /** They have asked, and a person has it. */
   | { stands: 'with_us'; askedAt: Date; path: ReviewPath }
   /** It was approved, and their bank sent the money back to us. `emailed` as in `RefundAnswer`. */
@@ -121,7 +124,17 @@ interface Declined {
   why: string;
 }
 
-interface OrderAsked {
+/** What was asked for an order, as far as it matters now. */
+interface Asked {
+  /** The request that waits, if there is one. */
+  request: Request | null;
+  /** The last one that a founder declined, if any was. */
+  declined: Declined | null;
+  /** When each of those was asked for that a founder declined, the first one first. */
+  before: Date[];
+}
+
+interface OrderAsked extends Asked {
   id: string;
   status: OrderStatus;
   game: string;
@@ -131,10 +144,20 @@ interface OrderAsked {
   paymentIntentId: string | null;
   /** A card network called the card stolen. */
   warned: boolean;
-  /** The request that waits, if there is one. */
-  request: Request | null;
-  /** The last one that a founder declined, if any was. */
-  declined: Declined | null;
+}
+
+async function askedFor(sql: Sql, orderId: string): Promise<Asked> {
+  const [request] = await sql<Request[]>`
+    SELECT id, path, created_at AS "askedAt" FROM refunds
+    WHERE order_id = ${orderId} AND second_payment_id IS NULL AND status = 'requested'
+  `;
+  const declined = await sql<Declined[]>`
+    SELECT created_at AS "askedAt", updated_at AS at, coalesce(reason, '') AS why FROM refunds
+    WHERE order_id = ${orderId} AND second_payment_id IS NULL AND status = 'declined'
+    ORDER BY updated_at, id
+  `;
+  const before = declined.map(({ askedAt }) => askedAt).sort((a, b) => +a - +b);
+  return { request: request ?? null, declined: declined.at(-1) ?? null, before };
 }
 
 /** An order that this buyer paid for, with the request for it that waits. `hold` it to change it. */
@@ -144,9 +167,7 @@ async function orderOf(
   { hold }: { hold: boolean },
 ): Promise<OrderAsked | null> {
   if (!isUuid(orderId)) return null;
-  const [order] = await sql<
-    (Omit<OrderAsked, 'snapshot' | 'request' | 'declined'> & { snapshot: unknown })[]
-  >`
+  const [order] = await sql<(Omit<OrderAsked, 'snapshot' | keyof Asked> & { snapshot: unknown })[]>`
     SELECT o.id, o.status, g.title AS game, o.paid_at AS "paidAt", o.snapshot,
            (SELECT e.id FROM entitlements e WHERE e.order_id = o.id) AS "licenceId",
            o.stripe_payment_intent_id AS "paymentIntentId",
@@ -157,20 +178,27 @@ async function orderOf(
     ${hold ? sql`FOR NO KEY UPDATE OF o` : sql``}
   `;
   if (!order) return null;
-  const [request] = await sql<Request[]>`
-    SELECT id, path, created_at AS "askedAt" FROM refunds
-    WHERE order_id = ${orderId} AND second_payment_id IS NULL AND status = 'requested'
+  const asked = await askedFor(sql, orderId);
+  return { ...order, ...asked, snapshot: readOrderSnapshot(order.snapshot) };
+}
+
+/**
+ * The order, held, for a buyer who asks for something now. Null once their account is deleted, which can
+ * happen while they ask: what the game had told us went with it, so no rule knows any more how long it
+ * was played. They write to us then, and a person decides (Buyer Terms 21.4).
+ */
+async function heldOrder(
+  tx: postgres.TransactionSql,
+  asking: Pick<Asking, 'orderId' | 'userId'>,
+): Promise<OrderAsked | null> {
+  const order = await orderOf(tx, asking, { hold: true });
+  if (!order) return null;
+  // Read once the order is held. A deletion holds it too: one that had it before is done by now, and
+  // one that waits for it finds what they ask for, and keeps what it is judged by (`forget_player`).
+  const [open] = await tx`
+    SELECT 1 FROM users WHERE id = ${asking.userId} AND deleted_at IS NULL
   `;
-  const [declined] = await sql<Declined[]>`
-    SELECT created_at AS "askedAt", updated_at AS at, coalesce(reason, '') AS why FROM refunds
-    WHERE order_id = ${orderId} AND second_payment_id IS NULL AND status = 'declined'
-    ORDER BY updated_at DESC, id DESC LIMIT 1
-  `;
-  return {
-    ...order,
-    ...{ request: request ?? null, declined: declined ?? null },
-    snapshot: readOrderSnapshot(order.snapshot),
-  };
+  return open ? order : null;
 }
 
 type Settled = Extract<
@@ -209,8 +237,11 @@ interface Judged {
   facts: RefundOrder | null;
   /** Null when no rule knows the order: a part of it went back before. */
   says: RefundEligibility | null;
-  /** They speak of the day on which it was asked for before, which still counts. */
-  goesOn: boolean;
+  /**
+   * The request whose day they speak of, and which still counts: the one that waits, or one that a
+   * founder declined. Null when they speak of today.
+   */
+  goesOn: 'waiting' | 'declined' | null;
 }
 
 /**
@@ -218,39 +249,73 @@ interface Judged {
  * the request we have means that this one had waited too long, or that its buyer had played on.
  *
  * Somebody whom a founder turned down asks anew. Where that is too late, or they have played on
- * meanwhile, the day of the request before it counts: the no was about what they had told us, and not
- * about their change of mind (Refund Policy 3.4, 4.7).
+ * meanwhile, the day of a request before it counts: the no was about what they had told us, and not
+ * about their change of mind (Refund Policy 3.4, 4.7). That is the first of them which still holds.
  */
 async function judge(
   sql: Sql,
-  { id, request, declined }: OrderAsked,
+  { id, request, before }: Pick<OrderAsked, 'id' | 'request' | 'before'>,
   timeZone: string | null,
   now: Date,
 ): Promise<Judged> {
-  const by = async (askedAt: Date | null): Promise<Judged> => {
+  const by = async (askedAt: Date | null, whose: Judged['goesOn']): Promise<Judged> => {
     const facts = await refundOrder(sql, id, { askedAt, timeZone, now });
     const says = facts && refundEligibility(facts, now);
-    const goesOn = Boolean(
-      says && says.answer !== 'decline' && +says.askedAt === (askedAt && +askedAt),
-    );
-    return { facts, says, goesOn };
+    const holds = says && says.answer !== 'decline' && +says.askedAt === (askedAt && +askedAt);
+    return { facts, says, goesOn: holds ? whose : null };
   };
-  const judged = await by(request?.askedAt ?? null);
-  if (request || !declined || judged.says?.answer !== 'decline') return judged;
-  const before = await by(declined.askedAt);
-  return before.goesOn ? before : judged;
+  const judged = await by(request?.askedAt ?? null, 'waiting');
+  if (judged.says?.answer !== 'decline') return judged;
+  const lately = now.getTime() - REFUND_RULES.openDays * 24 * 3_600_000;
+  for (const askedAt of before.filter((day) => day.getTime() > lately)) {
+    const earlier = await by(askedAt, 'declined');
+    if (earlier.goesOn) return earlier;
+  }
+  return judged;
 }
 
-/** Ends the request that waits, unless it goes on. */
+/**
+ * What our rules say of an order, for a founder: by the very day that counts in its buyer's library.
+ * Without the buyer's own time zone this goes by the last hour that the last day can have.
+ */
+export async function refundRules(
+  sql: Sql,
+  orderId: string,
+  now: Date,
+): Promise<{
+  facts: RefundOrder | null;
+  says: RefundEligibility | null;
+  /** When they asked: the day that counts, or else that of the request that waits. */
+  askedAt: Date | null;
+  /** When a founder last said no. */
+  declinedAt: Date | null;
+}> {
+  const asked = await askedFor(sql, orderId);
+  const { facts, says, goesOn } = await judge(sql, { id: orderId, ...asked }, null, now);
+  const askedAt = goesOn && says ? says.askedAt : (asked.request?.askedAt ?? null);
+  return { facts, says, askedAt, declinedAt: asked.declined?.at ?? null };
+}
+
+/** Ends the request that waits, unless it is the one that goes on. */
 async function letGo(
   tx: postgres.TransactionSql,
   { request }: OrderAsked,
   { goesOn }: Judged,
   now: Date,
 ): Promise<void> {
-  if (!request || goesOn) return;
+  if (!request || goesOn === 'waiting') return;
   await tx`UPDATE refunds SET status = 'canceled', updated_at = ${now} WHERE id = ${request.id}`;
 }
+
+/** The request that goes on, by its ID: the one that waits, or one in its place with the day that counts. */
+const goingOn = async (
+  tx: postgres.TransactionSql,
+  { id, request }: OrderAsked,
+  { goesOn }: Judged,
+  { askedAt }: RefundEligibility,
+  now: Date,
+): Promise<string> =>
+  goesOn === 'waiting' && request ? request.id : addRequest(tx, id, 'self_serve', askedAt, now);
 
 /** Asks the rules for the buyer, whose request is kept: the one that waits, or a new one. */
 async function askRules(
@@ -261,13 +326,10 @@ async function askRules(
 ): Promise<{ says: RefundEligibility; requestId: string | null } | null> {
   const judged = await judge(tx, order, timeZone, now);
   await letGo(tx, order, judged, now);
-  const { says, goesOn } = judged;
+  const { says } = judged;
   if (!says) return null;
   if (says.answer === 'decline') return { says, requestId: null };
-  const requestId =
-    (goesOn && order.request?.id) ||
-    (await addRequest(tx, order.id, 'self_serve', says.askedAt, now));
-  return { says, requestId };
+  return { says, requestId: await goingOn(tx, order, judged, says, now) };
 }
 
 async function addRequest(
@@ -353,7 +415,7 @@ export async function refundStanding(
   const { answer, askedAt } = says;
   if (goesOn) {
     const until = new Date(askedAt.getTime() + REFUND_RULES.openDays * 24 * 3_600_000);
-    return { stands: 'with_buyer', askedAt, until, answer };
+    return { stands: 'with_buyer', askedAt, until, answer, waits: goesOn === 'waiting' };
   }
   if (says.answer === 'refund' && says.reason === 'withdrawal') return { stands: 'withdraw' };
   const { refundMaxPlayMinutes: maxPlayMinutes } = order.snapshot;
@@ -370,7 +432,7 @@ export async function askForRefund(
   now: Date = new Date(),
 ): Promise<RefundAnswer> {
   return sql.begin(async (tx) => {
-    const order = await orderOf(tx, asking, { hold: true });
+    const order = await heldOrder(tx, asking);
     const over = await settled(tx, order);
     if (over || !order) return over ?? { answer: 'no_order' };
     return answerOf(tx, order, await askRules(tx, order, asking.timeZone, now), now);
@@ -394,7 +456,7 @@ export async function confirmRefund(
   now: Date = new Date(),
 ): Promise<RefundAnswer | ApprovedRefund> {
   return sql.begin(async (tx) => {
-    const order = await orderOf(tx, asking, { hold: true });
+    const order = await heldOrder(tx, asking);
     const over = await settled(tx, order);
     if (over || !order) return over ?? { answer: 'no_order' };
     const asked = await askRules(tx, order, asking.timeZone, now);
@@ -425,7 +487,7 @@ export async function requestReview(
 ): Promise<RefundAnswer> {
   const { path, message, withDetails } = asking;
   return sql.begin(async (tx) => {
-    const order = await orderOf(tx, asking, { hold: true });
+    const order = await heldOrder(tx, asking);
     // Sent twice, or once more with other words: a person has the first one already.
     const over = await settled(tx, order);
     if (over || !order) return over ?? { answer: 'no_order' };
@@ -538,12 +600,12 @@ export async function followRequests(
       const order = await orderOf(tx, whose, { hold: true });
       const over = await settled(tx, order);
       if (over || order?.request?.path !== 'self_serve') return null;
-      const requestId = order.request.id;
       // Without the buyer nobody knows where their days begin: the last hour that can be counts.
       const judged = await judge(tx, order, null, now);
       await letGo(tx, order, judged, now);
       const { says, goesOn } = judged;
       if (!goesOn || !says) return null;
+      const requestId = await goingOn(tx, order, judged, says, now);
       if (says.answer === 'review') {
         await answerOf(tx, order, { says, requestId }, now);
         return 'reviewed';

@@ -225,13 +225,28 @@ export interface AddedSignIn {
   provider: keyof typeof PLATFORM;
   /** It had another streamer's account with us, which its owner closed and can have back (30.7). */
   hadAnother: boolean;
+  /** Those that open the account besides it. The streamer may not know one of them either. */
+  others: readonly (keyof typeof PLATFORM)[];
 }
+
+/** "a Twitch account and 2 Google accounts". */
+const accountsAt = (providers: AddedSignIn['others']): string =>
+  (['twitch', 'google'] as const)
+    .map((provider) => [PLATFORM[provider], providers.filter((one) => one === provider).length])
+    .flatMap(([name, count]) =>
+      count === 0 ? [] : [count === 1 ? `a ${name} account` : `${count} ${name} accounts`],
+    )
+    .join(' and ');
 
 /**
  * Another Twitch or Google account signed in to somebody's account by its address (13). It stands on
  * their dashboard as well, since whoever did it may be reading their emails.
  */
-export function addedSignInNotice({ provider, hadAnother }: AddedSignIn): Notice<'sign_in'> {
+export function addedSignInNotice({
+  provider,
+  hadAnother,
+  others,
+}: AddedSignIn): Notice<'sign_in'> {
   const name = PLATFORM[provider];
   return notice('sign_in', `A ${name} account signed in to yours`, [
     `A ${name} account signed in to your StreamerPay account, because it has the same email address.${
@@ -240,7 +255,12 @@ export function addedSignInNotice({ provider, hadAnother }: AddedSignIn): Notice
     hadAnother
       ? `It had another StreamerPay account, which was closed. If that one was yours and you want it back, with its code and its balance, close this one in Settings and sign in with ${name} again.`
       : null,
-    'If that was you, there’s nothing to do. If it wasn’t, reply to our email right away. Somebody may be able to read your emails, so change the password of your mailbox too.',
+    others.length > 0 ? `Your account also opens with ${accountsAt(others)}.` : null,
+    `${
+      others.length > 0
+        ? `If ${others.length === 1 ? 'both are' : 'all of these are'} yours, there’s nothing to do. If one isn’t, reply to our email right away.`
+        : 'If that was you, there’s nothing to do. If it wasn’t, reply to our email right away.'
+    } Somebody may be able to read your emails, so change the password of your mailbox too.`,
   ]);
 }
 

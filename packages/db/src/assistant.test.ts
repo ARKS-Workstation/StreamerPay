@@ -19,8 +19,14 @@ import {
 } from './assistant';
 import { closeAccount } from './closing';
 import { seedOrder } from './fixtures';
-import { openQueueItems } from './founder-queue';
-import { askForRefund, confirmRefund, requestReview } from './refund-requests';
+import { decideQueueItem, openQueueItems } from './founder-queue';
+import {
+  askForRefund,
+  confirmRefund,
+  followRequests,
+  refundStanding,
+  requestReview,
+} from './refund-requests';
 import { getSupportThread } from './support';
 import { asApp, seedCreator, someoneWaits, useMigratedDatabase } from './test-helpers';
 
@@ -398,6 +404,31 @@ describe('conversations with the AI assistant (plan 14.1, T66)', () => {
         refundable: false,
         said: expect.stringMatching(/a person looks at it now.*do not have to ask again/) as string,
       });
+
+      // Our job is about to hand this one to a person, who lacks playtime for it.
+      const handedOver = await bought(-15);
+      await db.sql`
+        INSERT INTO licence_tokens (jti, kid, entitlement_id, install_id, issued_at, expires_at)
+        SELECT gen_random_uuid(), 'k', id, gen_random_uuid(), ${day(-15)}, ${day(15)}
+        FROM entitlements WHERE order_id = ${handedOver.orderId}
+      `;
+      expect(await askForRefund(app, handedOver, day(-2))).toMatchObject({ answer: 'sync' });
+      expect(await said(handedOver)).toEqual({ refundable: false, said: ASSISTANT_REFUND.with_us });
+      // The person has said no since, and nobody looks at anything before they ask again.
+      await followRequests(app, day(0));
+      const [item] = (await openQueueItems(app)).items.filter(
+        ({ kind, evidence }) =>
+          kind === 'review_refund' && JSON.stringify(evidence).includes(handedOver.orderId),
+      );
+      const founder = await person();
+      await db.sql`INSERT INTO founders (user_id) VALUES (${founder})`;
+      await decideQueueItem(app, item?.id ?? '', {
+        ...{ founderId: founder, decision: 'decline', reason: 'It starts here.', now: NOW },
+      });
+      expect(await refundStanding(app, handedOver, later(60))).toMatchObject({
+        ...{ stands: 'with_buyer', askedAt: day(-2), answer: 'review', waits: false },
+      });
+      expect(await said(handedOver)).toEqual({ refundable: false, said: ASSISTANT_REFUND.review });
 
       // Approved, and still on its way: the order says "paid" until the money is there.
       const onItsWay = await bought(-2);
