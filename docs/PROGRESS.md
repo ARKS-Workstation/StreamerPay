@@ -2544,14 +2544,70 @@ Each block repeats M3a.27 to M3a.36 for one remaining engine, with the same "Don
 
 ### Second engine
 
-- [ ] **M3b.A1** Unreal SDK: package, HTTP and config (as M3a.27)
-- [ ] **M3b.A2** Unreal SDK: signature checks (as M3a.28)
-- [ ] **M3b.A3** Unreal SDK: activation flow and token storage (as M3a.29)
-- [ ] **M3b.A4** Unreal SDK: activation and update screens, EULA (as M3a.30)
-- [ ] **M3b.A5** Unreal SDK: update check (as M3a.31)
-- [ ] **M3b.A6** Unreal SDK: telemetry, offline queue and chapters (as M3a.32)
-- [ ] **M3b.A7** Unreal SDK: crash detection and log upload (as M3a.33)
-- [ ] **M3b.A8** Unreal SDK: badge widget (as M3a.34)
+- [x] **M3b.A1** Unreal SDK: package, HTTP and config (as M3a.27)
+  - Verified:
+    Built on `stream/unreal` (base 9879a9a). `sdks/unreal/check/check.sh` proves what is said here, in one command, also from a clean clone (92 s, `SP_PORT` for the runner's port, 4210 by default). **Nobody has opened any of it in Unreal.**
+
+    - **The plugin** is `sdks/unreal/StreamerPay`, for Unreal Engine 5.3 to 5.6. `StreamerPayCore` decides everything, in C++17 without a type of Unreal: a port of `sdks/conformance/reference`, file by file. `StreamerPay` gives it Unreal. The core passes all 25 scenarios of the conformance suite, once with storage that the system protects and once with storage that it encrypts itself, the second time with the address and undefined-behaviour sanitizers.
+    - **HTTP** (`Http.cpp`, `StreamerPayDevice.cpp`): `FHttpModule`, 10 seconds for a request, 2 seconds to 5 minutes between two tries, `Retry-After`, `Idempotency-Key`. Nothing waits for the net but the end of the game, for 1.5 seconds at most.
+    - **Settings** (`StreamerPaySettings.h`, Project Settings > Game > StreamerPay): one server for Shipping builds and one for all others, each with address, game ID, issuer and keys. A build for players refuses plain HTTP and TEST keys (`check/tests/config.cpp`). `bEnabled` switches all of it off for a build that is sold elsewhere.
+    - **The calls of a game** (`StreamerPay.h`), from C++ and Blueprint: `WhenMayPlay`, `SetInMenu`, `Chapter`, `SetBadgeVisible`, `SetReduceMotion`, `OpenBadgeSettings`, `MayPlay`, `IsCreatorCopy`.
+    - **The sample project** (`sdks/unreal/Sample`) makes each of these calls. `-StreamerPayRunner=<address>` gives it the runner's address. The game that the runner then plays (`RunnerGame.cpp`) is the very one that the check plays from the command line.
+    - **Tests:** 3,505 checks in `sdks/unreal/check/tests`, plain and with the sanitizers. Beyond the check, once by hand: the core and the Windows storage compile with GCC for Windows against real Windows headers, the crypto file against the headers of OpenSSL 1.1.1, and a fuzzer ran for 7 minutes over every reader. It had found one endless loop, which is mended and has a test.
+    - **The engine layer and the sample are compiled against stand-ins** for Unreal's types that were written for this check, for Windows, macOS and Linux, and as one file. That finds a typing mistake. It proves no more than that: the stand-ins are from memory of the documentation, so a signature can be wrong in both places.
+- [x] **M3b.A2** Unreal SDK: signature checks (as M3a.28)
+  - Verified:
+    - **What it does:** a licence token and a release manifest are taken only with a right signature of a key that the build ships with: RS256 and nothing else, on the bytes as they came, before anything in them is read. In `Tokens.cpp`, with the crypto in `Crypto.cpp`, the only file with OpenSSL in it.
+    - **Keys:** a key is made from its `n` and `e` as the bytes of a SubjectPublicKeyInfo, which both OpenSSL 1.1.1 (Unreal's) and 3 (here) load without a call that one of them lacks or warns about. Only RSA-3072 with the exponent 65537 is taken.
+    - **Tests:** `check/tests/vectors.cpp` goes through every vector: 38 licence tokens, 27 manifests and 6 rows of manifests, each with the very reason that the file names, and compares each key with its PEM file byte for byte. It fails when a vector is missing. The scenarios `forged-licence`, `tampered-manifest` and `older-manifest` pass.
+    - JSON has a strict reader of its own (`Json.cpp`): `check/tests/json.cpp` for depth, length, surrogates, numbers and names that come twice.
+    - **Only Unreal can show** that its bundled OpenSSL links: `StreamerPayCore.Build.cs` asks for it with `AddEngineThirdPartyPrivateStaticDependencies`, and none of the core's files gets a header of Unreal, because of the name `UI` that both have.
+- [x] **M3b.A3** Unreal SDK: activation flow and token storage (as M3a.29)
+  - Verified:
+    - **What it does** (`Licence.cpp`): the device code, polling with one `Idempotency-Key` and a longer interval after `slow_down`, the licence and its silent renewal once a day, the last session after a refund or a removed device, and another install ID after `refresh_token_reused`. Scenarios: the four of activation, `offline-token`, `renewal`, `licence-ends`, `licence-returns`, `licence-stays` and `copied-install`.
+    - **When a renewal brings a licence back** while a code is on the screen, the activation ends. If it was approved in that moment, its tokens are taken (`check/tests/client.cpp`).
+    - **Storage** (`Store.cpp`, `StreamerPayVault.cpp`): DPAPI on Windows, the Keychain on macOS. Where neither works, AES-256-GCM with a key from the install ID. `check/tests/storage.cpp`: a file that was cut short at any place, one from another install, one of a later format, none, and a device that cannot save. A file is written beside the old one and then takes its place.
+    - **"Go online once"** comes three days before the token runs out. A device whose clock is far ahead is told that its date is the reason.
+    - **Only Unreal can show:** that DPAPI and the Keychain work there, and that a signed Mac build is never asked for the Keychain's password. The Windows part compiles against real Windows headers. The Mac part has met no Mac header.
+- [x] **M3b.A4** Unreal SDK: activation and update screens, EULA (as M3a.30)
+  - Verified:
+    - **What each screen says is in the core** (`Front.cpp`), word for word, with its buttons and their order: the licence agreement before the code, the code in two groups of four with the address and the sentence of design 8.4, each way in which an activation can end, "can't reach StreamerPay", offline, the update, the last session, the crash log and the badge. `check/tests/front.cpp` walks through all of them as a player would, and estimates that each fits on 1080 lines.
+    - **Slate draws it** (`SStreamerPayScreen.cpp`, `SStreamerPayButton.cpp`): one column, text from 28 px, the code at 64 px, buttons of 64 px, the ring in the accent, 1.04 in 120 ms and not with less motion, all growing with the height of the window. A test compares the numbers (`Design.h`) with `packages/ui/tokens.engine.json`.
+    - **Keys** (`StreamerPayKeys.cpp`): arrows, Tab, Enter, Esc, d-pad, stick, A and B. The buttons name the key for what the player holds: keyboard, Xbox or PlayStation. While a screen is up, the game hears no key.
+    - **The agreement:** `eula_version` goes out only after "Accept" (scenario `activation`). A text is shown if the game has the version in force as `Content/StreamerPay/Eula-<version>.txt`, and otherwise its address with a button for the browser.
+    - A press in the first half second of a screen does nothing, so nobody accepts or sends something with a key that was meant for another screen.
+    - I drew the screens once in a browser with the same numbers, fonts and words, and they looked right. That is no picture of Slate.
+    - **Only Unreal can show** the screens themselves, the fonts, the mouse in a "Game Only" game, a controller in a game with Common UI, and the three resolutions. The README lists these.
+- [x] **M3b.A5** Unreal SDK: update check (as M3a.31)
+  - Verified:
+    - **What it does** (`Updates.cpp`): asks for the manifest at each start and every six hours, checks it, keeps the highest `manifest_seq` of each channel on the disk, and offers the version. A build whose channel is over goes on with `stable`. Whatever goes wrong, the running version stays.
+    - **"Download"** gets a fresh address each time and opens it in the browser, only if it is a web address of the same kind as the API's. If it does not start, the prompt says so and offers the library page.
+    - **The prompt** (`Front.cpp`) comes in a menu only. "Later" closes it for this version until the next start. A required update stops the game.
+    - **Tests:** the scenarios `update`, `tampered-manifest` (AT-32), `older-manifest` (AT-33) and `left-channel`, and `check/tests/client.cpp` for what becomes of a download.
+    - **Only Unreal can show** that `FPlatformProcess::LaunchURL` opens the browser on both systems.
+- [x] **M3b.A6** Unreal SDK: telemetry, offline queue and chapters (as M3a.32)
+  - Verified:
+    - **What it does** (`Playtime.cpp`, `Chapters.cpp`, `Outbox.cpp`): a session begins when the game opens its main menu (`WhenMayPlay`), a heartbeat goes out each minute, and every normal way out ends it. A minute whose heartbeat got no answer is written down and goes out in a batch. Chapters go out from a creator copy only.
+    - **30 days:** chapters and play that are older are deleted on the device, also without a connection.
+    - **Time:** the length of play comes from a clock that only runs forward, and when it was from the server's clock. On macOS and Linux the clock is the system's, because `FPlatformTime` stands still there while the computer sleeps.
+    - **The queue** is written in the background once a minute, so a frame never waits for the disk. The first mark of a run and the last one are written at once.
+    - **Tests:** the scenarios `heartbeats` and `offline-batch` (AT-29), `outage`, `chapters` and `chapters-old`, and `check/tests/client.cpp`. An ID that is none of a chapter is refused before it spoils a batch, and the log says so.
+    - **Only Unreal can show:** each way out (Alt+F4, Cmd+Q, the close button, signing out of Windows), sleep, and that nothing hitches.
+- [x] **M3b.A7** Unreal SDK: crash detection and log upload (as M3a.33)
+  - Verified:
+    - **What it does** (`Crashes.cpp`, `Log.cpp`): a mark on the disk says that the game runs, and whoever quits takes it away. If it is there at the next start, the SDK copies the last log out of Unreal's backups (`<Project>-backup-<date>.log`), asks the player, and sends nothing before a yes. A log waits for 30 days. Without a licence that holds, it goes out with the install ID alone.
+    - **The log is cleaned before it is kept:** the names of the account and the computer, user folders, email addresses, tokens, and what an address has after its `?`. The question to the player says so.
+    - **The signature** knows how Unreal writes a crash: it takes the reason and the top three lines of the stack. The rule of the reference, the last line with an error, would give every crash of an Unreal game the same signature, because each line of the stack is an "Error".
+    - **Tests:** the four `crash-` scenarios, `check/tests/log.cpp` for the names of the logs, the cleaning and the signatures, and `check/tests/client.cpp` for where a log may go.
+    - **Only Unreal can show** that its backups are named like this in each version, and that a crash leaves the log whole.
+- [x] **M3b.A8** Unreal SDK: badge widget (as M3a.34)
+  - Verified:
+    - **What it does** (`Badge.cpp`, `SStreamerPayBadge.cpp`): only under a creator licence, in the corner that the streamer has chosen or else the game's, 48 px from the edges, in S, M or L, with a panel of 80 to 100%. The words are always solid and come from the server, the tag included. The sizes are those of the preview in the dashboard.
+    - **F8** hides it and shows it again, is the game's own key in any other copy, and can be another one. The same is in a screen of the SDK for those with a controller (`OpenBadgeSettings`). A badge that the player has hidden stays hidden after a cutscene, until the next start.
+    - **The flash:** the border goes to the accent and back once in 600 ms for an answer with sales in it. While the badge is hidden, or the game's option for less motion or flashing is on, nobody asks for sales and nothing flashes.
+    - `SetBadgeVisible(false)` hides it in the same frame.
+    - **Tests:** the scenario `badge`, and `check/tests/client.cpp` for the key, the cutscene and the flash.
+    - **Only Unreal can show** its place over a real HUD, the fonts, and that a game that clears its viewport gets the badge back (the SDK looks four times in a second).
 - [ ] **M3b.A9** Unreal SDK: conformance run in the engine (as M3a.35) — BLOCKED: a machine with the Unreal editor
 - [ ] **M3b.A10** Second game passes the integration checklist (§15 M3b exit) — BLOCKED: that game's build with the SDK integrated, and a machine with that engine installed
   - Done when: every step of `docs/sdk-integration-checklist.md` is checked for the game.
@@ -3650,3 +3706,19 @@ Implementation choices this tracker makes that the plan does not spell out. None
 - Unity SDK: badge widget (M3a.34):
   - F8 and the settings page hide the badge until the game ends, not for good: a streamer who forgets it would lose sales. The dashboard has the switch that stays.
   - The words before and after the code are at seven eighths of its size, as in the preview on the dashboard. The design gives no size for them.
+- Unreal SDK: package, HTTP and config (as M3a.27) (M3b.A1):
+  - The plan's table says "Engine plugin + sample map". A map is a binary file, so the sample plays on the engine's empty map `/Engine/Maps/Entry` and builds its menu in code.
+  - `SetInMenu` is a call that the plan does not name. The checklist wants prompts in a menu only, and only the game knows when it shows one.
+- Unreal SDK: activation flow and token storage (as M3a.29) (M3b.A3):
+  - Differs from the reference: a late answer about an old code no longer ends the new one. In the reference, `access_denied` for a code that has expired takes the next code away.
+- Unreal SDK: activation and update screens, EULA (as M3a.30) (M3b.A4):
+  - The plan's table says "UMG widget". A UMG widget is a binary `.uasset` that nobody can write or review here, so the screens are Slate in C++. A Blueprint game calls the same functions.
+  - No QR code on the activation screen. Design 8.4 allows one and does not ask for it.
+- Unreal SDK: update check (as M3a.31) (M3b.A5):
+  - The plan opens the library page "if that URL has expired". An address cannot expire here, since each press gets a new one. The library is a button for when none comes. It needs the setting Library Address.
+- Unreal SDK: telemetry, offline queue and chapters (as M3a.32) (M3b.A6):
+  - **For the reference client:** it deletes play that is older than 30 days only when it is about to send some, as it did with chapters before 50d7a2e. The Privacy Policy (9.3) has both in one sentence. Here both go in time. No scenario looks at the play.
+- Unreal SDK: crash detection and log upload (as M3a.33) (M3b.A7):
+  - A Shipping build of Unreal writes no log unless `bUseLoggingInShipping` is on. As far as I know, the engine from the Epic Games Launcher refuses that setting, and it takes one that is built from source. The README says so, the checklist (part 8) does not, and nobody has tried it here. Without a log, a crash is reported all the same.
+- Unreal SDK: badge widget (as M3a.34) (M3b.A8):
+  - Slate instead of a UMG widget, as in M3b.A4.
