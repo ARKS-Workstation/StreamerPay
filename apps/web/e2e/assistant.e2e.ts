@@ -15,6 +15,9 @@ import { TURNS_OFF } from './support/tags';
  * where it is from, and hands over to the support form with the conversation in it.
  */
 
+// One after the other: the switch that one of them flips is everybody's.
+test.describe.configure({ mode: 'default' });
+
 const PHONE = { width: 375, height: 812 };
 const DESKTOP = { width: 1440, height: 1000 };
 

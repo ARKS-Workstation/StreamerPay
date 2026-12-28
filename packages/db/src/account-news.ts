@@ -45,15 +45,17 @@ export class AccountNewsError extends Error {
 }
 
 /**
- * An account (a row of `users`, as `u`) that has to hear of the news `n`, which was announced at its
- * `announced_at`. Whoever signs up after that finds the new text on the site.
+ * An account (a row of `users`, as `u`) that has to hear of the news `n`. Whoever signs up after a new
+ * Privacy Policy was announced finds the text on the site. That a game moves stands nowhere there, so
+ * it is told to whoever gets the game until the day on which it does.
  */
 const concerned = (sql: Sql) => sql`(
-  NOT n.small_fix AND u.deleted_at IS NULL AND u.email IS NOT NULL AND u.created_at <= n.announced_at
-  AND (n.about = 'privacy' OR EXISTS (
+  NOT n.small_fix AND u.deleted_at IS NULL AND u.email IS NOT NULL
+  AND CASE n.about WHEN 'privacy' THEN u.created_at <= n.announced_at ELSE EXISTS (
     SELECT FROM entitlements e
     WHERE e.user_id = u.id AND e.game_id = n.game_id AND e.status <> 'revoked'
-  ))
+      AND e.created_at < n.starts_on::timestamp AT TIME ZONE 'UTC'
+  ) END
 )`;
 
 /** How many people would hear of it if it were announced now. */
@@ -61,6 +63,7 @@ export async function newsAudience(sql: Sql, news: NewsSubject, now: Date): Prom
   const [row] = await sql<{ people: number }[]>`
     SELECT count(*)::int AS people FROM users u CROSS JOIN (
       SELECT ${news.about}::text AS about, false AS small_fix, ${now}::timestamptz AS announced_at,
+             'infinity'::date AS starts_on,
              (SELECT id FROM games WHERE slug = ${news.about === 'transfer' ? news.game : ''}) AS game_id
     ) n WHERE ${concerned(sql)}
   `;

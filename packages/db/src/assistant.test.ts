@@ -7,16 +7,20 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   askAssistant,
+  ASSISTANT_REFUND,
   assistantCost,
   assistantOrders,
   assistantRefund,
   assistantSpent,
   assistantTalk,
   endAssistantQuestion,
+  forgetAssistantCosts,
   type AskedAssistant,
 } from './assistant';
+import { closeAccount } from './closing';
 import { seedOrder } from './fixtures';
 import { openQueueItems } from './founder-queue';
+import { askForRefund, confirmRefund, requestReview } from './refund-requests';
 import { getSupportThread } from './support';
 import { asApp, seedCreator, someoneWaits, useMigratedDatabase } from './test-helpers';
 
@@ -35,7 +39,10 @@ describe('conversations with the AI assistant (plan 14.1, T66)', () => {
     });
   });
   afterAll(() => app.end({ timeout: 5 }));
-  beforeEach(() => db.sql`DELETE FROM support_threads`);
+  beforeEach(async () => {
+    await db.sql`DELETE FROM support_threads`;
+    await db.sql`DELETE FROM assistant_costs`;
+  });
 
   let people = 0;
   const person = async () => {
@@ -136,6 +143,8 @@ describe('conversations with the AI assistant (plan 14.1, T66)', () => {
     });
     const given = { question: 'Hello?', state: 'handed_over', reason: 'no_answer' };
     expect(last(await ask(maya, 'Hello?', { key }, later(3 * ASSISTANT.seconds)))).toEqual(given);
+    // The model may have answered, and nobody is left to say what that cost.
+    expect(await assistantSpent(app, NOW)).toBe(5);
     expect((await answer(questionId))?.turns).toEqual([given]);
     const [count] = await db.sql`SELECT count(*)::int AS n FROM support_messages`;
     expect(count).toEqual({ n: 1 });
@@ -145,6 +154,7 @@ describe('conversations with the AI assistant (plan 14.1, T66)', () => {
     const maya = await person();
     const result = await ask(maya, 'My lawyer will call you');
     expect(result.status).toBe('ended');
+    expect(await assistantSpent(app, NOW)).toBe(0);
     expect(last(result)).toEqual({
       ...{ question: 'My lawyer will call you', state: 'handed_over', reason: 'law' },
     });
@@ -195,6 +205,39 @@ describe('conversations with the AI assistant (plan 14.1, T66)', () => {
     const results = await Promise.all(crowd.map((userId) => ask(userId)));
     expect(results.filter(({ status }) => status === 'ask')).toHaveLength(2);
     expect(await assistantSpent(app, day(1.01))).toBe(0);
+  });
+
+  it('counts a call that was given up for no less than an answer costs', async () => {
+    const end = async (cost: bigint, atLeast: boolean) => {
+      await db.sql`DELETE FROM assistant_costs`;
+      const { questionId } = await asked(await person());
+      const how = { reason: 'no_answer', requests: 1, cost, atLeast, now: later(45) } as const;
+      await endAssistantQuestion(app, sealing, questionId, how);
+      return assistantSpent(app, NOW);
+    };
+    expect(await end(2n * CENT, true)).toBe(5);
+    expect(await end(7n * CENT, true)).toBe(7);
+    // The API was not there: that costs nothing, and must not use up the day.
+    expect(await end(0n, false)).toBe(0);
+  });
+
+  it('keeps what was spent when whoever asked deletes their account', async () => {
+    const maya = await person();
+    await answer((await asked(maya)).questionId, { cost: 40n * CENT });
+    await asked(maya, 'And now?');
+    await closeAccount(app, { userId: maya, scope: 'account', now: later(20) });
+    const [left] = await db.sql`SELECT count(*)::int AS n FROM assistant_questions`;
+    expect(left).toEqual({ n: 0 });
+    expect(await assistantSpent(app, later(30))).toBe(45);
+    // Nothing in it says who it was, and it goes when no limit asks for it any more.
+    const old = { before: day(-1), limit: 1 };
+    expect(await forgetAssistantCosts(app, old)).toBe(0);
+    expect(await forgetAssistantCosts(app, { ...old, before: day(1) })).toBe(1);
+    expect(await forgetAssistantCosts(app, { ...old, before: day(1) })).toBe(1);
+    expect(await assistantSpent(app, later(30))).toBe(0);
+    await expect(
+      asApp(db.sql, (tx) => tx`UPDATE assistant_costs SET asked_at = now()`),
+    ).rejects.toThrow(/permission denied/);
   });
 
   it('ends when it was handed over, or its account is closed', async () => {
@@ -275,16 +318,17 @@ describe('conversations with the AI assistant (plan 14.1, T66)', () => {
 
     it('says how far a refund is', async () => {
       const { orderId, buyerUserId } = await seedOrder(db.sql, { at: day(-2) });
-      for (const [status, said] of [
-        ['requested', /^paid, and a refund was asked for, and is not decided yet$/],
-        ['pending', /on its way to the bank$/],
-        ['failed', /the bank did not accept it$/],
-        ['declined', /^paid$/],
+      for (const [path, status, said] of [
+        ['review', 'requested', /^paid, and a refund was asked for, and is not decided yet$/],
+        ['self_serve', 'requested', /a refund was asked for, and waits for them to go on with it$/],
+        ['review', 'pending', /on its way to the bank$/],
+        ['review', 'failed', /the bank did not accept it$/],
+        ['review', 'declined', /^paid$/],
       ] as const) {
         await db.sql`DELETE FROM refunds WHERE order_id = ${orderId}`;
         await db.sql`
           INSERT INTO refunds (order_id, amount_cents, path, status, created_at)
-          VALUES (${orderId}, 2999, 'review', ${status}, ${day(-1)})
+          VALUES (${orderId}, 2999, ${path}, ${status}, ${day(-1)})
         `;
         const [order] = await orders(buyerUserId);
         expect(order?.state, status).toMatch(said);
@@ -295,9 +339,9 @@ describe('conversations with the AI assistant (plan 14.1, T66)', () => {
 
     it('is what the refund rules say, without the country, the playtime or the price', async () => {
       const said = async (order: Parameters<typeof seedOrder>[1], country = 'US') => {
-        const { orderId } = await seedOrder(db.sql, order);
+        const { orderId, buyerUserId: userId } = await seedOrder(db.sql, order);
         await db.sql`UPDATE orders SET tax_country = ${country} WHERE id = ${orderId}`;
-        return assistantRefund(app, orderId, { timeZone: 'UTC', now: NOW });
+        return assistantRefund(app, { userId, orderId, timeZone: 'UTC' }, NOW);
       };
       const within = await said({ at: day(-3) });
       expect(within).toEqual({
@@ -312,10 +356,58 @@ describe('conversations with the AI assistant (plan 14.1, T66)', () => {
         ) as string,
       });
       expect(await said({ at: day(-3), status: 'disputed' })).toMatchObject({ refundable: false });
-      expect(await assistantRefund(app, randomUUID(), { timeZone: null, now: NOW })).toMatchObject({
-        refundable: false,
-      });
+      const nobody = { userId: randomUUID(), orderId: randomUUID(), timeZone: null };
+      expect(await assistantRefund(app, nobody, NOW)).toMatchObject({ refundable: false });
       expect(JSON.stringify(within)).not.toMatch(/\d/);
+    });
+
+    it('is how a refund stands that they have asked for, as their library says it', async () => {
+      const bought = async (paid: number) => {
+        const { orderId, buyerUserId: userId } = await seedOrder(db.sql, { at: day(paid) });
+        return { userId, orderId, timeZone: 'UTC' };
+      };
+      const said = (asking: Awaited<ReturnType<typeof bought>>) =>
+        assistantRefund(app, asking, NOW);
+
+      // Asked for on day 13, and it is day 15: their day counts, and they only have to confirm.
+      const inTime = await bought(-15);
+      expect(await askForRefund(app, inTime, day(-2))).toMatchObject({ answer: 'refund' });
+      expect(await said(inTime)).toEqual({
+        ...{ refundable: true, said: expect.stringMatching(/in time.*have to confirm/) as string },
+      });
+
+      const silent = await bought(-15);
+      await db.sql`
+        INSERT INTO licence_tokens (jti, kid, entitlement_id, install_id, issued_at, expires_at)
+        SELECT gen_random_uuid(), 'k', id, gen_random_uuid(), ${day(-15)}, ${day(15)}
+        FROM entitlements WHERE order_id = ${silent.orderId}
+      `;
+      expect(await askForRefund(app, silent, day(-1.5))).toMatchObject({ answer: 'sync' });
+      expect(await said(silent)).toEqual({
+        refundable: false,
+        said: expect.stringMatching(
+          /^They asked for it in time\. It waits for a computer/,
+        ) as string,
+      });
+
+      // A person has it, long after the days of our own rule are over.
+      const words = { path: 'not_working', message: 'It crashes.', withDetails: false } as const;
+      const withUs = await bought(-60);
+      await requestReview(app, { ...withUs, ...words }, day(-1));
+      expect(await said(withUs)).toEqual({
+        refundable: false,
+        said: expect.stringMatching(/a person looks at it now.*do not have to ask again/) as string,
+      });
+
+      // Approved, and still on its way: the order says "paid" until the money is there.
+      const onItsWay = await bought(-2);
+      await confirmRefund(app, onItsWay, day(-1));
+      expect(await said(onItsWay)).toEqual({
+        ...{ refundable: false, said: expect.stringMatching(/on its way back/) as string },
+      });
+      // Nobody else hears of any of it.
+      const stranger = { ...inTime, userId: withUs.userId };
+      expect(await said(stranger)).toEqual({ refundable: false, said: ASSISTANT_REFUND.none });
     });
   });
 });

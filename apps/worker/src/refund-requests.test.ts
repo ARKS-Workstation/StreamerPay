@@ -1,8 +1,10 @@
 import {
   applyQueueRules,
   askForRefund,
+  closeAccount,
   confirmRefund,
   decideQueueItem,
+  emptyDeletedAccounts,
   issueConsoleInvite,
   requestReview,
   syncPayment,
@@ -68,8 +70,13 @@ describe('a refund that the buyer asks for', () => {
   /** What the job logged: how many, and nothing about anybody. */
   const told = () =>
     shop.logged.flatMap((line) => {
-      const { msg, reviewed, ended, declined } = JSON.parse(line) as Record<string, unknown>;
-      return msg === 'followed the refund requests' ? [{ reviewed, ended, declined }] : [];
+      const { msg, reviewed, approved, ended, declined } = JSON.parse(line) as Record<
+        string,
+        unknown
+      >;
+      return msg === 'followed the refund requests'
+        ? [{ reviewed, approved, ended, declined }]
+        : [];
     });
   const words = (text = '') => text.replace(/\n(?!\n)/g, ' ').replace(/ +/g, ' ');
   const sold = async (order: ShopOrder) =>
@@ -128,7 +135,7 @@ describe('a refund that the buyer asks for', () => {
     expect(told()).toEqual([]);
     shop.later(1);
     await run();
-    expect(told()).toEqual([{ reviewed: 1, ended: 0, declined: 0 }]);
+    expect(told()).toEqual([{ reviewed: 1, approved: 0, ended: 0, declined: 0 }]);
     expect(await item(order)).toMatchObject({ status: 'open' });
     // Nobody decided.
     shop.later(3);
@@ -150,7 +157,7 @@ describe('a refund that the buyer asks for', () => {
     await decideQueueItem(shop.app, id, no);
     await run();
     await run();
-    expect(told()).toEqual([{ reviewed: 0, ended: 0, declined: 1 }]);
+    expect(told()).toEqual([{ reviewed: 0, approved: 0, ended: 0, declined: 1 }]);
     expect(shop.logged.join()).not.toContain('driver');
     expect(await shop.post()).toMatchObject([{ status: 'sent' }]);
     const [mail, ...more] = shop.outbox.sent;
@@ -169,6 +176,38 @@ describe('a refund that the buyer asks for', () => {
     expect(mail?.text).toContain(order.orderId);
     expect((await shop.row(order.orderId)).status).toBe('paid');
     expect((await shop.licences(order.orderId)).map(({ status }) => status)).toEqual(['active']);
+  });
+
+  it('sends the money to whoever asked for it, and deleted their account before they confirmed', async () => {
+    const order = await bought();
+    expect(await askForRefund(shop.app, asking(order), shop.now)).toMatchObject({
+      answer: 'refund',
+    });
+    const { buyerUserId: userId } = order;
+    await closeAccount(shop.app, { userId, scope: 'account', now: shop.now });
+    const address = async () => {
+      await emptyDeletedAccounts(shop.app, { before: shop.now, limit: 100 });
+      const [row] = await shop.sql`SELECT email FROM users WHERE id = ${userId}`;
+      return row?.email as string | null;
+    };
+    // Something of theirs is not settled, as the page told them.
+    expect(await address()).toBe(order.email);
+    await run();
+    expect(told()).toEqual([{ reviewed: 0, approved: 1, ended: 0, declined: 0 }]);
+    shop.later(0, 1);
+    await sweepPayments(shop.deps, shop.context);
+    expect(await shop.refunds(order.orderId)).toMatchObject([
+      { path: 'self_serve', status: 'succeeded', reason: 'never_activated' },
+    ]);
+    expect(await sold(order)).toBeLessThan(0);
+    expect(await address()).toBe(order.email);
+    await shop.post();
+    const [mail, ...more] = shop.outbox.sent;
+    expect(more).toEqual([]);
+    expect(mail).toMatchObject({ to: order.email, subject: 'Your refund for Horror game' });
+    // Their bank has had time to send it back.
+    shop.later(26);
+    expect(await address()).toBeNull();
   });
 
   it('writes to nobody whose account is gone', async () => {

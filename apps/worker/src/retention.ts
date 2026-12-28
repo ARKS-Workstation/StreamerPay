@@ -8,6 +8,7 @@ import {
   emptyDeletedAccounts,
   foldVisits,
   forgetAccountCases,
+  forgetAssistantCosts,
   forgetClosedCounts,
   forgetDownloads,
   forgetEmailNotices,
@@ -109,6 +110,8 @@ export const PERIODS: readonly Period[] = [
   // Before the games that are gone, which take the number of these minutes with them.
   { what: 'play sessions', days: RETENTION_DAYS.playSessions, remove: forgetPlaySessions },
   { what: 'games that are gone', days: RETENTION_DAYS.goneGames, remove: forgetGoneGames },
+  // Of nobody. The limits look back for a day.
+  { what: 'costs of the assistant', days: 2, remove: forgetAssistantCosts },
   { what: 'what closed accounts left', days: CLOSED_ACCOUNT_DAYS, remove: emptyClosedCreators },
   {
     what: 'addresses of deleted accounts',

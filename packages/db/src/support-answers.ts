@@ -25,7 +25,7 @@ import type {
   LetterStart,
   LetterToSend,
 } from './queue-kinds';
-import { refundOrder } from './refund-order';
+import { BY_THE_RULES, notCounted, refundOrder, ruleSays } from './refund-order';
 import { creatorLedgerFigures } from './shown-money';
 import { lastSignature } from './signatures';
 import {
@@ -202,19 +202,6 @@ const LICENCES: Readonly<Record<string, string>> = {
   revoked: 'Ended',
 };
 
-/** What the refund rules say about an order at this moment, for a founder. */
-const BY_THE_RULES = {
-  withdrawal: 'Yes: they can still withdraw by law',
-  never_activated: 'Yes: in time, and never activated',
-  little_played: 'Yes: in time, and played for less than the limit',
-  sync: 'Not yet: the game has to go online once, so that we see how long it was played',
-  no_playtime: 'A person decides: we have no playtime for it',
-  not_synced: 'A person decides: a device has not told us how long it was played',
-  unclear_playtime: 'A person decides: a device told us of play that we could not count',
-  too_late: 'No: too late',
-  played_too_long: 'No: played for too long',
-} as const;
-
 async function orderSection(sql: Sql, orderId: string, now: Date): Promise<EvidenceSection[]> {
   const [order] = await sql<
     {
@@ -223,11 +210,14 @@ async function orderSection(sql: Sql, orderId: string, now: Date): Promise<Evide
       totalCents: string;
       status: string;
       licence: string | null;
+      askedAt: Date | null;
       flagged: boolean;
     }[]
   >`
     SELECT g.title AS game, o.paid_at AS "paidAt", o.total_cents::text AS "totalCents", o.status,
            e.status AS licence,
+           (SELECT r.created_at FROM refunds r WHERE r.order_id = o.id
+              AND r.second_payment_id IS NULL AND r.status = 'requested') AS "askedAt",
            EXISTS (SELECT 1 FROM founder_queue_items q WHERE q.kind = 'fraud_flag'
                      AND q.subject = 'order:' || o.id::text
                      AND (q.status = 'open' OR q.resolution = 'confirm')) AS flagged
@@ -235,10 +225,10 @@ async function orderSection(sql: Sql, orderId: string, now: Date): Promise<Evide
     WHERE o.id = ${orderId} AND o.paid_at IS NOT NULL
   `;
   if (!order) return [];
-  // Without the buyer's own time zone the last day may end some hours later than this says.
-  const asked = await refundOrder(sql, orderId, { timeZone: null, now });
-  const rule = asked ? refundEligibility(asked, now) : null;
-  const says = rule && (rule.answer === 'sync' ? rule.answer : rule.reason);
+  // Without the buyer's own time zone this goes by the last hour that the last day can have.
+  const { askedAt } = order;
+  const asked = await refundOrder(sql, orderId, { askedAt, timeZone: null, now });
+  const says = asked && ruleSays(refundEligibility(asked, now));
   const played = asked?.played;
   return [
     {
@@ -256,10 +246,11 @@ async function orderSection(sql: Sql, orderId: string, now: Date): Promise<Evide
                 played ? `${played.before + played.since} minutes` : 'We have no playtime for it',
               ),
               ...(asked.refusedMinutes > 0
-                ? [row('Not counted', `${asked.refusedMinutes} minutes, by a clock that was wrong`)]
+                ? [row('Not counted', notCounted(asked.refusedMinutes))]
                 : []),
             ]
           : []),
+        ...(askedAt ? [at('Refund asked for', askedAt)] : []),
         ...(says ? [row('Refund by the rules', BY_THE_RULES[says])] : []),
         ...(order.flagged ? [row('Fraud flag', 'Yes')] : []),
         { label: 'Order', value: { code: orderId } },

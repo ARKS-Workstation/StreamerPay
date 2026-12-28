@@ -9,6 +9,7 @@ import {
   type LibraryGame,
   type RefundAnswer,
   type RefundStanding,
+  type ReviewPath,
   type WhyNot,
 } from '@sp/db';
 import { acceptRequestId, readableText, REQUEST_ID_HEADER, type Logger } from '@sp/domain';
@@ -54,7 +55,7 @@ export type RefundView =
   /** `until` when a person takes over. */
   | { answer: 'sync'; devices: string[]; until: string }
   | { answer: 'decline'; why: WhyNot; windowDays: number; maxPlay: string }
-  | { answer: 'in_review'; noPlaytime: boolean; days: number }
+  | { answer: 'in_review'; path: ReviewPath; days: number }
   | { answer: 'approved'; keepsGame: boolean }
   /** `emailed` when we have asked them how else to pay. */
   | { answer: 'sent_back'; emailed: boolean }
@@ -83,11 +84,7 @@ export function refundView(answer: RefundAnswer | ApprovedRefund, dates: DateCon
       return { answer: 'decline', why, windowDays, maxPlay: formatPlaytime(maxPlayMinutes) };
     }
     case 'in_review':
-      return {
-        answer: 'in_review',
-        noPlaytime: answer.path === 'no_playtime',
-        days: REFUND_REVIEW_DAYS,
-      };
+      return { answer: 'in_review', path: answer.path, days: REFUND_REVIEW_DAYS };
     case 'approved':
       return { answer: 'approved', keepsGame: answer.keepsGame };
     case 'sent_back':
@@ -107,9 +104,14 @@ export function refundLine(standing: RefundStanding, dates: DateContext): string
     case 'with_buyer':
       return `You asked for a refund on ${formatDate(standing.askedAt, dates)}. You can go on with it until ${dayAndTime(standing.until, dates)}.`;
     case 'with_us':
-      return standing.path === 'no_playtime'
-        ? 'We still can’t see your playtime, so a person will look at your refund request. We’ll email you when it’s decided.'
-        : `Refund requested on ${formatDate(standing.askedAt, dates)}. We’ll email you when it’s decided, usually within ${REFUND_REVIEW_DAYS} days.`;
+      switch (standing.path) {
+        case 'no_playtime':
+          return 'We still can’t see your playtime, so a person will look at your refund request. We’ll email you when it’s decided.';
+        case 'unclear_playtime':
+          return 'We couldn’t count all of your playtime, so a person will look at your refund request. We’ll email you when it’s decided.';
+        default:
+          return `Refund requested on ${formatDate(standing.askedAt, dates)}. We’ll email you when it’s decided, usually within ${REFUND_REVIEW_DAYS} days.`;
+      }
     case 'sent_back':
       return sentBackText(standing.emailed);
     case 'over':

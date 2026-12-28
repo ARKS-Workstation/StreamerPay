@@ -33,7 +33,10 @@ export const WITHDRAWAL_COUNTRIES: ReadonlySet<string> = new Set([
   'GB',
 ]);
 
-/** Who had a refund before, or whose order is flagged, gets a person's answer in this many days. */
+/**
+ * Whoever had a refund before, or a no for the same order, or whose order is flagged, gets a person's
+ * answer in this many days.
+ */
 export const REFUND_PERSON_DAYS = 14;
 
 /** How many days a bank usually takes to show a refund (design 9.3; Refund Policy 9.5). */

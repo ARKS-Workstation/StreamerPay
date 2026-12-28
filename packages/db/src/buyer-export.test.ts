@@ -4,8 +4,10 @@ import { generateKeyEntry, parseKeyring } from '@sp/domain';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { announceNews, NEWS_TEMPLATE_ID, tellAboutNews } from './account-news';
 import { exportBuyer } from './buyer-export';
 import { seedOrder, seedStreamer } from './fixtures';
+import { planLicenceEnd } from './licence-cases';
 import { sendSupportRequest } from './support';
 import { agreeToTerms } from './terms';
 import { useMigratedDatabase } from './test-helpers';
@@ -200,6 +202,40 @@ describe('a buyer’s export of their data (plan 14.1, policy 22.2)', () => {
       },
     ]);
     expect(file?.games).toMatchObject([{ status: 'suspended' }]);
+  });
+
+  it('has the cases about their licences, and what we told everybody', async () => {
+    const order = await seedOrder(db.sql, { buyer: { email: 'eva@buyer.test' }, at: day(-20) });
+    const { userId: founderId } = await seedStreamer(db.sql, 'exports_f');
+    await db.sql`INSERT INTO founders (user_id) VALUES (${founderId})`;
+    const queue = { send: async () => randomUUID() };
+    await planLicenceEnd(app, {
+      ...{ licenceId: order.entitlementId ?? '', founderId, reason: 'Seen on a forum' },
+      ...{ signature: 'Ada', breach: 'copies', pause: true, now: day(-4) },
+      ...{ queue, sealing, requestId: 'req-1' },
+      letter: () => ({ subject: 'It ends', body: 'And why.' }),
+    });
+    const words = { subject: 'Our Privacy Policy changes', body: 'A new company.' };
+    const startsOn = day(40).toISOString().slice(0, 10);
+    const by = { founderId, reason: 'The lawyer approved it', now: day(-3) };
+    await announceNews(app, { about: 'privacy', version: '2.0.0', startsOn, words }, by);
+    await tellAboutNews(app, queue, { limit: 100, requestId: 'req-2', now: day(-3) });
+    await db.sql`
+      UPDATE messages SET sent_at = ${day(-2)} WHERE news_user_id = ${order.buyerUserId}
+    `;
+    const file = await data(order.buyerUserId);
+    expect(file?.licenceCases).toEqual([
+      {
+        ...{ game: 'Horror game', clause: '14.1 (a)', toldAt: day(-4), pausedAt: day(-4) },
+        ...{ endsOn: expect.any(Date), endedAt: null, outcome: null },
+      },
+    ]);
+    expect(file?.emails).toEqual([
+      { sentAt: day(-2), to: 'eva@buyer.test', template: NEWS_TEMPLATE_ID },
+    ]);
+    // What a founder noted for us, and who it was, is not theirs.
+    expect(JSON.stringify(file)).not.toMatch(/Seen on a forum|exports_f/);
+    expect((await data(founderId))?.licenceCases).toEqual([]);
   });
 
   it('works for an account with nothing in it, and is gone with a deleted one', async () => {

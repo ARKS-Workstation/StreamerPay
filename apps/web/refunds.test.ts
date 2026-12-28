@@ -213,7 +213,7 @@ describe('refunds in the library (plan 6.6, design 7.2 Refund flow)', () => {
     const message = '  It won’t start.\r\nNot\u0000 on my laptop either. ';
     expect(await tell(buyer, { message })).toEqual({
       status: 200,
-      body: { answer: 'in_review', noPlaytime: false, days: 3 },
+      body: { answer: 'in_review', path: 'not_working', days: 3 },
     });
     const [item] = await db.sql`
       SELECT evidence FROM founder_queue_items WHERE evidence->>'order_id' = ${buyer.orderId}
@@ -264,6 +264,7 @@ describe('refunds in the library (plan 6.6, design 7.2 Refund flow)', () => {
     const words = { order, path: 'not_working', message: 'x', details: true };
     for (const wrong of [
       { path: 'no_playtime' },
+      { path: 'unclear_playtime' },
       { path: undefined },
       { message: '' },
       { message: ' \n\u0000 ' },
@@ -335,11 +336,10 @@ describe('refunds in the library (plan 6.6, design 7.2 Refund flow)', () => {
 describe('the words about a refund', () => {
   const at = new Date('2027-05-01T18:00:00.000Z');
   it('cover every answer there is', () => {
-    expect(refundView({ answer: 'in_review', path: 'no_playtime' }, STOCKHOLM)).toEqual({
-      answer: 'in_review',
-      noPlaytime: true,
-      days: 3,
-    });
+    for (const path of ['no_playtime', 'unclear_playtime', 'legal_rights'] as const) {
+      const view = { answer: 'in_review', path, days: 3 };
+      expect(refundView({ answer: 'in_review', path }, STOCKHOLM)).toEqual(view);
+    }
     for (const answer of ['refunded', 'disputed', 'no_order'] as const) {
       expect(refundView({ answer }, STOCKHOLM)).toEqual({ answer });
     }
@@ -352,6 +352,10 @@ describe('the words about a refund', () => {
     );
     expect(line({ stands: 'with_us', askedAt: at, path: 'no_playtime' })).toBe(
       'We still can’t see your playtime, so a person will look at your refund request. We’ll email you when it’s decided.',
+    );
+    // They have played, and we have seen it: only not all of it.
+    expect(line({ stands: 'with_us', askedAt: at, path: 'unclear_playtime' })).toBe(
+      'We couldn’t count all of your playtime, so a person will look at your refund request. We’ll email you when it’s decided.',
     );
     expect(line({ stands: 'sent_back', emailed: true })).toBe(
       'Your bank sent the refund back to us. We’ve emailed you to ask how else we can pay you.',

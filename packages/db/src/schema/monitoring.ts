@@ -274,6 +274,14 @@ export const assistantQuestions = pgTable('assistant_questions', {
   endedAt: at('ended_at'),
 });
 
+/** 0281: what each answer of the last days cost, also of somebody who has deleted their account since. */
+export const assistantCosts = pgTable('assistant_costs', {
+  /** The question's `messageId`, which may be gone. */
+  questionId: uuid('question_id').primaryKey(),
+  askedAt: at('asked_at').notNull(),
+  costMicrocents: bigint('cost_microcents', { mode: 'bigint' }).notNull(),
+});
+
 /** 0202: ending the licence of a copy, from the email that says so (Game Licence 14). */
 export const licenceCases = pgTable('licence_cases', {
   id: id(),

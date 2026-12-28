@@ -344,9 +344,10 @@ summary: The contract between you and us when you use our store and buy a Game.
 **15.8** A person looks at requests on these two paths, and at the ones in clause 15.5(f). We decide within 3 days of your request. If we have not decided by then, your request is approved automatically, unless one of these is true:
 
 - (a) you have already had a refund from us;
-- (b) our fraud checks have flagged the Order.
+- (b) our fraud checks have flagged the Order;
+- (c) a person has already said no to a request for this Order.
 
-**15.9** In those two cases a person always decides, and we give you our answer within 14 days of your request. Neither of them is a reason to say no.
+**15.9** In those three cases a person always decides, and we give you our answer within 14 days of your request. None of them is a reason to say no.
 
 **15.10** A refund is always for the full amount that you paid for the Order, including sales tax or VAT. We do not keep a card fee. If you used a Code, you get back what you paid after the discount.
 

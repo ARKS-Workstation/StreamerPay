@@ -1368,6 +1368,7 @@ export {
   assistantSpent,
   assistantTalk,
   endAssistantQuestion,
+  forgetAssistantCosts,
   type AskedAssistant,
   type AssistantEnd,
   type AssistantGame,

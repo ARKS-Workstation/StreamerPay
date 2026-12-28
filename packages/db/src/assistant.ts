@@ -1,8 +1,6 @@
 import { AI_PRICES, ASSISTANT } from '@sp/config';
 import {
   asksForPerson,
-  isUuid,
-  refundEligibility,
   type AssistantFlow,
   type HandOverReason,
   type Keyring,
@@ -10,7 +8,8 @@ import {
 } from '@sp/domain';
 import type postgres from 'postgres';
 
-import { refundOrder } from './refund-order';
+import type { OldRows } from './forgetting';
+import { refundStanding, type Asking, type RefundStanding } from './refund-requests';
 import {
   beginThread,
   getSupportThread,
@@ -25,6 +24,8 @@ import {
  * What the AI assistant (plan 14.1, T66) keeps and may read. A conversation with it is a support
  * thread that nobody waits for yet: handing over carries on in it (`sendSupportRequest`). Each
  * question is counted before the model hears it, so no number of them at once gets past the limits.
+ * What it costs is written down once more without its conversation (`assistant_costs`), because that
+ * goes with the account of whoever had it.
  */
 
 type Sql = postgres.Sql | postgres.TransactionSql;
@@ -87,10 +88,24 @@ export const assistantCost = (used: {
 /** What everybody's answers have cost within the last day, in cents, rounded up. */
 export async function assistantSpent(sql: Sql, now: Date): Promise<number> {
   const [row] = await sql<{ cost: string }[]>`
-    SELECT coalesce(sum(cost_microcents), 0)::text AS cost FROM assistant_questions
+    SELECT coalesce(sum(cost_microcents), 0)::text AS cost FROM assistant_costs
     WHERE asked_at > ${new Date(now.getTime() - DAY_MS)}
   `;
   return Number((BigInt(row?.cost ?? 0) + MICROCENTS - 1n) / MICROCENTS);
+}
+
+/** Deletes what answers cost that no limit counts any more. */
+export async function forgetAssistantCosts(
+  sql: postgres.Sql,
+  { before, limit }: OldRows,
+): Promise<number> {
+  const { count } = await sql`
+    DELETE FROM assistant_costs WHERE question_id IN (
+      SELECT question_id FROM assistant_costs WHERE asked_at < ${before}
+      ORDER BY asked_at LIMIT ${limit}
+    )
+  `;
+  return count;
 }
 
 /** Whether another question would go past a limit. */
@@ -148,7 +163,7 @@ export async function askAssistant(
     if (before) {
       if (before.userId !== userId) return { status: 'refused' };
       if (now.getTime() - before.askedAt.getTime() > LOST_AFTER_MS) {
-        await endQuestion(tx, before.id, { reason: 'no_answer', now });
+        await endQuestion(tx, before.id, { reason: 'no_answer', cost: 0n, atLeast: true, now });
       }
       return { status: 'ended', talk: await talkOf(tx, sealing, before.threadId) };
     }
@@ -174,8 +189,13 @@ export async function askAssistant(
       INSERT INTO assistant_questions (message_id, thread_id, asked_at, cost_microcents)
       VALUES (${id}, ${thread.id}, ${now}, ${String(RESERVED)})
     `;
+    await tx`
+      INSERT INTO assistant_costs (question_id, asked_at, cost_microcents)
+      VALUES (${id}, ${now}, ${String(RESERVED)})
+    `;
     const reason = asksForPerson(text) ?? (limited ? 'limit' : null);
-    if (reason) await endQuestion(tx, id, { reason, now });
+    // The model never hears it.
+    if (reason) await endQuestion(tx, id, { reason, cost: 0n, now });
     const talk = await talkOf(tx, sealing, thread.id);
     return reason ? { status: 'ended', talk } : { status: 'ask', questionId: id, talk };
   }) as Promise<AskedAssistant>;
@@ -186,7 +206,17 @@ export type AssistantEnd =
   | { answer: string; sections: readonly string[]; flow: AssistantFlow | null }
   | { reason: HandOverReason; topic?: SupportTopic | null; orderId?: string | null };
 
-/** Records how a question ended; false when it had ended already, or its account was closed. */
+/** What the calls for a question cost, as far as we know. */
+interface QuestionCost {
+  cost: bigint;
+  /**
+   * One of them was given up, and may be billed all the same: the question counts for no less than what
+   * we reserved for it.
+   */
+  atLeast?: boolean;
+}
+
+/** Records how a question ended, unless it had already. */
 async function endQuestion(
   tx: postgres.TransactionSql,
   questionId: string,
@@ -194,20 +224,23 @@ async function endQuestion(
     reason?: HandOverReason;
     answer?: { id: string; sections: readonly string[]; flow: AssistantFlow | null };
     requests?: number;
-    cost?: bigint;
     now: Date;
-  },
-): Promise<boolean> {
-  const { reason = null, answer, requests = 0, cost = 0n, now } = end;
-  const ended = await tx`
+  } & QuestionCost,
+): Promise<void> {
+  const { reason = null, answer, requests = 0, cost, atLeast = false, now } = end;
+  const [ended] = await tx<{ cost: string }[]>`
     UPDATE assistant_questions
     SET outcome = ${reason ? 'handed_over' : 'answered'}, reason = ${reason},
         answer_id = ${answer?.id ?? null}, sections = ${[...(answer?.sections ?? [])]}::text[],
-        flow = ${answer?.flow ?? null}, requests = ${requests}, cost_microcents = ${String(cost)},
-        ended_at = ${now}
-    WHERE message_id = ${questionId} AND outcome IS NULL
+        flow = ${answer?.flow ?? null}, requests = ${requests}, ended_at = ${now},
+        cost_microcents = CASE WHEN ${atLeast} THEN GREATEST(cost_microcents, ${String(cost)}::bigint)
+                               ELSE ${String(cost)}::bigint END
+    WHERE message_id = ${questionId} AND outcome IS NULL RETURNING cost_microcents::text AS cost
   `;
-  return ended.count > 0;
+  if (!ended) return;
+  await tx`
+    UPDATE assistant_costs SET cost_microcents = ${ended.cost} WHERE question_id = ${questionId}
+  `;
 }
 
 /**
@@ -218,9 +251,9 @@ export async function endAssistantQuestion(
   sql: postgres.Sql,
   sealing: Keyring,
   questionId: string,
-  end: AssistantEnd & { requests: number; cost: bigint; now: Date },
+  end: AssistantEnd & QuestionCost & { requests: number; now: Date },
 ): Promise<AssistantTalk | null> {
-  const { requests, cost, now } = end;
+  const { requests, cost, atLeast = false, now } = end;
   return sql.begin(async (tx) => {
     const [question] = await tx<{ threadId: string; open: boolean }[]>`
       SELECT thread_id AS "threadId", outcome IS NULL AS open FROM assistant_questions
@@ -229,7 +262,7 @@ export async function endAssistantQuestion(
     if (!question) return null;
     const { threadId } = question;
     if (question.open && 'reason' in end) {
-      await endQuestion(tx, questionId, { reason: end.reason, requests, cost, now });
+      await endQuestion(tx, questionId, { reason: end.reason, requests, cost, atLeast, now });
       const { topic = null, orderId = null } = end;
       await tx`
         UPDATE support_threads t
@@ -340,6 +373,7 @@ export const ASSISTANT_ORDER = {
 /** What became of a refund that is not over yet. */
 export const ASSISTANT_REFUND_STATES = {
   requested: 'a refund was asked for, and is not decided yet',
+  waits: 'a refund was asked for, and waits for them to go on with it',
   pending: 'a refund was approved, and is on its way to the bank',
   failed: 'a refund was tried, and the bank did not accept it',
 } as const;
@@ -366,7 +400,9 @@ export async function assistantOrders(
     }[]
   >`
     SELECT o.id, g.title AS game, coalesce(o.paid_at, o.created_at) AS at, o.status,
-           (SELECT r.status FROM refunds r WHERE r.order_id = o.id
+           (SELECT CASE WHEN r.status = 'requested' AND r.path = 'self_serve' THEN 'waits'
+                        ELSE r.status END
+            FROM refunds r WHERE r.order_id = o.id
             ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS refund
     FROM orders o JOIN games g ON g.id = o.game_id
     WHERE o.buyer_user_id = ${userId}
@@ -404,27 +440,56 @@ export const assistantGames = (sql: Sql, userId: string): Promise<AssistantGame[
   ORDER BY e.created_at DESC, e.id DESC LIMIT 20
 `;
 
-/** What the assistant is told of the refund rules, by what they say of an order. */
+/** What the assistant is told of a refund, by how it stands and what our rules say of the order. */
 export const ASSISTANT_REFUND = {
   refund: 'Within the limits now. They still have to ask for the refund themselves.',
   sync: 'Not clear yet, because a computer with the game has not been online. They ask for the refund, open the game online there once, and ask again; if they cannot, a person looks at it.',
   review: 'A person looks at it once they ask for the refund.',
+  asked:
+    'They asked for it in time, and it is within the limits. They still have to confirm it in their library.',
+  asked_sync:
+    'They asked for it in time. It waits for a computer with the game that has not been online: they open the game online there once, and ask again; if they cannot, a person looks at it.',
+  with_us:
+    'They asked for it, and a person looks at it now. They hear by email what was decided, and do not have to ask again.',
+  sent_back:
+    'A refund was made, and their bank sent the money back to us. A person has to find another way to pay them.',
   too_late:
     'Past the limits: too long ago. They can still ask with "The game doesn\'t work" or "Legal rights", and a person decides.',
   played_too_long:
     'Past the limits: played for too long. They can still ask with "The game doesn\'t work" or "Legal rights", and a person decides.',
-  none: 'This order is not paid, or it was refunded or is in dispute already.',
+  part_refunded:
+    'A part of it was refunded already. They can still ask for the rest with "The game doesn\'t work" or "Legal rights", and a person decides.',
+  none: 'There is nothing to ask for: this order is not paid, or its money went back, is on its way back, or is with the bank in a dispute.',
 } as const;
 
-/** What the refund rules say about an order, in words that give away nothing else. */
+/** The word for how a refund stands. */
+function refundWord(standing: RefundStanding | null): keyof typeof ASSISTANT_REFUND {
+  if (!standing) return 'none';
+  switch (standing.stands) {
+    // By law or by our own rule: which of them would say where they live.
+    case 'withdraw':
+      return 'refund';
+    case 'open':
+      return standing.answer;
+    case 'with_buyer':
+      if (standing.answer === 'review') return 'with_us';
+      return standing.answer === 'refund' ? 'asked' : 'asked_sync';
+    case 'over':
+      return standing.why;
+    default:
+      return standing.stands;
+  }
+}
+
+/**
+ * How a refund of an order stands, as the library says it (`refundStanding`), in words that give away
+ * nothing else. `refundable` when all they have to do is ask for it, or confirm it.
+ */
 export async function assistantRefund(
-  sql: Sql,
-  orderId: string,
-  { timeZone, now }: { timeZone: string | null; now: Date },
+  sql: postgres.Sql,
+  asking: Asking,
+  now: Date,
 ): Promise<{ refundable: boolean; said: string }> {
-  const order = isUuid(orderId) ? await refundOrder(sql, orderId, { timeZone, now }) : null;
-  if (!order) return { refundable: false, said: ASSISTANT_REFUND.none };
-  const rule = refundEligibility(order, now);
-  const says = rule.answer === 'decline' ? rule.reason : rule.answer;
-  return { refundable: rule.answer === 'refund', said: ASSISTANT_REFUND[says] };
+  const word = refundWord(await refundStanding(sql, asking, now));
+  return { refundable: word === 'refund' || word === 'asked', said: ASSISTANT_REFUND[word] };
 }

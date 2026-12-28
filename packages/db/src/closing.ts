@@ -732,10 +732,14 @@ const OF_A_COPY = [
   'downloads',
 ];
 
-/** What a deleted account has that nothing keeps any more: its address, or what is about its games. */
+/**
+ * What a deleted account has that nothing keeps any more: its address, what is about its games, or an
+ * email with news for everybody.
+ */
 const nowSettled = (sql: Sql, before: Date) => sql`
   u.deleted_at IS NOT NULL AND (
     (u.email IS NOT NULL AND NOT ${unsettled(sql, sql`u.id`, before)})
+    OR EXISTS (SELECT FROM account_news_told t WHERE t.user_id = u.id)
     OR EXISTS (
       SELECT FROM support_threads t
       WHERE t.buyer_user_id = u.id AND (t.order_id IS NULL OR NOT order_is_open(t.order_id))

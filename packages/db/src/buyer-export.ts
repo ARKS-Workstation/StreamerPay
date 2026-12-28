@@ -1,6 +1,7 @@
 import type { Keyring, SupportAuthor, SupportTopic } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { licenceCaseRecords, type LicenceCaseRecord } from './account-export';
 import { minutesIn } from './play';
 import { refundCause, type RefundCause } from './refunds';
 import { supportMessages } from './support';
@@ -11,7 +12,8 @@ type Dollars = string;
 
 /**
  * What somebody gets when they export the data of their account (plan 14.1; policy 22.2, Buyer Terms
- * 4.8): the account, their orders, games and devices, and what they and support wrote to each other.
+ * 4.8): the account, their orders, games and devices, the cases about their licences, and what they and
+ * support wrote to each other.
  * Left out, as the policy says (22.3): fraud checks and hashes, and what a streamer's own export has
  * (`exportCreator`). Anybody who reads the account's mailbox gets this file, and that one only by
  * signing in with Twitch or Google.
@@ -75,6 +77,8 @@ export interface BuyerExport {
     order: string | null;
     messages: { at: Date; by: SupportAuthor; subject: string | null; text: string | null }[];
   }[];
+  /** Cases about the licence of a game that they have or had (Game Licence 14). */
+  licenceCases: LicenceCaseRecord[];
   /** Our emails about their orders and their account, by the template each was made from. */
   emails: { sentAt: Date; to: string; template: string }[];
 }
@@ -222,12 +226,14 @@ export async function exportBuyer(
         devices: devices(id),
       })),
       support,
+      licenceCases: await licenceCaseRecords(tx, userId),
       emails: await tx<BuyerExport['emails']>`
         SELECT m.sent_at AS "sentAt", m.recipient AS to, m.template_id AS template FROM messages m
         LEFT JOIN support_messages s ON s.id = m.support_message_id
         LEFT JOIN support_threads t ON t.id = s.thread_id
         LEFT JOIN orders o ON o.id = m.order_id
-        WHERE (o.buyer_user_id = ${userId} OR t.buyer_user_id = ${userId}) AND m.sent_at IS NOT NULL
+        WHERE (o.buyer_user_id = ${userId} OR t.buyer_user_id = ${userId}
+               OR m.news_user_id = ${userId}) AND m.sent_at IS NOT NULL
         ORDER BY m.sent_at, m.id
       `,
     };

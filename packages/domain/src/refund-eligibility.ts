@@ -72,6 +72,8 @@ export interface RefundOrder {
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+/** The most that the clocks go back by, in any time zone. */
+const CLOCKS_BACK = 2 * HOUR;
 
 export function refundEligibility(order: RefundOrder, now: Date): RefundEligibility {
   const { refund_window_days: windowDays, refund_max_play_minutes: maxMinutes } = order.snapshot;
@@ -91,7 +93,9 @@ export function refundEligibility(order: RefundOrder, now: Date): RefundEligibil
   const askedAt = open ? first : now;
   const minutes = open ? before : before + since;
 
-  if (askedAt > refundWindowEnds(order)) {
+  // Without their zone nobody knows whether the clocks changed: the last hour that can be counts.
+  const windowEnds = refundWindowEnds(order).getTime() + (order.timeZone ? 0 : CLOCKS_BACK);
+  if (askedAt.getTime() > windowEnds) {
     return { askedAt, answer: 'decline', reason: 'too_late' };
   }
   if (!order.activated) return { askedAt, answer: 'refund', reason: 'never_activated' };
@@ -123,14 +127,16 @@ function canWithdraw(order: RefundOrder, askedAt: Date): boolean {
   if (order.withdrawalConsentAt && order.consentConfirmedAt && order.downloadedAt) return false;
   const ends = order.timeZone
     ? dayBegins(order.paidAt, WITHDRAWAL_DAYS + 1, order.timeZone)
-    : // In no time zone does that day end later, not even where the clocks go back by two hours.
-      order.paidAt.getTime() + (WITHDRAWAL_DAYS + 1) * DAY + 2 * HOUR;
+    : // In no time zone does that day end later.
+      order.paidAt.getTime() + (WITHDRAWAL_DAYS + 1) * DAY + CLOCKS_BACK;
   return askedAt.getTime() < ends;
 }
 
 /**
  * The window ends at the time of day at which it began (Refund Policy 3.2). When the clocks change
  * in between, that is an hour more or less than full days of 24 hours, and the later one counts.
+ * Without a zone it is full days, for a page to show. Somebody who asks a little later than that may
+ * still be in time, and `refundEligibility` takes it so.
  */
 export function refundWindowEnds({
   paidAt,

@@ -38,7 +38,7 @@ export async function refundEvidenceOfCopy(
         : [],
     },
     // Nobody was asked for them when our own rules sent the request here.
-    ...(request.path === 'no_playtime'
+    ...(request.path === 'no_playtime' || request.path === 'unclear_playtime'
       ? []
       : [
           {

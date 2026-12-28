@@ -313,9 +313,12 @@ describe('the AI assistant (plan 14.1, T66)', () => {
     ];
     for (const [name, given] of noAnswer) {
       const { ask, looked } = setUp(given);
-      expect(await ask('Can I get my money back?'), name).toMatchObject({
+      const reply = await ask('Can I get my money back?');
+      expect(reply, name).toMatchObject({
         ...{ status: 'handed_over', reason: 'no_answer', topic: null },
       });
+      // What it cost is known, or it cost nothing.
+      expect(reply, name).not.toHaveProperty('givenUp');
       expect(looked, name).toEqual([]);
     }
   });
@@ -336,7 +339,8 @@ describe('the AI assistant (plan 14.1, T66)', () => {
       { orders: never, games: never, refund: never },
       { signal: AbortSignal.timeout(20) },
     );
-    expect(reply).toMatchObject({ status: 'handed_over', reason: 'no_answer' });
+    // It may be billed all the same.
+    expect(reply).toMatchObject({ status: 'handed_over', reason: 'no_answer', givenUp: true });
   });
 
   it('keeps what a person writes inside their own words', async () => {

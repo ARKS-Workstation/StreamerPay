@@ -50,6 +50,20 @@ async function buyer(
   return { userId: buyerUserId, orderId, licence: entitlementId ?? '', context, page, requests };
 }
 
+/** They play online for the last ten minutes, and `refused` more by a clock that was wrong. */
+const playsNow = (licence: string, install: string, refused = 0) =>
+  withAdmin(async (sql) => {
+    await sql`UPDATE devices SET last_seen = now() WHERE install_id = ${install}`;
+    await sql`
+      INSERT INTO play_sessions (session_id, entitlement_id, install_id, version, platform, covered,
+                                 started_at, ended_at, refused_minutes)
+      SELECT gen_random_uuid(), ${licence}, ${install}, '1.0.0', 'windows',
+             int4multirange(int4range(minute - 10, minute)), now() - interval '10 minutes', now(),
+             ${refused}
+      FROM (SELECT floor(extract(epoch FROM now()) / 60)::int AS minute) AS clock
+    `;
+  });
+
 test('a buyer gets all of it back, by keyboard alone', async ({ browser }) => {
   const { orderId, context, page, requests } = await buyer(browser, { taxCents: 240n });
   await expect(horror(page)).toContainText(
@@ -109,16 +123,7 @@ test('a game that never told us its playtime is opened once, and then it goes on
   expect(await requests()).toEqual([{ path: 'self_serve', status: 'requested' }]);
 
   // They open it there for ten minutes.
-  await withAdmin(async (sql) => {
-    await sql`UPDATE devices SET last_seen = now() WHERE install_id = ${install}`;
-    await sql`
-      INSERT INTO play_sessions (session_id, entitlement_id, install_id, version, platform, covered,
-                                 started_at, ended_at)
-      SELECT gen_random_uuid(), ${licence}, ${install}, '1.0.0', 'windows',
-             int4multirange(int4range(minute - 10, minute)), now() - interval '10 minutes', now()
-      FROM (SELECT floor(extract(epoch FROM now()) / 60)::int AS minute) AS clock
-    `;
-  });
+  await playsNow(licence, install);
   await button(page, 'Try again').click();
   await expect(answer(page)).toContainText('This order qualifies.');
   // Not now: nothing has moved, and the library says that it waits.
@@ -128,6 +133,27 @@ test('a game that never told us its playtime is opened once, and then it goes on
   );
   await expect(askForOne(page)).toBeFocused();
   expect(await requests()).toEqual([{ path: 'self_serve', status: 'requested' }]);
+  await context.close();
+});
+
+test('play by a clock that was wrong goes to a person, and its buyer reads why', async ({
+  browser,
+}) => {
+  const { licence, context, page, requests } = await buyer(browser, {
+    at: new Date(Date.now() - 6 * 86_400_000),
+  });
+  await playsNow(licence, await activated(licence, 'Office PC'), 600);
+  await press(askForOne(page));
+  await expect(answer(page)).toContainText(
+    'We couldn’t count all of your playtime, so a person will look at this. We’ll email you when it’s decided.',
+  );
+  await expectNoAxeViolations(page);
+  await button(page, 'Done').click();
+  await expect(horror(page)).toContainText(
+    'We couldn’t count all of your playtime, so a person will look at your refund request.',
+  );
+  await expect(askForOne(page)).toHaveCount(0);
+  expect(await requests()).toEqual([{ path: 'review', status: 'requested' }]);
   await context.close();
 });
 

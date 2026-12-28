@@ -1,3 +1,5 @@
+import { ASSISTANT } from './assistant';
+
 /**
  * The route limits (plan 3.10), one table for every service. Proposed defaults: the plan names the
  * routes but no numbers, so these are recorded in docs/PROGRESS.md for owner sign-off. A request is
@@ -112,13 +114,16 @@ export const ROUTE_LIMITS = {
     account: { limit: 10, windowSeconds: 3600 },
   },
   'crash.licensed': { account: { limit: 30, windowSeconds: 3600 } },
-  // A message to support (14.1). Each new one is an item for the founders to read.
   // A question to the AI assistant (14.1). What a person and everybody may ask in a day is counted
   // with the questions themselves (`ASSISTANT`); this only slows a script down.
   'assistant.ask': {
     ip: { limit: 60, windowSeconds: 900 },
     account: { limit: 10, windowSeconds: 60 },
   },
+  // Those that the model gets to answer, by the address of the account. The questions go with an account
+  // that is deleted, and whoever comes back to the same address has asked them all the same.
+  'assistant.day': { account: { limit: ASSISTANT.questionsADay, windowSeconds: 86_400 } },
+  // A message to support (14.1). Each new one is an item for the founders to read.
   'support.send': {
     ip: { limit: 30, windowSeconds: 86_400 },
     account: { limit: 10, windowSeconds: 86_400 },

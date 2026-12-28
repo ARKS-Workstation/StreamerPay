@@ -1,5 +1,6 @@
 import { ASSISTANT, MAX_ACTIVE_DEVICES } from '@sp/config';
 import {
+  accountEmail,
   askAssistant,
   assistantCost,
   assistantGames,
@@ -17,6 +18,7 @@ import {
   ACCOUNT_PATH,
   ACTIVATE_PATH,
   LIBRARY_PATH,
+  normalizeEmail,
   readableText,
   type AssistantFlow,
   type HandOverReason,
@@ -41,7 +43,7 @@ import { helpPages, helpPath, helpValues, plainLines, REQUIREMENTS_SLOT } from '
 import { errorResponse, readJsonBody } from './http';
 import { requestLogger } from './log';
 import { CONTACT_PATH, contactPath } from './paths';
-import { readerDateContext } from './reader';
+import { readerDateContext, readerTimeZone } from './reader';
 import { webSealing } from './sealing';
 import { currentSession } from './session';
 import { SHOWS } from './support';
@@ -197,11 +199,14 @@ const COPIES: Readonly<Record<AssistantGame['kind'], string>> = {
   review: 'free review copy',
 };
 
-/** The lookups for one question of one person. Orders go by their place in the list. */
+/**
+ * The lookups for one question of one person. Orders go by their place in the list. `timeZone` is null
+ * when their browser never said where their days end.
+ */
 export function assistantLookups(
   sql: postgres.Sql,
   userId: string,
-  { dates, now }: { dates: DateContext; now: Date },
+  { dates, timeZone, now }: { dates: DateContext; timeZone: string | null; now: Date },
 ): { lookups: AssistantLookups; orderId: (place: number | null) => Promise<string | null> } {
   let list: ReturnType<typeof assistantOrders> | undefined;
   const orders = () => (list ??= assistantOrders(sql, userId, now));
@@ -223,8 +228,8 @@ export function assistantLookups(
       refund: async (place) => {
         const order = (await orders())[place - 1];
         if (!order) return { refundable: false, said: { order: place, rules: 'No such order.' } };
-        const { timeZone } = dates;
-        const { refundable, said } = await assistantRefund(sql, order.id, { timeZone, now });
+        const asking = { userId, orderId: order.id, timeZone };
+        const { refundable, said } = await assistantRefund(sql, asking, now);
         return { refundable, said: { order: place, game: order.game, rules: said } };
       },
     },
@@ -247,6 +252,8 @@ export interface AssistantDeps {
   switches: () => SwitchReader;
   clientIp: (headers: Headers) => string | null;
   dates: () => Promise<DateContext>;
+  /** Where the reader's days end; null when their browser never said. */
+  timeZone: () => Promise<string | null>;
   clock?: () => Date;
   logger?: Logger;
   /** How long an answer may take. */
@@ -262,6 +269,7 @@ const webDeps = (): AssistantDeps => ({
   switches: webSwitches,
   clientIp: requestClientIp,
   dates: readerDateContext,
+  timeZone: readerTimeZone,
 });
 
 const question = z.strictObject({
@@ -310,13 +318,23 @@ export function assistantRoute(getDeps: () => AssistantDeps = webDeps) {
     const view = (talk: AssistantTalk) =>
       Response.json(assistantView(talk), { headers: { 'Cache-Control': 'no-store' } });
     if (asked.status === 'ended') return view(asked.talk);
+    const { questionId, talk } = asked;
+    const end = async (how: Parameters<typeof endAssistantQuestion>[3]) =>
+      view((await endAssistantQuestion(sql, sealing, questionId, how)) ?? talk);
+
+    // The other limits go by the account, and a new one is made in a minute.
+    const email = await accountEmail(sql, userId);
+    const person = { ip: null, account: email && normalizeEmail(email) };
+    if (!(await deps.limiter.check('assistant.day', person, now())).allowed) {
+      return end({ reason: 'limit', requests: 0, cost: 0n, now: now() });
+    }
 
     const log = requestLogger(request.headers, deps.logger);
     let [cost, requests] = [0n, 0];
-    const dates = await deps.dates();
-    const { lookups, orderId } = assistantLookups(sql, userId, { dates, now: now() });
+    const [dates, timeZone] = await Promise.all([deps.dates(), deps.timeZone()]);
+    const { lookups, orderId } = assistantLookups(sql, userId, { dates, timeZone, now: now() });
     const reply = await model
-      .answer(turnsOf(asked.talk), lookups, {
+      .answer(turnsOf(talk), lookups, {
         signal: AbortSignal.timeout(deps.timeoutMs ?? ASSISTANT.seconds * 1000),
         used: (usage) => {
           cost += assistantCost(usage);
@@ -329,15 +347,13 @@ export function assistantRoute(getDeps: () => AssistantDeps = webDeps) {
         const nothing = { topic: null, order: null, problems: [], model: null };
         return { status: 'handed_over', reason: 'no_answer', ...nothing };
       });
-    const end: AssistantEnd =
+    const came: AssistantEnd & { atLeast?: boolean } =
       reply.status === 'answered'
         ? { answer: reply.text, sections: reply.sections, flow: reply.flow }
         : {
-            ...{ reason: reply.reason, topic: reply.topic },
+            ...{ reason: reply.reason, topic: reply.topic, atLeast: reply.givenUp ?? false },
             orderId: await orderId(reply.order).catch(() => null),
           };
-    const { questionId, talk } = asked;
-    const ended = { ...end, requests, cost, now: now() };
     // How it went, and never a word of it.
     log.info(
       {
@@ -349,7 +365,7 @@ export function assistantRoute(getDeps: () => AssistantDeps = webDeps) {
       },
       'question to the assistant',
     );
-    return view((await endAssistantQuestion(sql, sealing, questionId, ended)) ?? talk);
+    return end({ ...came, requests, cost, now: now() });
   };
 }
 

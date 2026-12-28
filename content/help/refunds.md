@@ -55,7 +55,7 @@ Two ways stay open, however long ago you bought the game and however long you've
 - **The game doesn't work**, if it won't start, keeps crashing or has a fault that stops you from playing it properly.
 - **Legal rights**, if you believe that the law gives you a refund. You don't have to name a law. Tell us what happened.
 
-A person reads your request and decides within {{refund.review}}. If we take longer, it's approved by itself. There are two exceptions, in which a person always decides, within {{refund.person}}: you've had a refund before, or our fraud checks have flagged the order.
+A person reads your request and decides within {{refund.review}}. If we take longer, it's approved by itself. There are three exceptions, in which a person always decides, within {{refund.person}}: you've had a refund before, a person has said no to a request for the same order, or our fraud checks have flagged the order.
 
 We email you the decision. If it's no, we say why. If you don't agree, [write to us](/help/contact) and a person looks at it again.
 

@@ -691,6 +691,7 @@ Errors have three parts: what happened, whether money moved, what to do next.
 | Refund, declined | This order is past the {{refund_window_days}}-day window or over {{refund_max_play}} of play. If the game doesn't work, or you have a legal right to a refund, tell us here. |
 | Refund, sent for review | Request received. We'll email you when it's decided, usually within 3 days. You can keep playing in the meantime. |
 | Refund, waiting for sync after 48 hours | We still can't see your playtime, so a person will look at this. We'll email you when it's decided. |
+| Refund, played by a clock that was wrong | We couldn't count all of your playtime, so a person will look at this. We'll email you when it's decided. |
 | First sale (milestone) | **First sale.** {{amount}} is pending and clears on {{clears_on}}. |
 | First sale cleared (milestone) | **First sale cleared.** {{amount}} is yours. GG. |
 | Payout sent (milestone) | **Payout sent.** {{amount}} is on its way to your bank. |

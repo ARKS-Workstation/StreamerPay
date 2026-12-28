@@ -11,7 +11,7 @@ import {
   type AccountNewsError,
   type NewsSubject,
 } from './account-news';
-import { closeAccount } from './closing';
+import { closeAccount, emptyDeletedAccounts } from './closing';
 import { seedOrder } from './fixtures';
 import type { TransactionalQueue } from './messages';
 import { creatorNotices } from './notices';
@@ -166,6 +166,26 @@ describe('what people with an account hear before it starts', () => {
     await expect(announce({ about: 'transfer', game: 'szr' })).rejects.toEqual(refused('nobody'));
   });
 
+  it('tells also whoever opens an account and buys a game that is about to move', async () => {
+    const maya = await player('maya', 'horror');
+    const moves: NewsSubject = { about: 'transfer', game: 'horror' };
+    expect(await announce(moves)).toBe(1);
+    expect(await tell()).toBe(1);
+    const buys = async (name: string, when: Date) => {
+      const who = await person(name, when);
+      await seedOrder(db.sql, { buyer: { userId: who.userId }, game: 'horror', at: when });
+      return who;
+    };
+    const leo = await buys('leo', at(9));
+    expect(await accountNews(app, 'transfer')).toMatchObject([{ told: 1, left: 1 }]);
+    expect(await tell(at(9))).toBe(1);
+    expect((await emails()).map(({ recipient }) => recipient)).toEqual([leo.email, maya.email]);
+    // It starts on day 32. Whoever buys after that has nothing that moves.
+    await buys('eva', at(33));
+    expect(await tell(at(33))).toBe(0);
+    expect(await accountNews(app, 'transfer')).toMatchObject([{ told: 2, left: 0 }]);
+  });
+
   it('is told at least 30 whole days ahead, which the database holds to as well', async () => {
     await expect(announce(policy(), { startsOn: day(30) })).rejects.toEqual(refused('too_soon'));
     await expect(app`
@@ -230,6 +250,22 @@ describe('what people with an account hear before it starts', () => {
     await closeAccount(app, { userId, scope: 'account', now: at(1) });
     expect(await emails()).toEqual([]);
     expect(await accountNews(app, 'privacy')).toMatchObject([{ told: 1, left: 0 }]);
+  });
+
+  it('goes with an account that was emptied in any other way, as the next day’s job finds it', async () => {
+    const { userId } = await person('review');
+    await announce();
+    await tell();
+    // As `forgetReviewAccounts` leaves it.
+    await db.sql`
+      UPDATE users SET deleted_at = ${at(40)}, email = NULL, email_normalized = NULL
+      WHERE id = ${userId}
+    `;
+    expect(await emails()).toHaveLength(1);
+    await emptyDeletedAccounts(app, { before: at(41), limit: 100 });
+    expect(await emails()).toEqual([]);
+    // It comes up once, and not every day again.
+    expect(await emptyDeletedAccounts(app, { before: at(41), limit: 100 })).toBe(0);
   });
 
   it('sends nothing to another address than the account’s, and changes nothing that was said', async () => {

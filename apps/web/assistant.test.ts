@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 
 import { ASSISTANT, terms } from '@sp/config';
 import {
+  closeAccount,
+  createRateLimiter,
   createSessionStore,
   issueConsoleInvite,
   migrate,
@@ -12,7 +14,7 @@ import {
   type SwitchReader,
 } from '@sp/db';
 import { seedOrder } from '@sp/db/fixtures';
-import { generateKeyEntry, parseKeyring, SESSION_COOKIE_NAME } from '@sp/domain';
+import { generateKeyEntry, parseKeyring, rateLimitHash, SESSION_COOKIE_NAME } from '@sp/domain';
 import { claudeClient, helpAssistant } from '@sp/integrations';
 import {
   claudeMessage,
@@ -85,12 +87,11 @@ describe('the AI assistant on the site (M2.29)', () => {
 
   let people = 0;
   /** Somebody signed in, who bought the horror game yesterday. */
-  const buyer = async () => {
-    people += 1;
-    const email = `maya-${people}@buyer.test`;
-    const { buyerUserId: userId, orderId } = await seedOrder(db.sql, {
-      ...{ buyer: { email }, at: new Date('2027-03-01T22:30:00Z') },
-    });
+  const buyer = async ({
+    email = `maya-${(people += 1)}@buyer.test`,
+    at = new Date('2027-03-01T22:30:00Z'),
+  } = {}) => {
+    const { buyerUserId: userId, orderId } = await seedOrder(db.sql, { buyer: { email }, at });
     const { token } = await sessions.signIn({ userId, method: 'email_code', presentedToken: null });
     return { email, userId, orderId, cookie: `${SESSION_COOKIE_NAME}=${token}` };
   };
@@ -108,6 +109,7 @@ describe('the AI assistant on the site (M2.29)', () => {
       assistant: helpAssistant(claude, assistantSections()),
       clientIp: () => '203.0.113.7',
       dates: async () => ({ locale: 'en-US', timeZone: 'Europe/Stockholm', now: NOW }),
+      timeZone: async () => 'Europe/Stockholm',
       clock: () => NOW,
       logger: webLogger('info', { write: (line: string) => logged.push(line) }),
       ...change,
@@ -215,6 +217,22 @@ describe('the AI assistant on the site (M2.29)', () => {
     const all = requests.map(sent).join('\n');
     for (const secret of [maya.email, maya.orderId, bo.orderId, '29.99', '2999', 'SZR racing"']) {
       expect(all).not.toContain(secret);
+    }
+  });
+
+  it('goes by the reader’s own days, and by none that their browser never named', async () => {
+    const at = new Date(NOW.getTime() - (14 * 24 + 1) * 3_600_000);
+    const maya = await buyer({ at });
+    for (const [timeZone, rules] of [
+      ['Europe/Stockholm', 'Past the limits: too long ago.'],
+      [null, 'Within the limits now.'],
+    ] as const) {
+      const { ask, requests } = setUp(
+        [lookingUp({ name: 'check_refund', input: { order: 1 } }), claudeMessage(helped())],
+        { timeZone: async () => timeZone },
+      );
+      await ask(maya.cookie, 'Can I still get my money back?');
+      expect(sent(requests[1]), String(timeZone)).toContain(rules);
     }
   });
 
@@ -326,6 +344,59 @@ describe('the AI assistant on the site (M2.29)', () => {
       ...{ outcome: 'answered', requests: 2, cost: 2 * (96 * 400 + 1_180 * 20 + 141 * 2_000) },
       ...{ sections: ['refunds#when-you-get-a-refund'], flow: 'refund' },
     });
+  });
+
+  it('counts a call that it stopped waiting for as an answer, and one that failed as nothing', async () => {
+    const maya = await buyer();
+    const costs = async (given: StubAnswer[], change: Partial<AssistantDeps> = {}) => {
+      const { thread, turns } = await setUp(given, change).ask(maya.cookie, 'Hello?');
+      expect(turns[0]?.person).toMatch(/can’t answer right now/);
+      const [row] = await db.sql`
+        SELECT q.cost_microcents::int AS cost, c.cost_microcents::int AS counted
+        FROM assistant_questions q JOIN assistant_costs c ON c.question_id = q.message_id
+        WHERE q.thread_id = ${thread}
+      `;
+      expect(row?.counted).toBe(row?.cost);
+      return Number(row?.cost);
+    };
+    // It hears the question, and is still at it when our time is over.
+    const slow = claudeClient({
+      ...{ apiKey: 'sk-ant-fixture-key', model: terms.ai_model, log: () => undefined },
+      fetch: (_, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('stopped')));
+        }),
+    });
+    const assistant = helpAssistant(slow, assistantSections());
+    expect(await costs([], { assistant, timeoutMs: 30 })).toBe(5_000_000);
+    expect(await costs([{ status: 529, type: 'overloaded_error' }])).toBe(0);
+    expect(await costs(['no connection'])).toBe(0);
+  });
+
+  it('answers as many questions a day at an address, also after the account was deleted', async () => {
+    const keys = parseKeyring(generateKeyEntry(2), { min: 32, max: 64 }, 'IP_HASH_KEYS');
+    const counts = createRateLimiter(app, (scope, value) => rateLimitHash(keys, scope, value));
+    const byDay: RateLimiter = {
+      check: async (route, ...who) =>
+        route === 'assistant.day' ? counts.check(route, ...who) : { allowed: true },
+    };
+    const { ask, requests } = setUp([claudeMessage(helped())], { limiter: byDay });
+    const maya = await buyer({ email: 'maya.returns@buyer.test' });
+    for (let n = 1; n <= ASSISTANT.questionsADay; n += 1) {
+      const key = randomUUID();
+      const { turns } = await ask(maya.cookie, `Question ${n}`, null, key);
+      expect(turns[0]?.answer).not.toBeNull();
+      // Sent twice, it is one.
+      await ask(maya.cookie, `Question ${n}`, null, key);
+    }
+    await closeAccount(app, { userId: maya.userId, scope: 'account', now: NOW });
+    const again = await buyer({ email: 'maya.returns+2@buyer.test' });
+    expect((await ask(again.cookie, 'One more')).turns[0]).toEqual({
+      ...{ question: 'One more', answer: null },
+      person: 'The assistant has answered all it can for today. A person takes it from here.',
+    });
+    expect(requests).toHaveLength(ASSISTANT.questionsADay);
+    expect((await ask((await buyer()).cookie, 'Hi')).turns[0]?.answer).not.toBeNull();
   });
 
   it('refuses what is no question, and says why', async () => {

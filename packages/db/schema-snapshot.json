@@ -256,6 +256,22 @@
         "CREATE TRIGGER api_idempotency_answer_once BEFORE UPDATE ON public.api_idempotency FOR EACH ROW EXECUTE FUNCTION api_idempotency_answer_once()"
       ]
     },
+    "assistant_costs": {
+      "columns": [
+        "question_id uuid not null",
+        "asked_at timestamptz not null",
+        "cost_microcents int8 not null"
+      ],
+      "constraints": [
+        "assistant_costs_cost_microcents_check: CHECK ((cost_microcents >= 0))",
+        "assistant_costs_pkey: PRIMARY KEY (question_id)"
+      ],
+      "indexes": [
+        "CREATE INDEX assistant_costs_asked ON public.assistant_costs USING btree (asked_at)",
+        "CREATE UNIQUE INDEX assistant_costs_pkey ON public.assistant_costs USING btree (question_id)"
+      ],
+      "triggers": []
+    },
     "assistant_questions": {
       "columns": [
         "message_id uuid not null",
@@ -3455,7 +3471,7 @@
     "forget_order_traces(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=06ca61c4497d911088971a5275ec8aa1",
     "forget_payment_messages(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=2e4ae0c15f284bbf42123b02e0e70c74",
     "forget_play_sessions(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=4a38396f2212435c960e8c68ae6815a7",
-    "forget_player(uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=d079f364b852a377b8b7d5113639dae6",
+    "forget_player(uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=07cdbd6fe4f1e7c684fcc689612267e7",
     "forget_queue_items(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=b3071be7f9e7915584aa3bb8848813b1",
     "forget_replies(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=47bb734fe5ad0f65bb3ef7ee432f1b08",
     "forget_sightings(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=e2bab3e6903a6377ca9f2e0f6de12dc4",
@@ -3542,6 +3558,7 @@
   ],
   "grants": [
     "sp_app DELETE api_idempotency",
+    "sp_app DELETE assistant_costs",
     "sp_app DELETE channel_checks",
     "sp_app DELETE channels",
     "sp_app DELETE crash_reports",
@@ -3585,6 +3602,7 @@
     "sp_app INSERT answer_bank(replaces)",
     "sp_app INSERT answer_bank(topic)",
     "sp_app INSERT api_idempotency",
+    "sp_app INSERT assistant_costs",
     "sp_app INSERT assistant_questions",
     "sp_app INSERT audit_log",
     "sp_app INSERT badge_settings",
@@ -3728,6 +3746,7 @@
     "sp_app SELECT alert_incidents",
     "sp_app SELECT answer_bank",
     "sp_app SELECT api_idempotency",
+    "sp_app SELECT assistant_costs",
     "sp_app SELECT assistant_questions",
     "sp_app SELECT audit_log",
     "sp_app SELECT badge_settings",
@@ -3860,6 +3879,7 @@
     "sp_app UPDATE api_idempotency(key_version)",
     "sp_app UPDATE api_idempotency(response_sealed)",
     "sp_app UPDATE api_idempotency(status_code)",
+    "sp_app UPDATE assistant_costs(cost_microcents)",
     "sp_app UPDATE assistant_questions(answer_id)",
     "sp_app UPDATE assistant_questions(cost_microcents)",
     "sp_app UPDATE assistant_questions(ended_at)",

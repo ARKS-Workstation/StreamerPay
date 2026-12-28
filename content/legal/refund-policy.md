@@ -159,11 +159,12 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 **8.3** We decide within 3 days of your request. If we have not decided by then, your request is approved automatically, unless one of these is true:
 
 - (a) you have already had a refund from us;
-- (b) our fraud checks have flagged the Order.
+- (b) our fraud checks have flagged the Order;
+- (c) a person has already said no to a request for this Order.
 
 **8.4** For a request under clause 6.3, the 3 days start when the request goes to a person, which is 48 hours after you first asked.
 
-**8.5** In the two cases in clause 8.3 a person always decides, and we give you our answer within 14 days of your request. Neither of them is a reason to say no.
+**8.5** In the three cases in clause 8.3 a person always decides, and we give you our answer within 14 days of your request. None of them is a reason to say no.
 
 **8.6** We approve a request on these paths if the Game does not work as it should and we cannot put that right quickly, or if the law or another clause of this policy gives you the refund. We look at what you tell us, the crash logs if you sent them, and your activation and playtime records.
 
@@ -289,8 +290,8 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 | You played for more than 2 hours after you asked for a change-of-mind refund                                                           | The request ends; the paths in section 7 stay open                                    | 4.7                     |
 | The Game does not start or keeps crashing, at any time                                                                                 | A person decides within 3 days                                                        | 7.2 and 8.3             |
 | You have a legal right to a refund, at any time                                                                                        | A person decides within 3 days                                                        | 7.3 and 8.3             |
-| We have not decided after 3 days                                                                                                       | Approved automatically, unless you had a refund before or the Order is flagged        | 8.3                     |
-| You had a refund before, or the Order is flagged                                                                                       | A person decides within 14 days                                                       | 8.5                     |
+| We have not decided after 3 days                                                                                                       | Approved automatically, except in the three cases in clause 8.3                       | 8.3                     |
+| You had a refund before, the Order is flagged, or a person said no to a request for it before                                          | A person decides within 14 days                                                       | 8.5                     |
 | You live in the EU or the UK and have not started the download, within 14 days                                                         | You can withdraw; full refund                                                         | 10.2                    |
 | You live in the EU or the UK, ticked the box and started the download                                                                  | The right to withdraw has ended; the 14-day and 2-hour rule still applies             | 10.5                    |
 | You live in the EU or the UK, and we did not show you the box, you did not tick it, or your receipt did not confirm it                 | You can withdraw for at least 14 days, even if you have downloaded or played the Game | 10.3                    |

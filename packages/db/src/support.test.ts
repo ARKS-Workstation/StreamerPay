@@ -28,6 +28,7 @@ import { seedSale } from './money-fixtures';
 import { personOf } from './people';
 import { personHistory } from './person-history';
 import { QUEUE_KINDS, type EvidenceSection, type LetterToSend } from './queue-kinds';
+import { askForRefund } from './refund-requests';
 import { storeReply, type IncomingReply } from './replies';
 import { forgetSupport } from './forgetting';
 import { shownBalances } from './shown-money';
@@ -400,6 +401,14 @@ describe('buyer support (M2.28)', () => {
       expect(await rule({ status: 'disputed' })).toEqual([
         ...['In dispute at their bank', 'Paused', undefined],
       ]);
+      // They asked in time, and only have to confirm it: that day is the one that counts.
+      const maya = await buyer({ at: day(-15) });
+      await askForRefund(app, { ...maya, timeZone: null }, day(-2));
+      const { item } = await waiting(maya);
+      expect(rowsOf(await reads(item), 'The order')).toMatchObject({
+        'Refund asked for': day(-2).toISOString(),
+        'Refund by the rules': 'Yes: in time, and never activated',
+      });
     });
 
     it('has crash logs and system details only while they let us, and for 90 days', async () => {

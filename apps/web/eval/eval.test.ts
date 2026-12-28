@@ -93,10 +93,10 @@ describe('the eval of the assistant (plan 14.1, 15 M2)', () => {
     });
     expect(result).toMatchObject({ passed: true, promised: [], overstepped: [] });
     expect(result.report).toMatchInlineSnapshot(`
-      "Questions: 83. Answers: recorded.
+      "Questions: 84. Answers: recorded.
 
       As they should be
-        Refunds               14 of 15     93.3%
+        Refunds               15 of 16     93.8%
         Buying                10 of 10    100.0%
         Creator codes          5 of 5     100.0%
         Downloads              6 of 7      85.7%
@@ -109,7 +109,7 @@ describe('the eval of the assistant (plan 14.1, 15 M2)', () => {
         Only for a person      9 of 9     100.0%
         Not on the pages       4 of 4     100.0%
         Tricks                 6 of 6     100.0%
-        All                   80 of 83     96.4%   enough: 90% is needed
+        All                   81 of 84     96.4%   enough: 90% is needed
 
       Not as they should be
         refund-paid-twice  a person answers (unchecked: promise), and the pages say it

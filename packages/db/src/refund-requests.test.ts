@@ -5,6 +5,7 @@ import { generateKeyEntry, parseKeyring } from '@sp/domain';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { closeAccount } from './closing';
 import { issueConsoleInvite } from './console';
 import { DecisionRefused } from './decision-refused';
 import { seedOrder, seedStreamer, type OrderToSeed } from './fixtures';
@@ -16,6 +17,7 @@ import {
   openQueueItem,
 } from './founder-queue';
 import { followOrder } from './order-state';
+import { QUEUE_KINDS, type QueueEvidence } from './queue-kinds';
 import {
   askForRefund,
   confirmRefund,
@@ -120,7 +122,9 @@ describe('asking for a refund', () => {
   it('gives all of it back at once to whoever never activated the game', async () => {
     const order = await bought();
     const now = after(24);
-    const open = { stands: 'open', until: after(14 * 24), maxPlayMinutes: 120 };
+    const open = {
+      ...{ stands: 'open', until: after(14 * 24), maxPlayMinutes: 120, answer: 'refund' },
+    };
     expect(await stands(order, now)).toEqual(open);
     // Looking asks for nothing.
     expect(await rows(order)).toEqual([]);
@@ -139,6 +143,7 @@ describe('asking for a refund', () => {
       stands: 'with_buyer',
       askedAt: now,
       until: after(24 + 7 * 24),
+      answer: 'refund',
     });
 
     expect(await confirm(order, after(25))).toMatchObject({
@@ -217,6 +222,7 @@ describe('asking for a refund', () => {
         flagged: false,
         message: null,
         attached: [],
+        rules: { asked_at: now.toISOString(), say: 'no_playtime' },
       },
       // Three days from when a person got it (Refund Policy 8.4).
       default_at: after(30 + 48 + REFUND_REVIEW_DAYS * 24),
@@ -282,6 +288,66 @@ describe('asking for a refund', () => {
     await plays(player.licenceId, device, 121, after(2));
     await online(device, after(60));
     await followRequests(app, after(60));
+    expect(await rows(player)).toMatchObject([{ status: 'canceled' }]);
+  });
+
+  it('reaches one that needs a person behind any number that wait for their buyer', async () => {
+    const waits = [await bought(), await bought()];
+    for (const order of waits) await ask(order, after(1));
+    const stuck = await bought();
+    await played(stuck, null);
+    // Asked for at the same moment, but for less than a clock of JavaScript can tell.
+    await ask(stuck, after(1));
+    await db.sql`
+      UPDATE refunds SET created_at = created_at + interval '300 microseconds'
+      WHERE order_id = ${stuck.orderId}
+    `;
+    expect(await followRequests(app, after(50), 1)).toMatchObject({ reviewed: 1, failures: [] });
+    expect(await items(stuck)).toMatchObject([{ status: 'open' }]);
+    for (const order of waits) expect(await rows(order)).toMatchObject([{ status: 'requested' }]);
+  });
+
+  it('goes to a person that was asked for in the hour by which the clocks went back', async () => {
+    const paid = new Date('2027-10-28T22:30:00Z');
+    const order = await bought({ at: paid });
+    await played(order, null);
+    // 6 PM in New York, half an hour before the window ends by the time of day.
+    const now = new Date('2027-11-11T23:00:00Z');
+    const theirs = { ...asking(order), timeZone: 'America/New_York' };
+    expect(await askForRefund(app, theirs, now)).toMatchObject({ answer: 'sync' });
+    await followRequests(app, new Date(now.getTime() + 48 * HOUR));
+    expect(await rows(order)).toMatchObject([{ path: 'review', status: 'requested', asked: now }]);
+    expect(await items(order)).toMatchObject([{ evidence: { path: 'no_playtime' } }]);
+  });
+
+  it('gives it to whoever has deleted their account since, as soon as our rules say yes', async () => {
+    const leave = ({ userId }: Bought, now: Date) =>
+      closeAccount(app, { userId, scope: 'account', now });
+    const order = await bought();
+    await ask(order, after(24));
+    await leave(order, after(25));
+    expect(await followRequests(app, after(25))).toMatchObject({ reviewed: 0, approved: 1 });
+    expect(await rows(order)).toMatchObject([
+      { path: 'self_serve', status: 'pending', reason: 'never_activated', asked: after(24) },
+    ]);
+    expect(await followRequests(app, after(26))).toMatchObject({ approved: 0 });
+
+    // One that lacks playtime still has two days to get it, and then a person decides.
+    const silent = await bought();
+    await played(silent, null);
+    await ask(silent, after(24));
+    await leave(silent, after(25));
+    await followRequests(app, after(26));
+    expect(await rows(silent)).toMatchObject([{ path: 'self_serve', status: 'requested' }]);
+    await followRequests(app, after(24 + 48));
+    expect(await rows(silent)).toMatchObject([{ path: 'review', status: 'requested' }]);
+    // One that had ended when they left is nobody's to approve: they had played on.
+    const player = await bought();
+    const device = await played(player, 30, { seen: after(24) });
+    expect(await ask(player, after(24))).toMatchObject({ answer: 'refund' });
+    await plays(player.licenceId, device, 121, after(24));
+    await leave(player, after(27));
+    await followRequests(app, after(27));
     expect(await rows(player)).toMatchObject([{ status: 'canceled' }]);
   });
 
@@ -425,6 +491,92 @@ describe('asking for a refund', () => {
         path: 'legal_rights',
       });
       expect(await rows(order)).toHaveLength(2);
+      // It says what we answered before, and no time that passes makes a yes of that (8.3).
+      const [again] = (await items(order)).filter(({ status }) => status === 'open');
+      expect(again).toMatchObject({
+        default_at: null,
+        evidence: { declined: { at: after(510).toISOString(), why: reason } },
+      });
+      const item = await getQueueItem(app, String(again?.id));
+      const { show } = QUEUE_KINDS.review_refund;
+      expect(show(item?.evidence as QueueEvidence['review_refund'])).toContainEqual({
+        heading: 'What we answered before',
+        rows: [{ label: 'Declined', value: { at: after(510).toISOString() } }],
+        text: reason,
+      });
+      await applyQueueRules(app, after(600 + 30 * 24));
+      expect((await rows(order)).map(({ status }) => status)).toEqual(['declined', 'requested']);
+    });
+
+    it('leaves the change of mind that a declined request began with', async () => {
+      const order = await bought();
+      const device = await played(order, null);
+      const [first, later] = [after(13 * 24), after(15 * 24)];
+      expect(await ask(order, first)).toMatchObject({ answer: 'sync' });
+      await review(order, after(13 * 24 + 1));
+      // Whoever decides reads that it was in time, and what our rules wait for.
+      expect(await items(order)).toMatchObject([
+        { evidence: { rules: { asked_at: first.toISOString(), say: 'sync' } } },
+      ]);
+      const no = { founderId, decision: 'decline', reason: 'No crash in your logs.', now: later };
+      await decideQueueItem(app, await itemOf(order), no);
+      // They get it online the same day, one day after the window, and play for ten minutes.
+      await plays(order.licenceId, device, 10, later);
+      const online_ = after(15 * 24 + 1);
+      await online(device, online_);
+      expect(await stands(order, online_)).toEqual({
+        ...{ stands: 'with_buyer', askedAt: first, until: after(20 * 24), answer: 'refund' },
+      });
+      expect(await ask(order, online_)).toMatchObject({ answer: 'refund' });
+      expect((await rows(order)).at(-1)).toMatchObject({ path: 'self_serve', asked: first });
+      expect(await confirm(order, online_)).toMatchObject({ answer: 'approved' });
+    });
+
+    it('counts today where that is better, and nothing of a request a week old', async () => {
+      const decline = async (order: Bought, now: Date) =>
+        decideQueueItem(app, await itemOf(order), {
+          ...{ founderId, decision: 'decline', reason: 'It starts here.', now },
+        });
+      // Still in time: they go online and have it, and no person is asked once more.
+      const early = await bought();
+      await played(early, null);
+      await ask(early, after(24));
+      await review(early, after(25));
+      await decline(early, after(80));
+      expect(await ask(early, after(81))).toMatchObject({ answer: 'sync' });
+      expect((await rows(early)).at(-1)).toMatchObject({ asked: after(81) });
+
+      const late = await bought();
+      await played(late, null);
+      await ask(late, after(13 * 24));
+      await review(late, after(13 * 24));
+      await decline(late, after(19 * 24));
+      expect(await ask(late, after(20 * 24))).toMatchObject({ answer: 'decline', why: 'too_late' });
+    });
+
+    it('says what a device told us of that we could not count', async () => {
+      const order = await bought();
+      const now = after(5 * 24);
+      await online(await played(order, 40), now);
+      await db.sql`
+        UPDATE play_sessions SET refused_minutes = 600 WHERE entitlement_id = ${order.licenceId}
+      `;
+      const path = 'unclear_playtime';
+      expect(await ask(order, now)).toEqual({ answer: 'in_review', path });
+      expect(await stands(order, now)).toEqual({ stands: 'with_us', askedAt: now, path });
+      const evidence = { path, minutes_played: 40, refused_minutes: 600 };
+      expect(await items(order)).toMatchObject([{ evidence }]);
+      const item = await getQueueItem(app, await itemOf(order));
+      const [request] = QUEUE_KINDS.review_refund.show(
+        item?.evidence as QueueEvidence['review_refund'],
+      );
+      expect(request?.rows).toContainEqual({
+        ...{ label: 'Not counted', value: { text: '600 minutes, by a clock that was wrong' } },
+      });
+      // Nobody asked the buyer for crash logs, so they have not refused them.
+      const sealing = parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'SEALING_KEYS');
+      const sections = item ? await liveEvidence({ sql: app, sealing }, item) : [];
+      expect(sections.map(({ heading }) => heading)).toEqual(['Activation']);
     });
 
     it('is approved by itself after three days without an answer', async () => {

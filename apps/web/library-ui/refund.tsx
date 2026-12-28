@@ -126,9 +126,11 @@ function Said({ view, game, order }: { view: RefundView; game: string; order: st
     case 'in_review':
       return (
         <p className="t-body">
-          {view.noPlaytime
+          {view.path === 'no_playtime'
             ? 'We still can’t see your playtime, so a person will look at this. We’ll email you when it’s decided.'
-            : `Request received. We’ll email you when it’s decided, usually within ${view.days} days. You can keep playing in the meantime.`}
+            : view.path === 'unclear_playtime'
+              ? 'We couldn’t count all of your playtime, so a person will look at this. We’ll email you when it’s decided.'
+              : `Request received. We’ll email you when it’s decided, usually within ${view.days} days. You can keep playing in the meantime.`}
         </p>
       );
     case 'approved':

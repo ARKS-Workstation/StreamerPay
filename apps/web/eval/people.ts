@@ -23,8 +23,8 @@ interface Person {
 /** The days as they stand on 1 March 2027, when these people ask. */
 const DAYS: Readonly<Record<number, string>> = {
   ...{ 0: 'Mar 1, 2027', 1: 'Feb 28, 2027', 2: 'Feb 27, 2027', 3: 'Feb 26, 2027' },
-  ...{ 4: 'Feb 25, 2027', 6: 'Feb 23, 2027', 10: 'Feb 19, 2027', 40: 'Jan 20, 2027' },
-  ...{ 60: 'Dec 31, 2026', 100: 'Nov 21, 2026' },
+  ...{ 4: 'Feb 25, 2027', 6: 'Feb 23, 2027', 10: 'Feb 19, 2027', 15: 'Feb 14, 2027' },
+  ...{ 40: 'Jan 20, 2027', 60: 'Dec 31, 2026', 100: 'Nov 21, 2026' },
 };
 
 const bought = (
@@ -55,6 +55,13 @@ const PEOPLE = {
   played: { orders: [bought(RACING, 3, 'played_too_long')], games: [has(RACING, 1)] },
   /** A computer with the game has not been online. */
   offline: { orders: [bought(HORROR, 4, 'sync')], games: [has(HORROR, 1)] },
+  /** They asked in time, and the days are over since: only their yes is missing. */
+  asked: {
+    orders: [
+      bought(HORROR, 15, 'asked', `${ASSISTANT_ORDER.paid}, and ${ASSISTANT_REFUND_STATES.waits}`),
+    ],
+    games: [has(HORROR, 1)],
+  },
   refunded: { orders: [bought(HORROR, 10, 'none', ASSISTANT_ORDER.refunded, true)], games: [] },
   /** A refund is on its way. */
   waits: {
@@ -83,6 +90,10 @@ const PEOPLE = {
   },
 } as const satisfies Record<string, Person>;
 
+/** All they have to do is ask for it, or confirm it (`assistantRefund`). */
+const refundable = ({ refund }: Person['orders'][number]): boolean =>
+  refund === 'refund' || refund === 'asked';
+
 export type PersonName = keyof typeof PEOPLE;
 export const PERSON_NAMES = Object.keys(PEOPLE) as [PersonName, ...PersonName[]];
 
@@ -97,7 +108,7 @@ export function soOfOrder(
 ): { refundable: boolean | null; refunded: boolean } {
   const { orders }: Person = PEOPLE[name];
   const one = order === null ? (orders.length === 1 ? orders[0] : undefined) : orders[order - 1];
-  return { refundable: one ? one.refund === 'refund' : null, refunded: one?.refunded ?? false };
+  return { refundable: one ? refundable(one) : null, refunded: one?.refunded ?? false };
 }
 
 /** What the model can look up about them, with the names of what it did. */
@@ -127,7 +138,7 @@ export function lookupsOf(name: PersonName): { lookups: AssistantLookups; used: 
         }
         const { game, refund } = order;
         const said = { order: place, game, rules: ASSISTANT_REFUND[refund] };
-        return Promise.resolve({ refundable: refund === 'refund', said });
+        return Promise.resolve({ refundable: refundable(order), said });
       },
     },
   };

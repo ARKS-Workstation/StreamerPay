@@ -286,6 +286,18 @@ describe('the retention job', () => {
     expect(await run()).toContain('"games that are gone":1');
   });
 
+  it('forgets what the assistant’s answers cost, once no limit counts them', async () => {
+    for (const at of [days(-2 - MINUTE), days(-1)]) {
+      await db.sql`
+        INSERT INTO assistant_costs (question_id, asked_at, cost_microcents)
+        VALUES (${randomUUID()}, ${at}, 1)
+      `;
+    }
+    expect(await run()).toContain('"costs of the assistant":1');
+    const left = await db.sql`SELECT asked_at AS at FROM assistant_costs`;
+    expect([...left]).toEqual([{ at: days(-1) }]);
+  });
+
   it('has nothing to add for what Twitch and YouTube tell us about other games', () => {
     // Those notices go by themselves (`pruneEvents`), long before the policy says that they do.
     for (const hours of Object.values(EVENT_RETENTION_HOURS)) {

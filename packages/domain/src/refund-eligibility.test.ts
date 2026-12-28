@@ -1,7 +1,12 @@
 import { snapshot } from '@sp/config';
 import { describe, expect, it } from 'vitest';
 
-import { refundEligibility, type RefundEligibility, type RefundOrder } from './refund-eligibility';
+import {
+  refundEligibility,
+  refundWindowEnds,
+  type RefundEligibility,
+  type RefundOrder,
+} from './refund-eligibility';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -16,7 +21,7 @@ const ORDER: RefundOrder = {
   paidAt: PAID,
   snapshot: snapshot('horror'),
   country: 'US',
-  timeZone: null,
+  timeZone: 'America/New_York',
   withdrawalConsentAt: null,
   consentConfirmedAt: null,
   downloadedAt: after(0, 10),
@@ -275,5 +280,22 @@ describe('the end of the window (Refund Policy 3.2)', () => {
     const last = new Date(end);
     expect(said(ask(order, last))).toBe('refund: little_played');
     expect(said(ask(order, new Date(last.getTime() + 1)))).toBe('decline: too_late');
+  });
+
+  it('is the last hour that it can be where nobody told us the zone', () => {
+    // Bought in New York at 6:30 PM and asked for at 6 PM on the last day, after the clocks went back.
+    const paidAt = new Date('2027-10-28T22:30:00Z');
+    const askedAt = new Date('2027-11-11T23:00:00Z');
+    const order = { ...NEW_YORK, paidAt, played: null };
+    expect(said(ask(order, askedAt))).toBe('sync: no_playtime');
+    // Two days later the worker looks, which knows no zone.
+    const worker = { ...order, askedAt, timeZone: null };
+    expect(said(ask(worker, new Date(askedAt.getTime() + 2 * DAY)))).toBe('review: no_playtime');
+
+    const unknown = { ...NEW_YORK, timeZone: null };
+    expect(said(ask(unknown, after(14, 2 * HOUR)))).toBe('refund: little_played');
+    expect(said(ask(unknown, after(14, 2 * HOUR + 1)))).toBe('decline: too_late');
+    // No page says so.
+    expect(refundWindowEnds({ ...ORDER, timeZone: null })).toEqual(after(14));
   });
 });

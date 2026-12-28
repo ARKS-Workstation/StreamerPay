@@ -1,4 +1,4 @@
-import { readOrderSnapshot, type RefundOrder } from '@sp/domain';
+import { readOrderSnapshot, type RefundEligibility, type RefundOrder } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { receiptSentAt } from './receipts';
@@ -56,3 +56,24 @@ export async function refundOrder(
     askedAt,
   };
 }
+
+/** What the refund rules say about an order, for a founder. */
+export const BY_THE_RULES = {
+  withdrawal: 'Yes: they can still withdraw by law',
+  never_activated: 'Yes: in time, and never activated',
+  little_played: 'Yes: in time, and played for less than the limit',
+  sync: 'Not yet: the game has to go online once, so that we see how long it was played',
+  no_playtime: 'A person decides: we have no playtime for it',
+  not_synced: 'A person decides: a device has not told us how long it was played',
+  unclear_playtime: 'A person decides: a device told us of play that we could not count',
+  too_late: 'No: too late',
+  played_too_long: 'No: played for too long',
+} as const;
+
+/** The word for it in `BY_THE_RULES`. */
+export const ruleSays = (says: RefundEligibility): keyof typeof BY_THE_RULES =>
+  says.answer === 'sync' ? says.answer : says.reason;
+
+/** The minutes that a device told us of and that did not count, for a founder. */
+export const notCounted = (minutes: number): string =>
+  `${minutes} minutes, by a clock that was wrong`;

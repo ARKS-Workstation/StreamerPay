@@ -36,6 +36,7 @@ import {
 } from './referral-cases';
 import { approveRequest, declineRequest } from './refund-decisions';
 import { refundEvidenceOfCopy } from './refund-evidence';
+import { BY_THE_RULES, notCounted } from './refund-order';
 import { partEvidence, refundByHand, refundEvidence } from './refunds';
 import {
   clearPayee,
@@ -754,8 +755,9 @@ export const QUEUE_KINDS = {
 
   /**
    * A refund request on the review path (6.6). P36 part 1: approved after three days without a
-   * decision, unless the buyer already had a refund or the order carries a fraud flag, since a
-   * refund costs less than a lost dispute.
+   * decision, since a refund costs less than a lost dispute, unless the buyer already had a refund or
+   * the order carries a fraud flag. Nor is one that a founder has declined before: only a person takes
+   * their no back (Refund Policy 8.3).
    */
   review_refund: queueKind({
     label: 'Refund review',
@@ -768,6 +770,19 @@ export const QUEUE_KINDS = {
       paid_at: z.iso.datetime({ offset: true }),
       path: z.enum(['not_working', 'legal_rights', 'no_playtime', 'unclear_playtime']),
       minutes_played: z.int().nonnegative().nullable(),
+      /** What a device told us of on top of that, and we could not count (Refund Policy 6.5). */
+      refused_minutes: z.int().nonnegative().optional(),
+      /** What our rules say, and for which day of asking. */
+      rules: z
+        .strictObject({
+          asked_at: z.iso.datetime({ offset: true }),
+          say: z.enum(Object.keys(BY_THE_RULES) as [keyof typeof BY_THE_RULES]),
+        })
+        .optional(),
+      /** A founder said no to a request for this order before, and why. */
+      declined: z
+        .strictObject({ at: z.iso.datetime({ offset: true }), why: evidenceText() })
+        .optional(),
       /** Refunds this buyer has had before. */
       earlier_refunds: z.int().nonnegative(),
       /** The order carries a fraud flag. */
@@ -796,17 +811,35 @@ export const QUEUE_KINDS = {
             label: 'Playtime',
             value: { text: e.minutes_played === null ? 'No data' : `${e.minutes_played} minutes` },
           },
+          ...(e.refused_minutes
+            ? [{ label: 'Not counted', value: { text: notCounted(e.refused_minutes) } }]
+            : []),
+          ...(e.rules
+            ? [
+                { label: 'First asked', value: { at: e.rules.asked_at } },
+                { label: 'Refund by the rules', value: { text: BY_THE_RULES[e.rules.say] } },
+              ]
+            : []),
           { label: 'Refunds before', value: { text: String(e.earlier_refunds) } },
           { label: 'Fraud flag', value: { text: e.flagged ? 'Yes' : 'No' } },
           { label: 'Order', value: { code: e.order_id } },
         ],
       },
       ...(e.message ? [{ heading: 'What the buyer wrote', text: e.message }] : []),
+      ...(e.declined
+        ? [
+            {
+              heading: 'What we answered before',
+              rows: [{ label: 'Declined', value: { at: e.declined.at } }],
+              text: e.declined.why,
+            },
+          ]
+        : []),
       ...e.attached,
     ],
     rule: {
       decision: 'approve',
-      days: (e) => (e.earlier_refunds > 0 || e.flagged ? null : REFUND_REVIEW_DAYS),
+      days: (e) => (e.earlier_refunds > 0 || e.flagged || e.declined ? null : REFUND_REVIEW_DAYS),
       // Three days is time for any of it to have changed. A payment that went back because it was one
       // too many is no refund that somebody asked for.
       blocked: async (sql, refundId) => {

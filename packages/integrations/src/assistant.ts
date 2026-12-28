@@ -76,6 +76,8 @@ export type AssistantReply =
       /** What was wrong with an answer that is not shown, for the log. */
       problems: AssistantProblem[];
       model: string | null;
+      /** We stopped waiting for a call: it may be billed all the same, and nobody said for how much. */
+      givenUp?: boolean;
     };
 
 const RULES = `You are the AI assistant on the help pages of StreamerPay, a store that sells three computer games. You answer people who bought a game there, or think about it. The page tells them that you are an AI.
@@ -250,10 +252,13 @@ export function helpAssistant(claude: Claude, sections: readonly HelpSection[]):
           ...(used ? { used } : {}),
         })
         .catch((error: unknown) => {
-          if (error instanceof ClaudeApiError) return null;
+          if (error instanceof ClaudeApiError) return error;
           throw error;
         });
-      if (!result) return handOver('no_answer');
+      if (result instanceof ClaudeApiError) {
+        const givenUp = result.type === 'timeout' || result.type === 'stopped';
+        return { ...handOver('no_answer'), ...(givenUp ? { givenUp } : {}) };
+      }
       const { model, found } = result;
       if (result.status === 'unanswered') return handOver('no_answer', {}, { model });
       const { output: said } = result;

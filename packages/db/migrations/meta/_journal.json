@@ -932,6 +932,20 @@
       "when": 1798362000000,
       "tag": "0262_links_in_recaps",
       "breakpoints": true
+    },
+    {
+      "idx": 280,
+      "version": "7",
+      "when": 1798380000000,
+      "tag": "0280_news_forgotten",
+      "breakpoints": true
+    },
+    {
+      "idx": 281,
+      "version": "7",
+      "when": 1798381000000,
+      "tag": "0281_assistant_costs",
+      "breakpoints": true
     }
   ]
 }
