@@ -77,17 +77,17 @@ describe('missing links', () => {
       from = 0,
       to = 60,
       game = 'horror' as string | null,
-      seen = [['category', from]] as [StreamSignal, number][],
+      seen = [['category', from]] as [by: StreamSignal, minute: number, named?: string][],
     } = {},
   ) => {
     made += 1;
     const id = `99${made}`;
-    for (const [by, minute] of seen) {
-      const reason = { by, game: by === 'code' ? null : game };
+    for (const [by, minute, named = game] of seen) {
+      const reason = { by, game: by === 'code' ? null : named };
       await streamListed(sql, {
         twitchUserId,
         stream: { id, startedAt: at(from) },
-        seen: { title: `Night ${from}`, match: { game, reasons: [reason] }, at: at(minute) },
+        seen: { title: `Night ${from}`, match: { game: named, reasons: [reason] }, at: at(minute) },
         now: at(from + 1),
       });
     }
@@ -338,6 +338,51 @@ describe('missing links', () => {
         // What is known of its link is on record all the same.
         expect((await statusOf(id))?.status, what).toBe('missing');
         expect(await missing(one, 90), what).toEqual(certain ? [id] : []);
+      }
+    });
+
+    it('has the text for a game that was seen on it, the one that it ended with if it can', async () => {
+      const cases: [string, NonNullable<Parameters<typeof streamed>[1]>['seen'], string][] = [
+        [
+          'the title went on to another',
+          [
+            ['category', 0],
+            ['name', 50, 'szr'],
+          ],
+          'horror',
+        ],
+        [
+          'the category went on to another, and the title to a third',
+          [
+            ['category', 0],
+            ['played', 30, 'szr'],
+            ['name', 50, 'cozy'],
+          ],
+          'szr',
+        ],
+        [
+          'back to the first',
+          [
+            ['category', 0],
+            ['category', 30, 'szr'],
+            ['category', 50],
+          ],
+          'horror',
+        ],
+        [
+          'the next stream’s category, after its end',
+          [
+            ['category', 0],
+            ['category', 61, 'szr'],
+          ],
+          'horror',
+        ],
+      ];
+      for (const [what, seen, game] of cases) {
+        const one = await streamer();
+        const id = await streamed(one, { seen: seen ?? [] });
+        await looked(90);
+        expect((await linksOf(one, 90)).missing, what).toMatchObject([{ id, game }]);
       }
     });
 

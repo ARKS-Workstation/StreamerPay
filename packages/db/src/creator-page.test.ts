@@ -160,9 +160,9 @@ describe('a streamer’s own page (plan 9.9)', () => {
     `;
     const stream = (creatorId: string, channelId: string, game: string | null) => db.sql`
       INSERT INTO streams (creator_id, platform, platform_channel_id, platform_stream_id, game_id,
-                           started_at, evidence)
+                           game_seen_at, started_at, evidence)
       VALUES (${creatorId}, 'twitch', ${channelId}, ${`s_${channelId}`},
-              (SELECT id FROM games WHERE slug = ${game}), ${NOW}, '{}')
+              (SELECT id FROM games WHERE slug = ${game}), now(), ${NOW}, '{}')
     `;
 
     it('is there while they are live on Twitch, with the game when it is one of ours', async () => {
@@ -182,7 +182,7 @@ describe('a streamer’s own page (plan 9.9)', () => {
       });
       // They have gone on to another game, so Twitch no longer lists the stream as ours.
       const lastSeen = (ago: string) => db.sql`
-        UPDATE streams SET refreshed_at = now() - ${ago}::interval
+        UPDATE streams SET game_seen_at = now() - ${ago}::interval
         WHERE creator_id = ${lively.creatorId}
       `;
       await lastSeen('25 minutes');

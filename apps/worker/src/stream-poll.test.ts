@@ -1,6 +1,12 @@
 import { Writable } from 'node:stream';
 
-import { forgetTwitchChannel, migrate, watchTwitchChannel } from '@sp/db';
+import {
+  dueFollowups,
+  forgetTwitchChannel,
+  makeStreamRecap,
+  migrate,
+  watchTwitchChannel,
+} from '@sp/db';
 import { createLogger } from '@sp/domain';
 import { TwitchApiError, twitchHelix } from '@sp/integrations';
 import { TwitchStandIn, type ListedStream } from '@sp/integrations/fixtures';
@@ -202,6 +208,26 @@ describe('the ten-minute look at what Twitch lists (plan 10.1)', () => {
       twitch.live.set(CHANNEL, stream());
       expect(await lookAt(25)).toEqual({ ...none, ours: 1 });
       expect(await rows()).toEqual([{ ...night, ended: null }]);
+    });
+
+    it('leaves it the game it was seen under, and so its recap, whatever else its title names', async () => {
+      await db.sql`
+        UPDATE games SET status = 'on_sale', notify_closed_at = ${at(-60)} WHERE slug = 'horror'
+      `;
+      await db.sql`UPDATE games SET stream_names = ARRAY['Moss Garden'] WHERE slug = 'cozy'`;
+      const title = 'Horror tonight, Moss Garden tomorrow';
+      twitch.live.set(CHANNEL, stream({ title }));
+      await lookAt(5);
+      await lookAt(75);
+      // The last minutes are for the chat, under the same title.
+      twitch.live.set(CHANNEL, stream({ title, gameId: '509658', gameName: 'Talk' }));
+      await lookAt(85);
+      await lookAt(95);
+      await offline(100, night.id, 106);
+      expect(await rows()).toEqual([{ ...night, by: ['category', 'name'], ended: at(100) }]);
+      const now = at(160);
+      const [streamId = ''] = await dueFollowups(sql, { kind: 'recap', now, limit: 10 });
+      expect(await makeStreamRecap(sql, { streamId, now })).toBe(true);
     });
   });
 

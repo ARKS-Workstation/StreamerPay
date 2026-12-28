@@ -8,6 +8,7 @@ import { couldSell } from './games';
 import { queueMessage, type TransactionalQueue } from './messages';
 import { giveLinksToRecap } from './missing-links';
 import { shownLineStates } from './shown-money';
+import { gamesSeen } from './stream-game';
 import { RECAP_DELAY_MINUTES, takeFollowup } from './streams';
 import { recipientState } from './suppressions';
 import { isDoubtful } from './videos';
@@ -29,7 +30,8 @@ const DAY = 24 * HOUR;
 /**
  * Makes the recap of a stream that has ended, if it is due (`stream_followups`). One whose end was
  * long ago by then is on their dashboard, and no email tells of it. A stream on which its game went on
- * sale could sell it, from that moment on.
+ * sale could sell it, from that moment on. One that went on to a game that nobody can buy yet could
+ * sell the one before.
  */
 export function makeStreamRecap(
   sql: postgres.Sql,
@@ -43,7 +45,10 @@ export function makeStreamRecap(
       INSERT INTO recaps (creator_id, stream_id, made_at, mail_until)
       SELECT s.creator_id, s.id, ${now}, ${isNews ? mailUntil(now) : null}
       FROM streams s
-      WHERE s.id = ${streamId} AND ${couldSell(tx, { gameId: 's.game_id', at: 's.ended_at' })}
+      WHERE s.id = ${streamId} AND EXISTS (
+        SELECT FROM (SELECT s.game_id AS id UNION ALL (${gamesSeen(tx)})) AS shown
+        WHERE ${couldSell(tx, { gameId: 'shown.id', at: 's.ended_at' })}
+      )
       ON CONFLICT DO NOTHING
     `;
     return made.count > 0;

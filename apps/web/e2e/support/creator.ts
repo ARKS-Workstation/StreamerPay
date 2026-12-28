@@ -101,7 +101,7 @@ export async function streams(
   await withAdmin(async (sql) => {
     await sql`
       INSERT INTO streams (creator_id, platform, platform_channel_id, platform_stream_id, game_id,
-                           started_at, evidence, refreshed_at)
+                           started_at, evidence, game_seen_at)
       SELECT ch.creator_id, 'twitch', ch.platform_channel_id, gen_random_uuid()::text, g.id, now(),
              '{}', now() + interval '1 day'
       FROM channels ch, games g

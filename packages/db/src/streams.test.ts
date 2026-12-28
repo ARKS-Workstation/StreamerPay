@@ -1,8 +1,9 @@
-import type { StreamMatch, StreamSignal } from '@sp/domain';
+import { matchStream, type StreamMatch, type StreamSignal } from '@sp/domain';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { forgetTwitchChannel, watchTwitchChannel } from './eventsub';
+import { seedPlay } from './fixtures';
 import {
   dueFollowups,
   putOffFollowup,
@@ -345,32 +346,6 @@ describe('streams on Twitch', () => {
       expect(JSON.stringify(again?.evidence)).not.toContain(at(40).toISOString());
     });
 
-    it('is no longer seen in its category once they go on to another game under the same title', async () => {
-      const { creatorId, twitchUserId } = await streamer();
-      await db.sql`UPDATE games SET twitch_category_id = '900001' WHERE slug = 'horror'`;
-      const lastSeen = async () => {
-        const [row] = await db.sql<{ at: Date }[]>`
-          SELECT refreshed_at AS at FROM streams WHERE creator_id = ${creatorId}
-        `;
-        return row?.at;
-      };
-      const title = 'Tonight with chat | code X';
-      const look = (minute: number, matched: StreamMatch) =>
-        listed(twitchUserId, ['away', 0], minute, seen(minute, title, matched));
-      await look(1, match('horror', 'category', 'code'));
-      // Our code is still there, and so may be the game’s name. Neither says what is on.
-      await look(11, match(null, 'code'));
-      await look(21, match('horror', 'name', 'code'));
-      expect(await lastSeen()).toEqual(at(1));
-      expect((await streamsOf(creatorId))[0]).toMatchObject({ game: 'horror', title });
-      await look(31, match('horror', 'category', 'code'));
-      expect(await lastSeen()).toEqual(at(31));
-      // A game without a category has nothing but its title to go by.
-      await db.sql`UPDATE games SET twitch_category_id = NULL WHERE slug = 'horror'`;
-      await look(41, match('horror', 'name'));
-      expect(await lastSeen()).toEqual(at(41));
-    });
-
     it('keeps a title that PostgreSQL would refuse as it came', async () => {
       const { creatorId, twitchUserId } = await streamer();
       const odd = seen(0, 'Night\u0000 one \ud83d', match('horror', 'category'));
@@ -486,6 +461,152 @@ describe('streams on Twitch', () => {
       await sql.begin((tx) => forgetTwitchChannel(tx, { twitchUserId: second, now: at(61) }));
       const left = await streamsOf(creatorId);
       expect(left.map((row) => row.platform_stream_id)).toEqual(['a1']);
+    });
+  });
+
+  describe('the game that a stream counts for (`stream-game.ts`)', () => {
+    const [HORROR, CHATTING] = ['900001', '509658'];
+    let who: { creatorId: string; twitchUserId: string };
+    let code: string;
+
+    beforeEach(async () => {
+      // Horror has its category on Twitch by now. The other two go by their names.
+      await db.sql`
+        UPDATE games SET twitch_category_id = CASE WHEN slug = 'horror' THEN ${HORROR} END,
+          stream_names = ARRAY[CASE slug
+            WHEN 'horror' THEN 'Night Shift' WHEN 'cozy' THEN 'Moss Garden' ELSE 'SZR' END]
+      `;
+      who = await streamer();
+      code = `STREAMS_${n}`;
+      await db.sql`
+        INSERT INTO creator_codes (code, creator_id, is_primary) VALUES (${code}, ${who.creatorId}, true)
+      `;
+    });
+    afterAll(() => db.sql`UPDATE games SET twitch_category_id = NULL, stream_names = '{}'`);
+
+    /** What Twitch says of the one stream they have, at this minute of it, as the worker takes it. */
+    const look = async (minute: number, title: string, categoryId = CHATTING) => {
+      const facts = await streamFacts(sql, who.twitchUserId, { since: at(0), now: at(minute) });
+      const matched = facts && matchStream({ title, categoryId }, facts);
+      await listed(
+        who.twitchUserId,
+        [`counts-${who.twitchUserId}`, 0],
+        minute,
+        matched && seen(minute, title, matched),
+      );
+    };
+    /** The game, and the minute of the last sign that it is played. */
+    const counts = async () => {
+      const [row] = await db.sql<{ game: string | null; seen: Date | null }[]>`
+        SELECT g.slug AS game, s.game_seen_at AS seen
+        FROM streams s LEFT JOIN games g ON g.id = s.game_id WHERE s.creator_id = ${who.creatorId}
+      `;
+      return row && [row.game, row.seen && (+row.seen - +EVENING) / 60_000];
+    };
+
+    it('is no longer on once its category is left, whatever the title still says', async () => {
+      const title = `Night Shift with chat | code ${code}`;
+      await look(1, title, HORROR);
+      await look(11, title);
+      await look(21, `Chatting | code ${code}`);
+      expect(await counts()).toEqual(['horror', 1]);
+      await look(31, title, HORROR);
+      expect(await counts()).toEqual(['horror', 31]);
+      // A game without a category has nothing but its title to go by.
+      await db.sql`UPDATE games SET twitch_category_id = NULL WHERE slug = 'horror'`;
+      await look(41, title);
+      expect(await counts()).toEqual(['horror', 41]);
+    });
+
+    it('stays the one it was seen under, though the title has named another all along', async () => {
+      const title = 'Horror tonight, Moss Garden tomorrow';
+      for (const minute of [1, 11, 21]) await look(minute, title, HORROR);
+      for (const minute of [31, 41]) await look(minute, title);
+      expect(await counts()).toEqual(['horror', 21]);
+      // So it is in whatever order the looks are written down.
+      for (const order of permutations([
+        () => look(1, title, HORROR),
+        () => look(11, title, HORROR),
+        () => look(21, title),
+      ])) {
+        await db.sql`DELETE FROM streams`;
+        for (const one of order) await one();
+        expect(await counts()).toEqual(['horror', 11]);
+      }
+    });
+
+    it('goes on to another that has no category once the title begins to name it', async () => {
+      await look(1, 'Night one', HORROR);
+      await look(41, 'SZR next');
+      expect(await counts()).toEqual(['szr', 41]);
+      // Twitch’s list was behind, and still has what was on before.
+      await look(40, 'Night one', HORROR);
+      expect(await counts()).toEqual(['szr', 41]);
+      // The name of one that has a category does not say that it is on.
+      await look(51, 'Night Shift again in a bit');
+      expect(await counts()).toEqual(['szr', 41]);
+      await look(61, 'Night Shift again', HORROR);
+      expect(await counts()).toEqual(['horror', 61]);
+      // One title after the other, whatever was named before.
+      await look(71, 'Moss Garden, first look');
+      await look(81, 'SZR once more');
+      expect(await counts()).toEqual(['szr', 81]);
+      await look(91, 'Moss Garden after all');
+      await look(86, 'SZR once more');
+      expect(await counts()).toEqual(['cozy', 91]);
+    });
+
+    it('is on for as long as their own copy is played, in any category', async () => {
+      await seedPlay(db.sql, { creatorId: who.creatorId, from: at(0), minutes: 90 });
+      for (const [minute, title, game, last] of [
+        [11, 'chill', 'horror', 11],
+        [51, 'chill', 'horror', 51],
+        // They stopped after an hour and a half, which the next looks still know.
+        [91, 'chill', 'horror', 90],
+        [101, 'SZR, first look', 'horror', 90],
+        [111, 'SZR, first look', 'szr', 111],
+      ] as const) {
+        await look(minute, title);
+        expect(await counts(), `minute ${minute}`).toEqual([game, last]);
+      }
+    });
+
+    it('is only a guess while the title names one whose category it is not in', async () => {
+      await look(1, `Night Shift tonight | code ${code}`);
+      expect(await counts()).toEqual(['horror', null]);
+      await db.sql`UPDATE games SET twitch_category_id = '900002' WHERE slug = 'cozy'`;
+      await look(21, `Moss Garden tonight | code ${code}`);
+      await look(11, `Night Shift later | code ${code}`);
+      expect(await counts()).toEqual(['cozy', null]);
+      // Any sign is better.
+      await look(31, 'SZR first');
+      expect(await counts()).toEqual(['szr', 31]);
+    });
+
+    it('is not kept on by the streamer’s code, which stands for all of them', async () => {
+      await look(1, `SZR tonight | code ${code}`);
+      await look(11, `Something else | code ${code}`);
+      expect(await counts()).toEqual(['szr', 1]);
+    });
+
+    it('is told by a late word of its category, unless the title began to name another since', async () => {
+      await look(11, 'SZR tonight');
+      await look(31, 'SZR tonight');
+      await look(5, 'Night one', HORROR);
+      expect(await counts()).toEqual(['szr', 31]);
+      await look(21, 'SZR tonight', HORROR);
+      expect(await counts()).toEqual(['horror', 21]);
+      await look(41, 'SZR tonight');
+      expect(await counts()).toEqual(['horror', 21]);
+    });
+
+    it('has nothing to do with the title of the stream, which is always the last one', async () => {
+      await look(1, `Night one | code ${code}`, HORROR);
+      await look(31, `Good night | code ${code}`);
+      await look(21, `One more | code ${code}`);
+      expect((await streamsOf(who.creatorId))[0]).toMatchObject({
+        ...{ game: 'horror', title: `Good night | code ${code}` },
+      });
     });
   });
 

@@ -129,7 +129,8 @@ describe('a creator copy that was played', () => {
     };
     const rows = () => db.sql`
       SELECT s.id, s.platform_stream_id AS "streamId", g.slug AS game, s.title,
-             s.started_at AS "startedAt", s.ended_at AS "endedAt", s.evidence
+             s.started_at AS "startedAt", s.ended_at AS "endedAt", s.evidence,
+             s.game_seen_at AS "seenAt"
       FROM streams s LEFT JOIN games g ON g.id = s.game_id WHERE s.creator_id = ${creatorId}
     `;
 
@@ -140,7 +141,7 @@ describe('a creator copy that was played', () => {
       expect(await rows()).toMatchObject([
         {
           ...{ streamId: `played-${made}`, game: 'horror', title: null },
-          ...{ startedAt: at(0), endedAt: at(86) },
+          ...{ startedAt: at(0), endedAt: at(86), seenAt: at(86) },
           evidence: { seen: [{ by: 'played', game: 'horror', at: at(85).toISOString() }] },
         },
       ]);

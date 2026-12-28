@@ -47,14 +47,20 @@ describe('the recap', () => {
   const stream = async (
     { creatorId }: SeededStreamer,
     [from, until]: readonly [number, number | null],
-    { game = 'horror' as string | null, title = 'Night one' as string | null } = {},
+    {
+      game = 'horror' as string | null,
+      title = 'Night one' as string | null,
+      seen = [] as string[],
+    } = {},
   ) => {
     const id = `recap-${(made += 1)}`;
+    const reasons = seen.map((slug) => ({ by: 'category', game: slug, at: at(from) }));
     const [row] = await db.sql<{ streamId: string }[]>`
       INSERT INTO streams (creator_id, platform, platform_channel_id, platform_stream_id, game_id,
                            title, started_at, ended_at, evidence)
       VALUES (${creatorId}, 'twitch', '77', ${id}, (SELECT id FROM games WHERE slug = ${game}),
-              ${title}, ${at(from)}, ${until === null ? null : at(until)}, '{}')
+              ${title}, ${at(from)}, ${until === null ? null : at(until)},
+              ${db.sql.json({ seen: reasons })})
       RETURNING id AS "streamId"
     `;
     const streamId = row?.streamId ?? '';
@@ -198,6 +204,17 @@ describe('the recap', () => {
       const { id } = await stream(maya, [-3 * HOUR, -2 * HOUR], { game: null, title: null });
       expect(await makeDue()).toBe(1);
       expect(await latest(maya)).toMatchObject({ id, title: null, average: null });
+    });
+
+    it('is made for a stream that went on to a game nobody can buy yet', async () => {
+      const maya = await streamer();
+      const both = await stream(maya, [-5 * HOUR, -4 * HOUR], {
+        ...{ game: 'cozy', seen: ['horror', 'cozy'] },
+      });
+      await sale(maya, -5 * HOUR + 10);
+      await stream(maya, [-3 * HOUR, -2 * HOUR], { game: 'cozy', seen: ['cozy'] });
+      expect(await makeDue()).toBe(1);
+      expect(await of(maya, both.id)).toMatchObject([{ sales: 1, cents: 762n }]);
     });
 
     it('is made for the stream on which its game went on sale, with what that sold', async () => {

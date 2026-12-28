@@ -65,6 +65,8 @@ export const streams = pgTable('streams', {
   platformChannelId: text('platform_channel_id').notNull(),
   platformStreamId: text('platform_stream_id').notNull(),
   gameId: uuid('game_id').references(() => games.id),
+  /** When there was last a sign that it is being played (0300); null while it is only a guess. */
+  gameSeenAt: at('game_seen_at'),
   title: text('title'),
   startedAt: at('started_at').notNull(),
   endedAt: at('ended_at'),

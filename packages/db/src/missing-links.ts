@@ -5,6 +5,7 @@ import type postgres from 'postgres';
 import { PLAYED } from './creator-activation';
 import { freeCopies, textKitFor, type StoreGame } from './games';
 import { cancelQueuedNudge, notStopped } from './nudges';
+import { gamesSeen, NAMED } from './stream-game';
 
 /**
  * The links that are missing (plan 10.4): a stream of ours that ended and nobody has come through
@@ -22,9 +23,6 @@ const DAY = 86_400_000;
 
 /** A card is up for this long, unless its link is fixed sooner. */
 const CARD_DAYS = 14;
-
-/** What says for sure that a video is about our game. A description or a tag may only mention it. */
-export const NAMED = ['title', 'registered'];
 
 /** The email about a missing link, by `messages.template_id`. */
 export const LINK_FIX_TEMPLATE_ID = 'nudge.missing_link';
@@ -102,9 +100,10 @@ async function findMissing(
       )
       ORDER BY s.started_at DESC LIMIT 1
     ), found AS (
-      SELECT id AS content_id, platform, platform_stream_id AS id, title, game_id,
-             started_at AS at, false AS checking, true AS settled, link_status_at, link_recap_id
-      FROM stream WHERE link_status = 'missing'
+      SELECT s.id AS content_id, s.platform, s.platform_stream_id AS id, s.title,
+             COALESCE((${gamesSeen(sql)} LIMIT 1), s.game_id) AS game_id, s.started_at AS at,
+             false AS checking, true AS settled, s.link_status_at, s.link_recap_id
+      FROM stream s WHERE s.link_status = 'missing'
       UNION ALL
       SELECT v.id, v.platform, v.platform_video_id, v.title, v.game_id,
              COALESCE(v.published_at, v.link_status_at), v.links_due_at <= ${now},

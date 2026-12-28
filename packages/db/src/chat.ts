@@ -13,8 +13,9 @@ import { hasPage } from './codes';
 import { isPreLaunch, listStoreGames, type StoreGame } from './games';
 import { canInvite, unlockInvites } from './invites';
 import { linkWorked } from './missing-links';
-import { showsItsGame } from './streams';
+import { showsItsGame, videoShowsItsGame } from './stream-game';
 import { creatorHasAgreed } from './terms';
+import { isDoubtful } from './videos';
 
 /** The streamer that a chat command's code belongs to (plan 9.8). */
 export interface ChatCreator extends ChatStreamer {
@@ -52,9 +53,10 @@ export async function chatCreator(sql: postgres.Sql, code: string): Promise<Chat
 }
 
 /**
- * The game a streamer shows now, on Twitch or in a live video on YouTube, or else the one of their
- * latest stream or video that we found (plan 9.8), and not one that is only announced. Null when we
- * found none, or only one that the store has retired.
+ * The game a streamer shows now, on Twitch or in a live video on YouTube (`stream-game.ts`), or else
+ * the one of their latest stream or video that we found (plan 9.8), and not one that is only
+ * announced or that may be about any game. Null when we found none, or only one that the store has
+ * retired.
  */
 export async function chatGame(sql: postgres.Sql, creatorId: string): Promise<ChatGame | null> {
   const [game] = await sql<
@@ -68,10 +70,10 @@ export async function chatGame(sql: postgres.Sql, creatorId: string): Promise<Ch
       LEFT JOIN live_status l ON l.creator_id = streams.creator_id AND l.platform = 'twitch'
       WHERE streams.creator_id = ${creatorId}
       UNION ALL
-      SELECT videos.game_id, videos.published_at, b.started_at IS NOT NULL
-      FROM videos
+      SELECT videos.game_id, videos.published_at, ${videoShowsItsGame(sql)}
+      FROM videos JOIN games g ON g.id = videos.game_id
       LEFT JOIN youtube_broadcasts b ON b.platform_video_id = videos.platform_video_id
-      WHERE videos.creator_id = ${creatorId}
+      WHERE videos.creator_id = ${creatorId} AND NOT ${isDoubtful(sql)}
         AND (b.platform_video_id IS NULL OR b.started_at IS NOT NULL)
     ) shown
     JOIN games g ON g.id = shown.game_id AND g.status <> 'retired'

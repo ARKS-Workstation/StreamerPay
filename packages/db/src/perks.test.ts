@@ -324,8 +324,8 @@ describe('the perks of a proven seller (plan 9.11, T45)', () => {
       `;
       await sales.sql`
         INSERT INTO streams (creator_id, platform, platform_channel_id, platform_stream_id, game_id,
-                             started_at, evidence)
-        SELECT ${creatorId}, 'twitch', ${channelId}, ${randomUUID()}, id, ${since}, '{}'
+                             game_seen_at, started_at, evidence)
+        SELECT ${creatorId}, 'twitch', ${channelId}, ${randomUUID()}, id, now(), ${since}, '{}'
         FROM games WHERE slug = ${game}
       `;
     };
@@ -353,7 +353,7 @@ describe('the perks of a proven seller (plan 9.11, T45)', () => {
 
       // Whoever goes on to another game is not shown any more, and neither is who has stopped.
       await sales.sql`
-        UPDATE streams SET refreshed_at = now() - interval '30 minutes'
+        UPDATE streams SET game_seen_at = now() - interval '30 minutes'
         WHERE creator_id = ${noa.creatorId}
       `;
       expect(await shown()).toEqual(['Maya']);

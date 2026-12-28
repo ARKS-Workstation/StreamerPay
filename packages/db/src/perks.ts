@@ -7,11 +7,10 @@ import { isShare } from './balances';
 import { hasPage } from './codes';
 import { dashboardSettings, saveDashboardSetting } from './dashboard-settings';
 import { saleIsHeld } from './holds';
-import { NAMED } from './missing-links';
 import { pagePartDown } from './page-takedowns';
 import type { LicenceKind } from './licences';
 import { mayFollow, type ReleaseChannel } from './releases';
-import { showsItsGame } from './streams';
+import { showsItsGame, videoShowsItsGame } from './stream-game';
 
 /**
  * What a proven seller gets (plan 9.11, P16, T45; Creator Terms 22.3): early builds, and a place
@@ -198,12 +197,7 @@ export async function liveSellers(sql: Sql, slug: string): Promise<LiveSeller[]>
       FROM youtube_broadcasts b
       JOIN videos ON videos.platform = 'youtube' AND videos.platform_video_id = b.platform_video_id
       JOIN games g ON g.id = videos.game_id
-      WHERE g.slug = ${slug} AND b.started_at IS NOT NULL AND b.missed_at IS NULL
-        -- YouTube says no category. A description often names a game that they play some other time.
-        AND EXISTS (
-          SELECT FROM jsonb_array_elements(videos.evidence->'seen') AS reason
-          WHERE reason->>'by' = ANY (${NAMED}) AND reason->>'game' = ${slug}
-        )
+      WHERE g.slug = ${slug} AND ${videoShowsItsGame(sql)}
     ), sellers AS (
       SELECT DISTINCT ON (creators.id) creators.handle, ch.platform,
              ch.platform_channel_id AS "platformChannelId", ch.login,

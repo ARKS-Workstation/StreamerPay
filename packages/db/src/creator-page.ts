@@ -6,7 +6,7 @@ import { creatorChannels } from './channels';
 import { creatorPageCode, hasPage } from './codes';
 import { inviteWorks } from './invites';
 import { pagePartDown, takenOffPage, type PageTakedown } from './page-takedowns';
-import { showsItsGame } from './streams';
+import { showsItsGame } from './stream-game';
 import { isDoubtful } from './videos';
 
 /** A streamer's channel, as their page links to it. */

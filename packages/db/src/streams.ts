@@ -1,9 +1,10 @@
-import type { StreamGame, StreamMatch, StreamSignal } from '@sp/domain';
+import type { StreamGame, StreamMatch } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { unlockInvites } from './invites';
 import { playedOnStream, type PlayedGame } from './played-on-stream';
 import { jsonbSafe } from './provider-events';
+import { gameAfterLook, type CountedGame, type SeenReason } from './stream-game';
 
 /**
  * Who is live on Twitch, and the streams of our games (plan 10.1, 10.6). `live_status` says of
@@ -221,10 +222,10 @@ export interface SeenStream {
 
 /** Why a stream counts as ours, in `streams.evidence`: each reason once, with its first time. */
 interface StreamEvidence {
-  seen?: { by: StreamSignal; game: string | null; at: string }[];
+  seen?: SeenReason[];
 }
 
-function withReasons(evidence: StreamEvidence, { match, at }: SeenStream): StreamEvidence {
+function withReasons(evidence: StreamEvidence, { match, at }: SeenStream) {
   const seen = (evidence.seen ?? []).map((one) => ({ ...one }));
   const time = at.toISOString();
   for (const { by, game } of match.reasons) {
@@ -287,36 +288,36 @@ async function recordStream(
     seen: SeenStream;
   },
 ): Promise<void> {
-  const { stream, seen } = given;
+  const { creatorId, stream, seen } = given;
+  const { match, at } = seen;
   const [row] = await tx<
-    { game: string | null; title: string | null; evidence: StreamEvidence; asOf: Date }[]
+    (CountedGame & { title: string | null; evidence: StreamEvidence; asOf: Date })[]
   >`
-    SELECT g.slug AS game, s.title, s.evidence, s.refreshed_at AS "asOf"
+    SELECT g.slug AS game, s.game_seen_at AS "seenAt", s.title, s.evidence, s.refreshed_at AS "asOf"
     FROM streams s LEFT JOIN games g ON g.id = s.game_id
     WHERE s.platform = 'twitch' AND s.platform_stream_id = ${stream.id}
     FOR UPDATE OF s
   `;
-  const own = { game: seen.match.game, title: jsonbSafe(seen.title) as string, asOf: seen.at };
-  const inCategory = seen.match.reasons.some(({ by }) => by === 'category');
-  // An older message handled late adds its reason, and leaves what came after it. The code alone
-  // names no game, so the one played before it stays. But where a game has a category, a title says
-  // nothing of what is on now: many leave theirs as it was and go on to another game. The time then
-  // stays the one at which the game was last seen (`showsItsGame`).
-  const [newer, older] = !row || own.asOf >= row.asOf ? [own, row] : [row, own];
   const evidence = withReasons(row?.evidence ?? {}, seen);
+  const counted = await gameAfterLook(tx, {
+    ...{ creatorId, startedAt: stream.startedAt, match, at },
+    ...{ before: row ?? null, reasons: evidence.seen },
+  });
+  // An older message handled late adds its reason, and leaves the title that came after it.
+  const own = { title: jsonbSafe(seen.title) as string, asOf: at };
+  const { title, asOf } = row && row.asOf > at ? row : own;
   const viewers = seen.viewers ?? null;
   await tx`
     INSERT INTO streams (creator_id, platform, platform_channel_id, platform_stream_id, game_id,
-                         title, started_at, evidence, refreshed_at, viewers_seen, viewer_looks)
-    VALUES (${given.creatorId}, 'twitch', ${given.twitchUserId}, ${stream.id},
-            (SELECT id FROM games WHERE slug = ${newer.game ?? older?.game ?? null}),
-            ${newer.title}, ${stream.startedAt}, ${tx.json(evidence as postgres.JSONValue)},
-            ${newer.asOf}, ${viewers ?? 0}, ${viewers === null ? 0 : 1})
+                         game_seen_at, title, started_at, evidence, refreshed_at, viewers_seen,
+                         viewer_looks)
+    VALUES (${creatorId}, 'twitch', ${given.twitchUserId}, ${stream.id},
+            (SELECT id FROM games WHERE slug = ${counted.game}), ${counted.seenAt}, ${title},
+            ${stream.startedAt}, ${tx.json(evidence as unknown as postgres.JSONValue)}, ${asOf},
+            ${viewers ?? 0}, ${viewers === null ? 0 : 1})
     ON CONFLICT (platform, platform_stream_id) DO UPDATE
-      SET game_id = EXCLUDED.game_id, title = EXCLUDED.title, evidence = EXCLUDED.evidence,
-          refreshed_at = CASE WHEN ${inCategory} OR NOT EXISTS (
-            SELECT FROM games g WHERE g.id = EXCLUDED.game_id AND g.twitch_category_id IS NOT NULL
-          ) THEN EXCLUDED.refreshed_at ELSE streams.refreshed_at END,
+      SET game_id = EXCLUDED.game_id, game_seen_at = EXCLUDED.game_seen_at, title = EXCLUDED.title,
+          evidence = EXCLUDED.evidence, refreshed_at = EXCLUDED.refreshed_at,
           viewers_seen = streams.viewers_seen + EXCLUDED.viewers_seen,
           viewer_looks = streams.viewer_looks + EXCLUDED.viewer_looks
   `;
@@ -339,7 +340,7 @@ export async function recordPlayed(
   }));
   await tx`
     UPDATE streams
-    SET game_id = (SELECT id FROM games WHERE slug = ${longest.game}),
+    SET game_id = (SELECT id FROM games WHERE slug = ${longest.game}), game_seen_at = ${longest.until},
         evidence = jsonb_set(evidence, '{seen}',
           coalesce(evidence->'seen', '[]') || ${tx.json(reasons)}::jsonb)
     WHERE id = ${streamId}
@@ -486,20 +487,6 @@ export function streamEnded(
     return { live, ended: await endStreams(tx, which) };
   });
 }
-
-/** Twitch's list is read every ten minutes and runs five behind; the rest is for a slow one. */
-const SEEN_WITHIN_MINUTES = 20;
-
-/**
- * SQL that is true for an open stream (a row of `streams`, under that name) that still shows the
- * game of its row. Its streamer may have gone on to another game. We drop that unread (10.6), so
- * all there is to tell by is that Twitch has not listed the stream under this game for a while: in
- * its category, or by its title for a game that has none yet.
- */
-export const showsItsGame = (sql: Sql) => sql`(
-  streams.ended_at IS NULL
-  AND streams.refreshed_at > now() - make_interval(mins => ${SEEN_WITHIN_MINUTES}::integer)
-)`;
 
 /**
  * The hand-off to what follows a stream of ours: the activation check (plan 10.3, 10.4) and the

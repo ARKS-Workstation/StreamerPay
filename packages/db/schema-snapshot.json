@@ -2931,7 +2931,8 @@
         "link_status_at timestamptz",
         "viewers_seen int8 not null default 0",
         "viewer_looks int4 not null default 0",
-        "link_recap_id uuid"
+        "link_recap_id uuid",
+        "game_seen_at timestamptz"
       ],
       "constraints": [
         "streams_check: CHECK (((ended_at IS NULL) OR (ended_at >= started_at)))",

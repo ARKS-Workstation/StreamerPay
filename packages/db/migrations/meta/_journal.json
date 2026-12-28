@@ -960,6 +960,13 @@
       "when": 1798381000000,
       "tag": "0281_assistant_costs",
       "breakpoints": true
+    },
+    {
+      "idx": 300,
+      "version": "7",
+      "when": 1798391000000,
+      "tag": "0300_game_seen",
+      "breakpoints": true
     }
   ]
 }

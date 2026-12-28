@@ -4,9 +4,14 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { chatReply } from './chat';
+import { seedPlay } from './fixtures';
 import { signInCreator, type PlatformSignIn } from './sign-in';
 import { agreeToTerms } from './terms';
 import { useMigratedDatabase } from './test-helpers';
+import { recordLinkLook } from './video-links';
+import { recordVideo, type VideoFacts } from './videos';
+import { watchYouTubeChannel } from './websub';
+import { broadcastMissed } from './youtube-live';
 
 /** What the chat commands find in the database, from a sign-up on, as the app role. */
 describe('chat replies from the database (plan 9.8, T40)', () => {
@@ -80,10 +85,15 @@ describe('chat replies from the database (plan 9.8, T40)', () => {
     VALUES (${maya.creatorId}, 'twitch', ${isLive}, ${NOW}, ${NOW})
     ON CONFLICT (creator_id, platform) DO UPDATE SET is_live = EXCLUDED.is_live
   `;
-  const streamed = (game: string, started: string, ended: string | null, seen = '1 minute') =>
+  const streamed = (
+    game: string,
+    started: string,
+    ended: string | null,
+    seen: string | null = '1 minute',
+  ) =>
     db.sql`
       INSERT INTO streams (creator_id, platform, platform_channel_id, platform_stream_id, game_id,
-                           started_at, ended_at, evidence, refreshed_at)
+                           started_at, ended_at, evidence, game_seen_at)
       SELECT creator_id, 'twitch', platform_channel_id, gen_random_uuid()::text,
              (SELECT id FROM games WHERE slug = ${game}), ${started}::timestamptz,
              ${ended}::timestamptz, '{}', now() - ${seen}::interval
@@ -93,7 +103,8 @@ describe('chat replies from the database (plan 9.8, T40)', () => {
     INSERT INTO videos (creator_id, platform, platform_channel_id, platform_video_id, game_id,
                         published_at, evidence)
     VALUES (${maya.creatorId}, 'youtube', ${YOUTUBE},
-            substr(md5(${at}), 1, 11), (SELECT id FROM games WHERE slug = ${game}), ${at}, '{}')
+            substr(md5(${at}), 1, 11), (SELECT id FROM games WHERE slug = ${game}), ${at},
+            ${db.sql.json({ seen: [{ by: 'title', game, at }] })})
   `;
 
   it('gives the code’s discount and the page it opens, however the code is written', async () => {
@@ -157,10 +168,19 @@ describe('chat replies from the database (plan 9.8, T40)', () => {
       await live(true);
       await streamed('horror', '2027-01-10T11:00:00Z', null, '25 minutes');
       expect(await say('game')).toBe(horror('last played'));
-      await db.sql`UPDATE streams SET refreshed_at = now()`;
+      await db.sql`UPDATE streams SET game_seen_at = now()`;
       expect(await say('game')).toBe(horror('is playing'));
       await live(false);
       expect(await say('game')).toBe(horror('last played'));
+    });
+
+    it('does not say that they play what is only a guess by the title of their stream', async () => {
+      await live(true);
+      await streamed('cozy', '2027-01-10T11:00:00Z', null, null);
+      expect(await say('game')).toContain('Maya last played Moss Garden. ');
+      // On their other channel, and since earlier, something is on for sure.
+      await streamed('horror', '2027-01-10T10:00:00Z', null);
+      expect(await say('game')).toBe(horror('is playing'));
     });
 
     it('is the game of the video that is live on YouTube, for as long as it is', async () => {
@@ -187,6 +207,46 @@ describe('chat replies from the database (plan 9.8, T40)', () => {
       await db.sql`DELETE FROM youtube_broadcasts`;
       expect(await say('game')).toContain('Maya last played Moss Garden. ');
       await db.sql`DELETE FROM websub_subscriptions`;
+    });
+
+    describe('while a video that names none of our games is live on YouTube', () => {
+      const minutes = (count: number) => new Date(+NOW + count * 60_000);
+      const video = (given: Partial<VideoFacts> = {}): VideoFacts => ({
+        ...{ id: 'hardcore012', channelId: YOUTUBE, title: 'Minecraft hardcore day 12' },
+        ...{ description: '', tags: [], publishedAt: NOW, durationSeconds: null, isPublic: true },
+        ...{ broadcast: 'live', scheduledStartAt: null, startedAt: NOW, endedAt: null },
+        ...given,
+      });
+      const looked = (minute: number, given?: Partial<VideoFacts>) =>
+        recordVideo(app, video(given), minutes(minute));
+      beforeEach(async () => {
+        await db.sql`UPDATE games SET stream_names = ARRAY[title] WHERE slug IN ('horror', 'cozy')`;
+        const channel = { creatorId: maya.creatorId, channelId: YOUTUBE, now: NOW };
+        await app.begin((tx) => watchYouTubeChannel(tx, channel));
+      });
+
+      it('does not say that they play what its description only mentions', async () => {
+        await looked(5, { description: 'Get Moss Garden with my code' });
+        expect(await say('game')).toContain('Maya last played Moss Garden. ');
+        await looked(10, { title: 'Moss Garden, day one' });
+        expect(await say('game')).toContain('Maya is playing Moss Garden. ');
+        // YouTube did not show it at the last look, so it may be over.
+        await broadcastMissed(app, { videoId: 'hardcore012', at: minutes(15) });
+        expect(await say('game')).toContain('Maya last played Moss Garden. ');
+      });
+
+      it('names none that only their playing it some days ago speaks for', async () => {
+        const from = new Date(+NOW - 5 * 86_400_000);
+        await seedPlay(db.sql, { creatorId: maya.creatorId, from, minutes: 30 });
+        expect(await looked(5)).toBe('ours');
+        expect(await say('game')).toBe(page);
+        await streamed('cozy', '2027-01-08T18:00:00Z', '2027-01-08T21:00:00Z');
+        expect(await say('game')).toContain('Maya last played Moss Garden. ');
+        // Their link under it says that it is about our game, and still not that it is on.
+        const look = { found: 'link' } as const;
+        await recordLinkLook(app, { videoId: 'hardcore012', look, at: minutes(6) });
+        expect(await say('game')).toBe(horror('last played'));
+      });
     });
 
     it('never names a game the store has retired', async () => {

@@ -113,15 +113,20 @@ for (const [name, state] of Object.entries(STATES)) {
         await expect(page).toHaveScreenshot(`${name}-${size}-${game}.png`);
       }
     }
-    // Axe waits by the page's own clock, which goes on a little for it.
+    // Axe waits by the page's own clock, which goes on a little for it. That is the clock of every
+    // page in the browser context, and a step of it fails when one of them is being closed. So axe
+    // stays in this page: it opens another one only to put frames together, and here are none.
     let analysed = false;
     const analysing = new AxeBuilder({ page })
+      .setLegacyMode()
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze()
       .finally(() => (analysed = true));
     while (!analysed) await page.clock.runFor(5);
     const { violations } = await analysing;
     expect(violations.map(({ id }) => id)).toEqual([]);
+    // The alert was there all the while: it leaves by the same clock.
+    await expect(page.locator('.alert')).toBeVisible();
   });
 }
 

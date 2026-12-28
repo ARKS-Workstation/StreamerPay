@@ -65,7 +65,7 @@ export async function sellersLive(sql: Sql, game: string): Promise<void> {
     if (platform === 'twitch') {
       await sql`
         INSERT INTO streams (creator_id, platform, platform_channel_id, platform_stream_id, game_id,
-                             started_at, evidence, refreshed_at)
+                             started_at, evidence, game_seen_at)
         SELECT ${creatorId}, 'twitch', ${channelId}, ${`${handle}-stream`}, id, ${since}, '{}',
                now() + interval '1 day'
         FROM games WHERE slug = ${game}
