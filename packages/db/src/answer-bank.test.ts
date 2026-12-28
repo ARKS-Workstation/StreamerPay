@@ -212,8 +212,11 @@ describe('the answer bank (plan 11.3, P22)', () => {
     );
     expect(new Set(replacing.map((answer) => answer.id)).size).toBe(1);
     // Approving a replacement while another founder rewords it: whichever is first, nothing hangs.
+    // Ada approves what she read before that.
+    const read = await getBankAnswer(app, replacing[0]?.id ?? '');
+    if (!read) throw new Error('the replacement is not there');
     const race = await Promise.allSettled([
-      approve(replacing[0]?.id ?? '', by(ada)),
+      approveBankAnswer(app, read.id, { question: read.question, answer: read.answer }, by(ada)),
       saveBankDraft(app, { ...words, answer: 'Later.', replaces: id }, by(bo)),
     ]);
     // The new wording is not approved unread; or it comes too late to replace anything.

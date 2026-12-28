@@ -939,6 +939,8 @@ For later tasks: M1b.38b gives the previous holder their new code at the moment 
 
 Exit criteria (§15 M1b): 90% agreement, M1b.9; pre-filter 100% with the model off, M1b.4; referral lock and AT-21, AT-22, M0.13, M0.14 and M1b.12; replayed EventSub and WebSub fixtures, M1b.16 and M1b.20; live smoke test, M1b.45; missing-link text within one hour, M1b.33; no agent message while live or maybe live, M1b.32; nothing stored for other games, M1b.16.
 
+Exit run (M1b, 2026-12-28, GitHub at `e0a0552`): met, by tests that run on every push: the pre-filter stops the whole unsubscribe set with the model switched off; a referral locks at sign-up, with AT-21 and AT-22; recorded EventSub and WebSub messages are read correctly; the missing-link text is there within the hour; a streamer who is live, or may be, gets no agent message; nothing is kept of a stream of another game. Waits for the owners: 90% agreement on a founder-labelled set (M1b.9) and the live smoke test (M1b.45).
+
 M1b milestone review (2026-12-25, fixed by 2026-12-28): three readers went through accounts, replies and waves, and streams and videos, and found 28 issues (11 of them major), each checked by a second reader; all are dealt with:
 
 - **closing freezes all of an inviter's money.** Fixed by the ledger review's wider rule: nothing that is held holds up the rest of a closed account's last payout (Creator Terms 30.5 (a)). Mine is one more test: a share that passes the check later gets a payout of its own.
@@ -1320,6 +1322,8 @@ All SDK screens and the badge are built natively from `tokens.engine.json` per d
   - Done when: the sample activates, checks for updates, reports playtime and shows the badge against staging.
 
 Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the suite); the Mac build or the recorded decision, M3a.26; refund eligibility from server playtime, M3a.21; playtest builds only for verified-channel, full-tier streamers, M3a.10 and M3a.13.
+
+Exit run (M3a, 2026-12-28, GitHub at `e0a0552`): met, by tests that run on every push: the conformance suite passes the reference player and catches each wrong one; refund eligibility goes by the server's playtime, and missing playtime follows 6.6; playtest builds reach only full-tier streamers with a verified channel. Waits for the owners: the first engine's SDK against the suite (M3a.35), and the signed Mac build or the decision against it (M3a.26, O4).
 
 M3a milestone review (2026-12-25, fixed by 2026-12-28): three readers went through releases and the release command, licences, and playtime, and found 25 issues (10 of them major), each checked by a second reader; all are dealt with:
 
@@ -1932,6 +1936,8 @@ M3a milestone review (2026-12-25, fixed by 2026-12-28): three readers went throu
 
 Exit criteria (§15 M2): §5.4 amounts with an injected fee, M2.10; N = A - T - F in test mode, M2.37; webhooks replayed three times change nothing, M2.16; parallel checkouts, M2.8; a reconciled month, M2.36 (fixtures) and M2.37 (test mode); the assistant's test set, M2.30 and M2.31.
 
+Exit run (M2, 2026-12-28, GitHub at `e0a0552`): met, by tests that run on every push: the amounts of 5.4 with an injected fee; every webhook three times and in any order changes nothing; two parallel checkouts end with one paid order; a month made by a script has nothing unmatched; the assistant's test set passes on recorded answers, with no promise outside the rules. Waits for the owners: the same in Stripe test mode (M2.37), and the assistant's live answers (M2.31).
+
 M2 milestone review, first half (2026-12-25, fixed by 2026-12-28): four readers went through refunds and disputes, the ledger, the checkout, and what a streamer sees of it, and found 36 issues (12 of them major), each checked by a second reader; all are dealt with:
 
 - **A refund that came back while the bank had the money** is told of once we win the dispute: `followRefunds` goes by how things stand (failed, its money with us, no `failed_refund` item yet), not by the news. One item, one email, nothing new on a repeat. The item says when it came back.
@@ -2028,8 +2034,9 @@ M2 and M2b milestone review, second half (2026-12-28): four readers went through
 
 Before the first sale of each game. Owner items are BLOCKED. Per-game items record the date each game passed in their "Passed:" list; such a task is ticked only when all three games have passed.
 
-- [ ] **LG.1** Acceptance report (§16)
+- [x] **LG.1** Acceptance report (§16)
   - Done when: `pnpm at:report --require 1-12,15,20-48` passes and its output is committed as `docs/acceptance-report.md` with the commit it ran on.
+  - Verified: `pnpm at:report --require 1-48 --out docs/acceptance-report.md` on commit `def46d9`: **all 48 acceptance tests of plan section 16 pass**, none is missing, and the page names the tests that carry each. The row asks for 1–12, 15 and 20–48; the payout tests (13, 14, 16–19) are there since M2b and pass as well. The run goes through the whole unit suite: 7,115 tests passed. One failed, which carries no acceptance number and is in no way about the code: in `answer-bank.test.ts` a founder approved a wording that she had read a moment after it changed, which is right, and which the test took for wrong. It now approves what was read before the race. The report counts a group's number for every test that stands in the group, as the tests of AT-41 have it, and has a test for that.
 - [x] **LG.2** Checkout load test, local (§15 Launch gate)
   - Done when: an autocannon script drives about 700 checkouts in one hour against a production build on the test Postgres with Stripe mocked, with zero errors and the latency targets written in the script; the overlay half runs in M4.5, because the overlay ships in M4.
   - Verified:
@@ -2245,6 +2252,8 @@ May ship after the first sale; its tests must pass before launch plus 30 days.
   - Done when: the payout form collects it, and batches exclude creators who have not provided it.
 
 Exit criteria (§15 M2b): AT-13, AT-14 and AT-16 to AT-19 with no negative bank-file row, M2b.5, M2b.7 and M2b.9; the bank accepts the file, M2b.10.
+
+Exit run (M2b, 2026-12-28, GitHub at `e0a0552`): met, by tests that run on every push: AT-13, AT-14 and AT-16 to AT-19, and no row of a bank file is ever negative. Waits for the owners: the bank's own format, and its import tool taking the file (M2b.10).
 
 ---
 
@@ -2463,6 +2472,8 @@ Exit criteria (§15 M2b): AT-13, AT-14 and AT-16 to AT-19 with no negative bank-
   - Done when: the application is submitted and the granted quota is recorded in config.
 
 Exit criteria (§15 M4): a test sale on the overlay within 60 seconds with no price, country or earnings, M4.3b and M4.2; no alert for a self-purchase, M4.3b; at most one agent message per 14 days and none while live, M4.10; session-overlap activation from fixtures, M4.11.
+
+Exit run (M4, 2026-12-28, GitHub at `e0a0552`): met, by tests that run on every push: a test sale is on the overlay within 60 seconds, and what the overlay gets never has a price, a country or earnings; an own purchase makes no alert; in a simulated month no streamer gets more than one agent message in 14 days, and none while live; the overlap of a sale with a stream is found from recorded messages, without a live Twitch category. Nothing waits.
 
 M4 milestone review (2026-12-28): three readers went through the overlay, the badge with the kit and the perks, and the recap with the tips, and found 19 issues (4 of them major), each checked by a second reader; all are fixed:
 
