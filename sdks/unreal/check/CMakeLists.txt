@@ -65,3 +65,36 @@ set_target_properties(conformance-sample PROPERTIES CXX_STANDARD 20)
 target_include_directories(conformance-sample PRIVATE ${SAMPLE})
 target_compile_options(conformance-sample PRIVATE ${STRICT})
 target_link_libraries(conformance-sample PRIVATE core20 CURL::libcurl)
+
+# The engine layer, against stand-ins for Unreal's types (`stand-ins/CoreMinimal.h` says what that is worth):
+# once for each system, with the parts that only that system has, and as one file.
+set(ENGINE ${PLUGIN}/StreamerPay)
+file(GLOB ENGINE_FILES CONFIGURE_DEPENDS ${ENGINE}/Private/*.cpp)
+set(STAND_INS ${CMAKE_CURRENT_SOURCE_DIR}/stand-ins)
+set(ENGINE_IN_ONE ${CMAKE_CURRENT_BINARY_DIR}/engine-in-one.cpp)
+set(INCLUDES "")
+foreach(FILE ${ENGINE_FILES})
+  string(APPEND INCLUDES "#include \"${FILE}\"\n")
+endforeach()
+file(GENERATE OUTPUT ${ENGINE_IN_ONE} CONTENT "${INCLUDES}")
+
+function(add_engine_check NAME)
+  add_library(${NAME} OBJECT ${ARGN})
+  set_target_properties(${NAME} PROPERTIES CXX_STANDARD 20)
+  target_include_directories(${NAME} PRIVATE ${STAND_INS} ${ENGINE}/Public ${ENGINE}/Private
+                                             ${PLUGIN}/StreamerPayCore/Public)
+  target_compile_definitions(${NAME} PRIVATE STREAMERPAY_API= STREAMERPAYCORE_API=)
+  # The stand-ins declare what nobody defines.
+  target_compile_options(${NAME} PRIVATE -Wall -Wextra -Werror -Wshadow -Wno-undefined-inline
+                                         -Wno-undefined-internal -Wno-undefined-var-template -fno-exceptions -fno-rtti)
+endfunction()
+add_engine_check(engine-windows ${ENGINE_FILES} ${PLUGIN}/StreamerPayCore/Private/StreamerPayCoreModule.cpp)
+target_compile_definitions(engine-windows PRIVATE PLATFORM_WINDOWS=1 UE_BUILD_SHIPPING=1)
+target_include_directories(engine-windows SYSTEM PRIVATE ${STAND_INS}/Windows/StandIn)
+add_engine_check(engine-mac ${ENGINE_FILES})
+target_compile_definitions(engine-mac PRIVATE PLATFORM_MAC=1 SP_NEWER_DELEGATES)
+target_include_directories(engine-mac SYSTEM PRIVATE ${STAND_INS}/Mac/StandIn)
+add_engine_check(engine-linux ${ENGINE_FILES})
+target_compile_definitions(engine-linux PRIVATE PLATFORM_LINUX=1)
+add_engine_check(engine-in-one ${ENGINE_IN_ONE})
+target_compile_definitions(engine-in-one PRIVATE PLATFORM_LINUX=1)

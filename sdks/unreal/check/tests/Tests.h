@@ -15,7 +15,9 @@ void Check(bool bHolds, const char* What, const char* File, int Line, const std:
 int Failures();
 int Checks();
 
-/** A JSON file of the repository. */
+/** A file of the repository. */
+std::string ReadSource(const std::string& Path);
+/** The same as JSON. */
 StreamerPay::Json ReadFile(const std::string& Path);
 /** What an object of such a file has under this name. */
 const StreamerPay::Json& At(const StreamerPay::Json& From, const char* Name);
@@ -35,3 +37,5 @@ void TestStorage();
 void TestConfig();
 void TestLog();
 void TestClient();
+void TestFront();
+void TestDesign();

@@ -71,10 +71,10 @@ public:
 	/** What to type on the activation page, in two groups of four, and where that page is. */
 	std::optional<UserCode> ShownCode() const;
 	EActivation Activation() const;
-	/** Seconds until it asks for a code again. */
+	/** Seconds until it asks for a code again, or tries the refresh token again. */
 	double Wait() const
 	{
-		return Asking.Wait();
+		return Activation() == EActivation::Renews ? Renewing.Wait() : Asking.Wait();
 	}
 
 	/** The player wants to activate the game. */
@@ -138,6 +138,8 @@ private:
 	std::string RenewalKey;
 	/** Whether there is a refresh token that nobody has refused. */
 	bool bRenewable = false;
+	/** The server knows that token, but gives nothing for it now. */
+	EActivation NotNow = EActivation::None;
 	/** Why the server did not take the licence token, though it holds. */
 	std::string Doubt;
 	/** The server has said that this licence is over. The session that is running may finish. */

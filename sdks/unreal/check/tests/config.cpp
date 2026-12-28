@@ -1,6 +1,7 @@
 #include "Fake.h"
 #include "Tests.h"
 
+#include "StreamerPayCore/Net.h"
 #include "Text.h"
 
 #include <functional>
@@ -62,5 +63,16 @@ void TestConfig()
 	{
 		const std::string Said = After(Change, false);
 		Testing::Check(Said.find(Expected) != std::string::npos, Expected, __FILE__, __LINE__, Said);
+	}
+
+	Testing::Begin("Network: an address that somebody gave it, and not one of its own");
+	for (const char* Address : {"192.168.1.20", "10.0.0.7", "100.64.3.2", "2001:db8::1", "fd00::17"})
+	{
+		Testing::Check(IsNetworkAddress(Address), "a network", __FILE__, __LINE__, Address);
+	}
+	for (const char* Address :
+		{"", "127.0.0.1", "169.254.10.20", "::1", "[::1]", "fe80::1", "FEBF::1", "0.0.0.0", "::"})
+	{
+		Testing::Check(!IsNetworkAddress(Address), "no network", __FILE__, __LINE__, Address);
 	}
 }

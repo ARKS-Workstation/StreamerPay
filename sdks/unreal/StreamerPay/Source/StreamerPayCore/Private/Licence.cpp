@@ -105,8 +105,12 @@ EActivation Licence::Activation() const
 	{
 		return EActivation::GetsCode;
 	}
-	// There is a try with the refresh token first: the copy may be back.
-	return !OwnClaims && bRenewable ? EActivation::Renews : LastEnd;
+	// There is a try with the refresh token first: a copy that had ended may be back.
+	if (LeftMs() <= 0 && bRenewable)
+	{
+		return NotNow == EActivation::None ? EActivation::Renews : NotNow;
+	}
+	return LastEnd;
 }
 
 void Licence::Activate()
@@ -368,6 +372,7 @@ Outcome Licence::HearRenewal(const Answer& Said)
 		return Said.bOk ? NobodyAnswered : static_cast<const Outcome&>(Said);
 	}
 	bServersDown = false;
+	NotNow = EActivation::None;
 	// If the device's clock is wrong, even a new token looks old. Once an hour is enough.
 	Renewing.Rest(RenewAgainSeconds);
 	if (Said.bOk)
@@ -398,6 +403,7 @@ Outcome Licence::HearRenewal(const Answer& Said)
 	else
 	{
 		Doubt.clear();
+		NotNow = Said.Code == "licence_suspended" ? EActivation::OnHold : EActivation::Failed;
 	}
 	if (!bRenewable)
 	{

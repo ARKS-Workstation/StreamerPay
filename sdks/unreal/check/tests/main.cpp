@@ -47,11 +47,15 @@ int Checks()
 	return Made;
 }
 
-StreamerPay::Json ReadFile(const std::string& Path)
+std::string ReadSource(const std::string& Path)
 {
 	std::ifstream File(std::string(REPOSITORY) + "/" + Path, std::ios::binary);
-	const std::string Source(std::istreambuf_iterator<char>(File), {});
-	std::optional<StreamerPay::Json> Value = StreamerPay::Json::Read(Source);
+	return std::string(std::istreambuf_iterator<char>(File), {});
+}
+
+StreamerPay::Json ReadFile(const std::string& Path)
+{
+	std::optional<StreamerPay::Json> Value = StreamerPay::Json::Read(ReadSource(Path));
 	if (!Value)
 	{
 		std::printf("%s is no JSON.\n", Path.c_str());
@@ -93,6 +97,8 @@ int main()
 	TestConfig();
 	TestLog();
 	TestClient();
+	TestFront();
+	TestDesign();
 	std::printf("%d of %d checks hold.\n", Testing::Checks() - Testing::Failures(), Testing::Checks());
 	return Testing::Failures() == 0 ? 0 : 1;
 }

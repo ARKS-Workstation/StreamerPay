@@ -4,6 +4,8 @@
 #     sdks/unreal/check/check.sh
 #
 # 1. The core compiles under the limits that Unreal sets, as C++17 and as C++20, with warnings as errors.
+#    The engine layer compiles against small stand-ins for Unreal's types, for Windows, macOS and Linux.
+#    That finds a typing mistake, and proves no more: nobody has seen the plugin in Unreal by that.
 # 2. The core tests hold: every signed TEST vector, the storage, and what the scenarios cannot reach.
 #    They run once as they are, and once with the address and undefined-behaviour sanitizers.
 # 3. The core passes every scenario of `sdks/conformance`, with storage that the system protects and

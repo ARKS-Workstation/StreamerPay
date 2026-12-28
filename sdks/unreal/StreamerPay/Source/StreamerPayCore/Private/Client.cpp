@@ -84,6 +84,7 @@ Screen GameClient::See() const
 	const Licence& Mine = Own->Own;
 	Screen Out;
 	Out.bMayPlay = MayPlay();
+	Out.bLicensed = Mine.MayPlay();
 	Out.bPlays = Own->Play->IsPlaying();
 	Out.bHasNetwork = Own->Device.HasNetwork();
 	if (Mine.Claims())

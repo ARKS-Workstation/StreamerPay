@@ -93,6 +93,8 @@ struct Screen
 	/** Whether the player can play on this device now. Not under an update that they have to install first.
 	 */
 	bool bMayPlay = false;
+	/** Whether the licence alone lets them. If not, `Activation` says where that stands. */
+	bool bLicensed = false;
 	bool bPlays = false;
 	bool bHasNetwork = false;
 	/** The ID and the kind of the licence token that the game goes by. Empty without one. */

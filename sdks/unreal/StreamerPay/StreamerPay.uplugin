@@ -1,0 +1,31 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0.0",
+	"FriendlyName": "StreamerPay",
+	"Description": "Activates the game, keeps its licence, counts playtime, finds updates, reports crashes and shows the badge of a creator copy.",
+	"Category": "Online Platform",
+	"CreatedBy": "StreamerPay",
+	"CreatedByURL": "",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"CanContainContent": false,
+	"IsBetaVersion": false,
+	"IsExperimentalVersion": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "StreamerPayCore",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault",
+			"PlatformAllowList": ["Win64", "Mac", "Linux"]
+		},
+		{
+			"Name": "StreamerPay",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault",
+			"PlatformAllowList": ["Win64", "Mac", "Linux"]
+		}
+	]
+}
