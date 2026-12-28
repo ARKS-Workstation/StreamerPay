@@ -225,6 +225,12 @@ bool FStreamerPayDevice::Load(EStored Name, std::string& Bytes)
 	return bFound;
 }
 
+bool FStreamerPayDevice::Exists(EStored Name)
+{
+	return Name == EStored::Licence && Vault->Exists() ? Vault->HasLicence()
+													   : StreamerPayFiles::Exists(GetPath(Name));
+}
+
 bool FStreamerPayDevice::Save(EStored Name, const std::string& Bytes)
 {
 	if (Name == EStored::Queue)

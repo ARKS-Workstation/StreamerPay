@@ -13,6 +13,8 @@ namespace StreamerPayFiles
 bool Write(const FString& Path, const TArray<uint8>& Bytes);
 /** False if there is no such file, or if it cannot be read. */
 bool Read(const FString& Path, TArray<uint8>& Bytes);
+/** Also true for one that cannot be read. */
+bool Exists(const FString& Path);
 void Remove(const FString& Path);
 
 }

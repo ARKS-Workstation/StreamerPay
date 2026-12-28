@@ -67,6 +67,11 @@ bool FStreamerPayVault::Load(TArray<uint8>& Bytes) const
 	return StreamerPayFiles::Read(Place, Hidden) && Hidden.Num() > 0 && Protect(Hidden, true, Bytes);
 }
 
+bool FStreamerPayVault::HasLicence() const
+{
+	return StreamerPayFiles::Exists(Place);
+}
+
 bool FStreamerPayVault::Save(const TArray<uint8>& Bytes) const
 {
 	TArray<uint8> Hidden;
@@ -149,6 +154,12 @@ bool FStreamerPayVault::Load(TArray<uint8>& Bytes) const
 	return ReadEntry(Place, Bytes) == errSecSuccess;
 }
 
+bool FStreamerPayVault::HasLicence() const
+{
+	TArray<uint8> Bytes;
+	return ReadEntry(Place, Bytes) != errSecItemNotFound;
+}
+
 bool FStreamerPayVault::Save(const TArray<uint8>& Bytes) const
 {
 	const TStreamerPayRef<CFDataRef> Content(CFDataCreate(kCFAllocatorDefault, Bytes.GetData(), Bytes.Num()));
@@ -179,6 +190,11 @@ bool FStreamerPayVault::Try() const
 }
 
 bool FStreamerPayVault::Load(TArray<uint8>&) const
+{
+	return false;
+}
+
+bool FStreamerPayVault::HasLicence() const
 {
 	return false;
 }

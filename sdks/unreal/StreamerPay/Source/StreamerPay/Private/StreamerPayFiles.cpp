@@ -2,6 +2,7 @@
 
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 namespace StreamerPayFiles
 {
@@ -22,6 +23,11 @@ bool Read(const FString& Path, TArray<uint8>& Bytes)
 {
 	return FFileHelper::LoadFileToArray(Bytes, *Path, FILEREAD_Silent) ||
 		   FFileHelper::LoadFileToArray(Bytes, *GetFreshPath(Path), FILEREAD_Silent);
+}
+
+bool Exists(const FString& Path)
+{
+	return FPaths::FileExists(Path) || FPaths::FileExists(GetFreshPath(Path));
 }
 
 void Remove(const FString& Path)

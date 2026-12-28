@@ -78,6 +78,8 @@ public:
 
 	/** What was saved under this name. False if there is nothing, or if it cannot be read. */
 	virtual bool Load(EStored Name, std::string& Bytes) = 0;
+	/** Whether something is saved under this name, also if `Load` cannot read it now. */
+	virtual bool Exists(EStored Name) = 0;
 	/** Saves all of it or, if the device dies meanwhile, nothing: what was there before stays. */
 	virtual bool Save(EStored Name, const std::string& Bytes) = 0;
 	virtual void Forget(EStored Name) = 0;

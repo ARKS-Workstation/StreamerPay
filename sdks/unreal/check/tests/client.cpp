@@ -247,6 +247,44 @@ void TestLicences()
 			   !Horror.Client->MayPlay());
 	}
 
+	for (const bool bProtects : {true, false})
+	{
+		Testing::Begin("Licence: a file that cannot be read for a moment is not taken for none");
+		Game Horror;
+		Horror.Device.bProtects = bProtects;
+		Horror.Activate();
+		const auto Before = Horror.Device.Files;
+		Horror.Device.Pass(25 * 3600);
+		Horror.Device.bCanLoad = false;
+		Horror.Update();
+		EXPECT(
+			Horror.Device.Files[EStored::Licence] == Before.at(EStored::Licence) && Horror.Client->MayPlay());
+		EXPECT(Horror.Device.Waits("/token/refresh"));
+		Horror.Device.bCanLoad = true;
+		Horror.Device.Drop();
+		Horror.Client->Quit();
+		Horror.Launch();
+		EXPECT(Horror.Client->MayPlay());
+
+		Testing::Begin("Licence: one that cannot be read at the start stays, until there is a new one");
+		Horror.Client->Quit();
+		Horror.Device.Waiting.clear();
+		Horror.Device.bCanLoad = false;
+		Horror.Launch();
+		EXPECT(!Horror.Client->MayPlay());
+		Horror.ShowCode();
+		EXPECT(Horror.Client->See().Code &&
+			   Horror.Device.Files[EStored::Licence] == Before.at(EStored::Licence));
+		Horror.Device.Answer(
+			"/v1/game/token", 200, FakeServer::Tokens(Horror.Device.Clock, Horror.InstallId()));
+		Horror.Update();
+		EXPECT(
+			Horror.Client->MayPlay() && Horror.Device.Files[EStored::Licence] != Before.at(EStored::Licence));
+		Horror.Device.bCanLoad = true;
+		Horror.Launch();
+		EXPECT(Horror.Client->MayPlay());
+	}
+
 	Testing::Begin("Licence: no token is in an address or in the queue");
 	{
 		Game Horror;

@@ -116,6 +116,10 @@ public:
 		Bytes.assign(std::istreambuf_iterator<char>(File), {});
 		return File.good() || File.eof();
 	}
+	bool Exists(StreamerPay::EStored Name) override
+	{
+		return std::filesystem::exists(PathOf(Name));
+	}
 	bool Save(StreamerPay::EStored Name, const std::string& Bytes) override
 	{
 		const std::filesystem::path Fresh = PathOf(Name).concat(".new");

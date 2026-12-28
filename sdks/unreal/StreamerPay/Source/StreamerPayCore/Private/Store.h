@@ -125,10 +125,14 @@ public:
 
 private:
 	void SaveLicence(const LicenceFile& File);
+	/** There is one, and the device does not get at it. It may be held by another program for a moment. */
+	bool IsUnreadable();
 
 	Engine& Device;
 	/** For a device that cannot save: what it would have on its disk. */
 	std::optional<LicenceFile> Unsaved;
+	/** What was read or saved last, for as long as the file cannot be read. */
+	std::optional<LicenceFile> LastRead;
 };
 
 }

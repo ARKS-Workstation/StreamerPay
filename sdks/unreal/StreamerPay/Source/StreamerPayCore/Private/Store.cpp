@@ -266,7 +266,12 @@ LicenceFile Store::ReadLicence()
 	}
 	if (Found)
 	{
+		LastRead = Found;
 		return *Found;
+	}
+	if (LastRead && IsUnreadable())
+	{
+		return *LastRead;
 	}
 	// The licence is lost, but this is the same install as before, if it still knows its ID.
 	LicenceFile Fresh;
@@ -275,8 +280,23 @@ LicenceFile Store::ReadLicence()
 	return Fresh;
 }
 
+bool Store::IsUnreadable()
+{
+	std::string Bytes;
+	const auto Fails = [this, &Bytes](EStored Name)
+	{ return Device.Exists(Name) && !Device.Load(Name, Bytes); };
+	return Fails(EStored::Licence) || (!Device.ProtectsLicence() && Fails(EStored::Install));
+}
+
 void Store::SaveLicence(const LicenceFile& File)
 {
+	// Never put an empty licence over one that nobody could read. A new licence may take its place: whoever
+	// has moved to another computer has one that will never be readable there.
+	if (File.LicenceToken.empty() && IsUnreadable())
+	{
+		Unsaved = File;
+		return;
+	}
 	std::optional<std::string> Bytes = WriteLicence(File).Write();
 	bool bSaved = true;
 	if (!Device.ProtectsLicence())
@@ -290,6 +310,7 @@ void Store::SaveLicence(const LicenceFile& File)
 	}
 	bSaved = Bytes && bSaved && Device.Save(EStored::Licence, *Bytes);
 	Unsaved = bSaved ? std::nullopt : std::optional<LicenceFile>(File);
+	LastRead = File;
 }
 
 }

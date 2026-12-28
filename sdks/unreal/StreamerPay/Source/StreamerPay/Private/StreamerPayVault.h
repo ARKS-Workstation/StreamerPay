@@ -19,6 +19,8 @@ public:
 		return bExists;
 	}
 	bool Load(TArray<uint8>& Bytes) const;
+	/** Whether there is a licence in it, also if the system does not give it out now. */
+	bool HasLicence() const;
 	bool Save(const TArray<uint8>& Bytes) const;
 	void Forget() const;
 

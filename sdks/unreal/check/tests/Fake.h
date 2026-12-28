@@ -28,6 +28,8 @@ public:
 	bool bNetwork = true;
 	bool bProtects = true;
 	bool bCanSave = true;
+	/** Another program holds the files, or the system does not unlock them. */
+	bool bCanLoad = true;
 	std::string Name = "Maya's PC";
 	std::string Log;
 	std::vector<std::string> Opened;
@@ -68,9 +70,13 @@ public:
 	}
 	bool Load(StreamerPay::EStored Which, std::string& Bytes) override
 	{
-		const auto Found = Files.find(Which);
+		const auto Found = bCanLoad ? Files.find(Which) : Files.end();
 		Bytes = Found == Files.end() ? "" : Found->second;
 		return Found != Files.end();
+	}
+	bool Exists(StreamerPay::EStored Which) override
+	{
+		return Files.count(Which) > 0;
 	}
 	bool Save(StreamerPay::EStored Which, const std::string& Bytes) override
 	{

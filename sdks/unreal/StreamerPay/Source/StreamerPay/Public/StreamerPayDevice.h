@@ -31,6 +31,7 @@ public:
 	virtual void Send(const StreamerPay::HttpRequest& Request,
 		std::function<void(const StreamerPay::HttpAnswer&)> Done) override;
 	virtual bool Load(StreamerPay::EStored Name, std::string& Bytes) override;
+	virtual bool Exists(StreamerPay::EStored Name) override;
 	virtual bool Save(StreamerPay::EStored Name, const std::string& Bytes) override;
 	virtual void Forget(StreamerPay::EStored Name) override;
 	virtual bool ProtectsLicence() const override;
