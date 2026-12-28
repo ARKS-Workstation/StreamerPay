@@ -215,6 +215,14 @@ export function payoutRoutes(getDeps: () => PayoutDeps = webPayoutDeps) {
           const says = `The money of ${names} is on hold by now, and the file would pay it. Take them out of the batch, or end the hold.`;
           return errorResponse(request, 409, 'on_hold', says);
         }
+        if ('takenBack' in file) {
+          const names = file.takenBack.slice(0, 5).join(', ');
+          const what = file.left
+            ? 'Mark their transfer as failed, since it was not sent.'
+            : 'Take them out of the batch.';
+          const says = `A founder took back sales of ${names}, and the file would still pay them. ${what}`;
+          return errorResponse(request, 409, 'taken_back', says);
+        }
         if ('failedDetails' in file) {
           const names = file.failedDetails.slice(0, 5).join(', ');
           const says = `The bank details of ${names} didn’t work before, and the file would pay to them. Take them out of the batch.`;

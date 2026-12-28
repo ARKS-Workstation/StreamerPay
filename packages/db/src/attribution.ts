@@ -2,6 +2,7 @@ import { OWN_PURCHASE, TYPED_FAR } from '@sp/config';
 import type postgres from 'postgres';
 
 import { accountsOfCreators } from './accounts';
+import { ofItsOwner } from './codes';
 import type { ATTRIBUTION_REASONS, ATTRIBUTIONS } from './schema/commerce';
 
 /** Whose sale a paid order is (plan 6.2). */
@@ -23,8 +24,9 @@ const SIGNS = ['account', 'card', 'device', 'ip'] as const satisfies Attribution
  * anything, or was until shortly before: nothing can tell later (`fraud-flags.ts`). YouTube says for
  * certain only that a channel is live, and not since when it is not.
  *
- * In the caller's transaction, which holds the order. It is paid, and nobody has decided yet: since
- * the payment, its code cannot have gone to another streamer (0007).
+ * In the caller's transaction, which holds the order. It is paid, and nobody has decided yet: since we
+ * know of the payment, its code cannot have gone to another streamer (0007). Before that it can have, if
+ * Stripe's word came late, and then the order is nobody's sale: it counts as one without a code.
  */
 export async function attributeOrder(
   tx: postgres.TransactionSql,
@@ -54,7 +56,7 @@ export async function attributeOrder(
       ${seen('device', tx`s.value_hash = o.device_id`)} AS device,
       ${seen('ip', tx`s.value_hash = ANY (array_prepend(o.ip_hmac, o.ip_hmac_earlier))`)} AS ip
     FROM orders o
-    LEFT JOIN creator_codes k ON k.id = o.creator_code_id
+    LEFT JOIN creator_codes k ON k.id = o.creator_code_id AND ${ofItsOwner(tx)}
     LEFT JOIN creators c ON c.id = k.creator_id
     WHERE o.id = ${orderId} AND o.paid_at IS NOT NULL
   `;

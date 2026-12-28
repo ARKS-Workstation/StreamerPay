@@ -12,7 +12,7 @@ import {
   type MoneyByState,
 } from './balances';
 import { ofItsOwner } from './codes';
-import { creditedSales, type LedgerGroupKind } from './ledger';
+import { creditedSales, enteredAnew, type LedgerGroupKind } from './ledger';
 
 /**
  * What a streamer may see of their money (plan 9.4, 12.6; Creator Terms 13): the one place that
@@ -139,8 +139,11 @@ export async function creatorLedgerFigures(
   return { pendingCents, salesCount: await creditedSales(sql, creatorId) };
 }
 
-/** What wrote a line of the sale list: the sale itself, its launch boost, or what became of them. */
-export type SaleRowKind = Exclude<LedgerGroupKind, 'void' | 'cost'>;
+/**
+ * What wrote a line of the sale list: the sale itself, its launch boost, or what became of them. One that
+ * was `entered_anew` cancels a reversal which another row has again: nothing happened to the sale by it.
+ */
+export type SaleRowKind = Exclude<LedgerGroupKind, 'void' | 'cost'> | 'entered_anew';
 
 /**
  * What takes back what a sale brought: a refund, a dispute, that it was their own purchase, or a founder
@@ -162,9 +165,11 @@ export interface SaleRow {
   takenBackBy: TakenBackBy | null;
   /**
    * Of a sale that they had been paid for: what gave back what was taken off again. This is one of
-   * the two rows of that, which come to nothing, and the sale stands. Null for any other row.
+   * the two rows of that, which come to nothing. Null for any other row.
    */
   givenBackBy: GivenBackBy | null;
+  /** Of those two rows: the sale was taken back once more since, so it does not stand after all. */
+  takenAgain: boolean;
   game: { slug: string; title: string };
   /** When the sale was paid, and of any other row when it was written. */
   at: Date;
@@ -210,7 +215,7 @@ export async function saleRows(
     })[]
   >`
     WITH ${lines}
-    SELECT posted.kind,
+    SELECT CASE WHEN ${enteredAnew(sql, 'posted')} THEN 'entered_anew' ELSE posted.kind END AS kind,
       CASE WHEN coalesce(above.line, back.line, l.line) = 'boost' THEN 'boost' ELSE 'sale' END AS about,
       jsonb_build_object('slug', g.slug, 'title', g.title) AS game,
       CASE WHEN l.line = 'commission' THEN o.paid_at ELSE l.created_at END AS at,
@@ -218,6 +223,8 @@ export async function saleRows(
       CASE WHEN l.id = l.root_id AND root.reverses_entry_id IS NULL THEN ended.kind END
         AS "takenBackBy",
       CASE WHEN root.reverses_entry_id IS NOT NULL THEN ended.kind END AS "givenBackBy",
+      ended.kind IS NOT NULL AND root.reverses_entry_id IS NOT NULL
+        AND ledger_line_remaining(root.reverses_entry_id) = 0 AS "takenAgain",
       root.available_at AS "clearsAt",
       (o.snapshot ->> 'refund_window_days')::int AS "windowDays",
       l.held_for AS reason, l.held_since AS since,

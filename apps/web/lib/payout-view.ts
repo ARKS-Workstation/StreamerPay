@@ -152,6 +152,12 @@ function flagsOf(payout: BatchPayout): PayoutFlag[] {
   const { heldFor, openItems, account, sentBeforeCents, sentBackCents, olderDetails } = payout;
   const flags: [says: string, serious: boolean, holds: boolean][] = [
     [`${formatMoney(sentBeforeCents)} of it went to the bank before`, true, sentBeforeCents !== 0n],
+    [
+      // One whose transfer has left may be at our bank, so there is nothing to press.
+      `${payout.leftAt ? 'A' : 'Take out: a'} founder took back sales in it since`,
+      true,
+      payout.takenBack,
+    ],
     ['These bank details didn’t work before', true, payout.failedDetails],
     [heldFor ? `On hold by now: ${HELD_FOR[heldFor]}` : '', true, heldFor !== null],
     [

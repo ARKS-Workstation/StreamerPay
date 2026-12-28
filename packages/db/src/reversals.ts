@@ -182,9 +182,9 @@ export async function shareAnew(
   `;
   const boosted = credited ? BigInt(boost?.cents ?? 0) : 0n;
   const reversals = lines.length;
+  const kept = await borneShare(tx, orderId);
   for (const { sourceIndex, ...share } of shared.lines) {
-    const kept = share.line === 'referral' ? await keptShare(tx, orderId, share.accountId) : null;
-    if (kept) {
+    if (kept && share.line === 'referral' && share.accountId === kept.inviterId) {
       lines.push({ ...negationOf(kept, now), line: 'referrer_absorbed' });
       continue;
     }
@@ -208,21 +208,24 @@ export async function shareAnew(
   return true;
 }
 
-/** What the company bears of a share in an order that this inviter was paid and kept; null for none. */
-async function keptShare(
-  tx: postgres.TransactionSql,
-  orderId: string,
-  inviterId: string | undefined,
-): Promise<Omit<Standing, 'kind' | 'line'> | null> {
-  const [kept] = await tx<Omit<Standing, 'kind' | 'line'>[]>`
+/** A line with which the company bears an inviter's share in an order, or what is left of it. */
+interface Borne extends Omit<Standing, 'kind' | 'line'> {
+  groupId: string;
+  shareId: string;
+  inviterId: string;
+}
+
+/** What the company bears of an inviter's share in an order; null for nothing. */
+async function borneShare(tx: postgres.TransactionSql, orderId: string): Promise<Borne | null> {
+  const [borne] = await tx<Borne[]>`
     SELECT borne.id, borne.account_type AS "accountType", borne.account_id AS "accountId",
-      ledger_line_remaining(borne.id) AS cents, borne.available_at AS "availableAt"
+      ledger_line_remaining(borne.id) AS cents, borne.available_at AS "availableAt",
+      borne.entry_group_id AS "groupId", share.id AS "shareId", share.account_id AS "inviterId"
     FROM ledger_entries share JOIN ledger_entries borne ON borne.reverses_entry_id = share.id
     WHERE share.order_id = ${orderId} AND share.line = 'referral'
-      AND share.account_id = ${inviterId ?? null}
       AND borne.line = 'referrer_absorbed' AND ledger_line_remaining(borne.id) <> 0
   `;
-  return kept ?? null;
+  return borne ?? null;
 }
 
 /**
@@ -279,16 +282,7 @@ export async function moveVoidedShare(
   now: Date,
 ): Promise<boolean> {
   const share = (await standingLines(tx, orderId)).find(({ line }) => line === 'referral');
-  if (!share || (await wasPaid(tx, share.id))) return false;
-  const [sale] = await tx<{ recruit: string }[]>`
-    SELECT s.account_id AS recruit
-    FROM ledger_entries e JOIN ledger_entries s ON s.id = e.source_entry_id WHERE e.id = ${share.id}
-  `;
-  const recruit = sale?.recruit ?? '';
-  // A founder may be voiding it at this moment, under the same lock.
-  await tx`SELECT pg_advisory_xact_lock(hashtextextended('referral:' || ${recruit}::text, 0))`;
-  const [voided] = await tx`SELECT 1 FROM referral_voids WHERE referred_creator_id = ${recruit}`;
-  if (!voided) return false;
+  if (!share || (await wasPaid(tx, share.id)) || !(await isVoided(tx, share.id))) return false;
   await insertEntryGroup(tx, {
     key: `void:${orderId}`,
     kind: 'void',
@@ -304,12 +298,66 @@ export async function moveVoidedShare(
   return true;
 }
 
+/** Whether a founder has voided the invitation that a share comes from. Till we end, nobody else does. */
+async function isVoided(tx: postgres.TransactionSql, shareId: string): Promise<boolean> {
+  const [sale] = await tx<{ recruit: string }[]>`
+    SELECT s.account_id AS recruit
+    FROM ledger_entries e JOIN ledger_entries s ON s.id = e.source_entry_id WHERE e.id = ${shareId}
+  `;
+  const recruit = sale?.recruit ?? '';
+  // A founder may be voiding it at this moment, under the same lock.
+  await tx`SELECT pg_advisory_xact_lock(hashtextextended('referral:' || ${recruit}::text, 0))`;
+  const [voided] = await tx`SELECT 1 FROM referral_voids WHERE referred_creator_id = ${recruit}`;
+  return voided !== undefined;
+}
+
+/**
+ * Takes a share from an inviter whose invitation a founder has voided, though the company bears it: its
+ * sale was taken back while the payout with it was at the bank, and that payout came back since. So the
+ * share is on their account, not paid, and nothing is left of its line for `moveVoidedShare`. It is not
+ * theirs any more (36.24), and the company gets back what it bore.
+ *
+ * A sale whose money went back is entered anew for that. What a founder or a check took back stays so, and
+ * the void has both lines (0290). In the caller's transaction, which holds the order. False when there is
+ * nothing to do.
+ */
+export async function takeBorneShare(
+  tx: postgres.TransactionSql,
+  orderId: string,
+  now: Date,
+): Promise<boolean> {
+  const borne = await borneShare(tx, orderId);
+  if (!borne || (await wasPaid(tx, borne.shareId)) || !(await isVoided(tx, borne.shareId))) {
+    return false;
+  }
+  const taken = await takenBack(tx, orderId);
+  if (taken?.groupId === borne.groupId) {
+    await enterAnew(tx, orderId, taken, now);
+    return true;
+  }
+  const given = { ...negationOf(borne, now), line: 'referrer_absorbed' } as const;
+  const { shareId: reversesEntryId, inviterId: accountId, availableAt } = borne;
+  await insertEntryGroup(tx, {
+    key: `void:${orderId}`,
+    kind: 'void',
+    orderId,
+    lines: [
+      given,
+      {
+        ...{ accountType: 'creator', accountId, line: 'void_transfer', reversesEntryId },
+        ...{ amountCents: -given.amountCents, availableAt: later(availableAt, now) },
+      },
+    ],
+  });
+  return true;
+}
+
 /**
  * An inviter was paid their share of a sale after all, though the books said that the payout with it had
- * failed (`markPayoutArrived`). If the sale was refunded or disputed meanwhile, the share was taken from
- * them. It is theirs to keep, and the company bears it (T23, P4): so the sale is put back and taken back
- * once more, as it would have been. In the caller's transaction, which holds the order. False when there
- * is nothing to do.
+ * failed (`markPayoutArrived`). If the sale was refunded or disputed after the bank's file was made, the
+ * share was taken from them. It is theirs to keep, and the company bears it (T23, P4; Creator Terms 36.26):
+ * so the sale is entered anew. One that was taken back before that was not paid yet, and stays theirs to
+ * bear. In the caller's transaction, which holds the order. False when there is nothing to do.
  */
 export async function bearPaidShare(
   tx: postgres.TransactionSql,
@@ -318,14 +366,33 @@ export async function bearPaidShare(
 ): Promise<boolean> {
   const taken = await takenBack(tx, orderId);
   if (!taken) return false;
-  const [share] = await tx<{ id: string }[]>`
-    SELECT reverses_entry_id AS id FROM ledger_entries
-    WHERE entry_group_id = ${taken.groupId} AND line = 'referral_reversal' AND amount_cents <> 0
+  // `takeBack` dates the card fee by the clock that the file goes by, and `created_at` is the database's.
+  const [share] = await tx`
+    SELECT 1 FROM ledger_entries line
+    JOIN ledger_entries fee ON fee.entry_group_id = line.entry_group_id AND fee.line = 'unreturned_fee'
+    JOIN payout_items i ON i.ledger_entry_id = line.reverses_entry_id AND i.released_at IS NULL
+    JOIN payouts p ON p.id = i.payout_id AND p.status IN ('exported', 'paid')
+    WHERE line.entry_group_id = ${taken.groupId} AND line.line = 'referral_reversal'
+      AND line.amount_cents <> 0 AND fee.available_at >= p.exported_at
   `;
-  if (!share || !(await wasPaid(tx, share.id))) return false;
+  if (!share) return false;
+  await enterAnew(tx, orderId, taken, now);
+  return true;
+}
+
+/**
+ * Puts a sale back and takes it back again at once, with its money where it was: each of its lines falls to
+ * whoever has to bear it by now. No refund failed and no dispute was won, and whoever reads of it is told
+ * neither (`enteredAnew`).
+ */
+async function enterAnew(
+  tx: postgres.TransactionSql,
+  orderId: string,
+  taken: Cause & { groupId: string },
+  now: Date,
+): Promise<void> {
   await putBack(tx, orderId, taken, now);
   await followMoneyBack(tx, orderId, now);
-  return true;
 }
 
 /** What is left of an order's sale and all that was posted on top of it, in the order it came. */

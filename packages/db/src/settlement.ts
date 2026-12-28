@@ -4,7 +4,7 @@ import type postgres from 'postgres';
 import { attributeOrder, type Attribution } from './attribution';
 import { postDisputeFees } from './disputes';
 import { openQueueItem } from './founder-queue';
-import { placeHold, releaseHold } from './holds';
+import { placeHold, probablyStolen, releaseHold } from './holds';
 import { syncWithFacts, type PaymentDeps, type PaymentOutcome } from './payments';
 import { saleMoney, type SaleMoney } from './refunds';
 import { alertsAreOff } from './refund-rate';
@@ -171,26 +171,6 @@ async function followPart(
   return changed ? state === 'part' || state === 'leaving' : null;
 }
 
-/**
- * Of `orders o`: a card network said that its card was probably stolen, and nobody has said since that
- * it was not. That is the bank, when it decides a dispute for us, or a founder, who let the sale go or
- * decided whose it is.
- */
-export const probablyStolen = (sql: postgres.Sql | postgres.TransactionSql) => sql`(
-  o.fraud_warned_at IS NOT NULL
-  AND NOT EXISTS (
-    SELECT FROM disputes d
-    WHERE d.order_id = o.id AND d.second_payment_id IS NULL AND d.status = 'won'
-  )
-  AND NOT EXISTS (
-    SELECT FROM hold_events h
-    WHERE h.order_id = o.id AND h.creator_id IS NULL AND h.reason = 'fraud_review'
-      AND h.action = 'release' AND starts_with(h.actor, 'founder:')
-      AND h.created_at >= o.fraud_warned_at
-  )
-  AND NOT EXISTS (SELECT FROM order_corrections c WHERE c.order_id = o.id)
-)`;
-
 /** Who holds what a sale earns that was probably paid with a stolen card. */
 const SETTLEMENT = 'system:settlement';
 
@@ -200,6 +180,9 @@ const SETTLEMENT = 'system:settlement';
  * earns is held, and a flag in the queue has the founders take the sale back or let it go (Creator Terms
  * 8.6, 27.2). It ends by itself once the money goes back after all, or the bank decides a dispute about
  * it for us.
+ *
+ * A founder may hold the sale already, to look into its streamer. It has a flag of its own all the same,
+ * once for each warning, and their hold stays theirs to end.
  */
 async function followWarning(
   tx: postgres.TransactionSql,
@@ -207,8 +190,12 @@ async function followWarning(
   state: SaleMoney['state'],
   now: Date,
 ): Promise<void> {
-  const [sale] = await tx<{ stolen: boolean; heldBy: string | null }[]>`
-    SELECT ${probablyStolen(tx)} AS stolen, (
+  const [sale] = await tx<{ stolen: boolean; heldBy: string | null; asked: boolean }[]>`
+    SELECT ${probablyStolen(tx)} AS stolen, EXISTS (
+      SELECT FROM founder_queue_items q
+      WHERE q.kind = 'fraud_flag' AND q.subject = 'order:' || o.id::text
+        AND q.created_at >= o.fraud_warned_at
+    ) AS asked, (
       SELECT CASE action WHEN 'place' THEN actor END FROM hold_events h
       WHERE h.order_id = o.id AND h.creator_id IS NULL AND h.reason = 'fraud_review'
       ORDER BY h.created_at DESC, h.id DESC LIMIT 1
@@ -217,7 +204,7 @@ async function followWarning(
   `;
   if (!sale) return;
   const hold = { reason: 'fraud_review', actor: SETTLEMENT, now } as const;
-  if (sale.stolen && state === 'here' && sale.heldBy === null) {
+  if (sale.stolen && state === 'here' && (sale.heldBy === null || !sale.asked)) {
     // The flag before the hold, as whoever decides about it takes them.
     await openQueueItem(tx, {
       ...{ kind: 'fraud_flag', subject: `order:${orderId}`, now },
@@ -228,7 +215,11 @@ async function followWarning(
           {
             label: 'What it earns',
             value: {
-              text: 'Is on hold. Take the sale back on the page of the streamer’s sales, or release it if the card was the buyer’s own.',
+              text: `Is on hold. Take the sale back on the page of the streamer’s sales, or release it if the card was the buyer’s own.${
+                sale.heldBy === null
+                  ? ''
+                  : ' If a flag about its streamer is open, it then waits for that one.'
+              }`,
             },
           },
         ],

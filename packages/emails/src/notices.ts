@@ -323,6 +323,8 @@ export interface PayoutFailed {
   held: 'all' | 'some' | null;
   /** A closed account has no dashboard to enter anything in. */
   closed: boolean;
+  /** Sales of theirs in it were refunded or taken back since, so not all of it is in their balance again. */
+  less: boolean;
   /** The day on which the next batch is prepared. */
   next: Date;
   origin: string;
@@ -351,19 +353,19 @@ function detailsFirst({ details, closed }: PayoutFailed): string | null {
 
 /** When the money goes out again. No day is promised while something is in the way (27.4). */
 function paidAgain(payout: PayoutFailed): string | null {
-  const { details, held } = payout;
+  const { details, held, less } = payout;
   if (details === 'blocked') return null;
   const next = noticeDay(payout.next);
   if (held === 'all') {
-    return 'Your payouts are on hold at the moment. This one goes out with the first monthly batch after the hold has ended.';
+    return `Your payouts are on hold at the moment. ${less ? 'What’s left of this one' : 'This one'} goes out with the first monthly batch after the hold has ended.`;
   }
   const rest =
     held === 'some'
       ? ' Some of the sales in it are on hold at the moment. They follow once that has ended.'
       : '';
   return details === null
-    ? `There’s nothing you need to do. Your payout goes out with the next monthly batch, which we prepare on ${next}.${rest}`
-    : `New details wait ${NOTICE_DAYS.bankChange} days before we use them. We prepare the next monthly batch on ${next}. If your details are ready by then, your payout goes out with it, and otherwise with the batch after that.${rest}`;
+    ? `There’s nothing you need to do. ${less ? 'What’s left' : 'Your payout'} goes out with the next monthly batch, which we prepare on ${next}.${rest}`
+    : `New details wait ${NOTICE_DAYS.bankChange} days before we use them. We prepare the next monthly batch on ${next}. If your details are ready by then, ${less ? 'what’s left' : 'your payout'} goes out with it, and otherwise with the batch after that.${rest}`;
 }
 
 const payoutMonth = (period: string) => monthFormat.format(new Date(`${period}T00:00:00Z`));
@@ -380,7 +382,9 @@ export function payoutFailedNotice(payout: PayoutFailed): Notice<'payout'> {
       returned
         ? `The bank couldn’t deliver your ${month} payout, so the money came back to us. What the bank told us: ${reason}`
         : `We didn’t send your ${month} payout. Here’s why: ${reason}`,
-      'The money is in your balance again. You lose nothing by this, and any fee our bank charges for it is ours to pay.',
+      payout.less
+        ? 'The money is in your balance again, less the sales that were refunded or taken back since. Any fee our bank charges for it is ours to pay.'
+        : 'The money is in your balance again. You lose nothing by this, and any fee our bank charges for it is ours to pay.',
       [detailsFirst(payout), paidAgain(payout)].filter(Boolean).join(' '),
       objection(payout.origin),
     ],

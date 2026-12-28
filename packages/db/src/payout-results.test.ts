@@ -375,6 +375,7 @@ describe('what became of the transfers (plan 7.2 step 5, 7.3)', () => {
       expect(await told(maya)).toEqual({
         ...{ period: '2027-03-01', failure: 'returned', reason: 'The account is closed.' },
         ...{ next: '2027-04-01T00:00:00.000Z', details: 'needed', held: null, closed: false },
+        less: false,
       });
       expect(await emails(maya)).toMatchObject([{ template: 'account.notice' }]);
       expect(await notices(erik)).toHaveLength(0);
@@ -579,6 +580,37 @@ describe('what became of the transfers (plan 7.2 step 5, 7.3)', () => {
       await app.begin((tx) => placeHold(tx, { orderId: sale?.orderId ?? '' }, change));
       await fail(batchId, noa, 'not_sent');
       expect(await told(noa)).toMatchObject({ details: null, held: 'some' });
+    });
+
+    it('says whether sales in it went back meanwhile, and of whom they invited nothing', async () => {
+      const [maya, bo] = [await ready(), await ready()];
+      const recruit = await book.streamer(bo);
+      const theirs = await book.sale(recruit, 40);
+      await book.checked(recruit, 'passed');
+      const batchId = await batchOf(MARCH);
+      await book.refund(maya.sales[0] ?? { orderId: '' });
+      await book.refund(theirs);
+      await fail(batchId, maya, 'not_sent');
+      expect(await money(maya)).toMatchObject({ clearedCents: 0n, reservedCents: 2000n });
+      expect(await told(maya)).toMatchObject({ less: true });
+      // Only one of those they invited has sales, so this would tell of that streamer's (36.18).
+      await fail(batchId, bo, 'not_sent');
+      expect(await told(bo)).toMatchObject({ less: false });
+    });
+
+    it('nor calls it less when a refund that it took off did not go through after all', async () => {
+      const maya = await ready(2000n);
+      await pay(await batchOf(MARCH));
+      const [sold] = maya.sales;
+      if (!sold) throw new Error('nothing sold');
+      const taken = await book.refund(sold);
+      for (let i = 0; i < 4; i += 1) await book.sale(maya, 14, { cents: 2000n });
+      const april = await batchOf(new Date('2027-04-01T06:00:00Z'));
+      expect((await payoutOf(april, maya)).amountCents).toBe(6000n);
+      await book.refundFailed(sold, taken);
+      await fail(april, maya, 'not_sent');
+      expect((await money(maya)).clearedCents).toBe(8000n);
+      expect(await told(maya)).toMatchObject({ less: false });
     });
 
     it('reaches somebody whose account is closed while we have their address', async () => {
@@ -798,6 +830,42 @@ describe('what became of the transfers (plan 7.2 step 5, 7.3)', () => {
       expect(await told(maya)).toMatchObject({ detailsWork: false });
       expect(await money(maya)).toMatchObject({ paidCents: 6000n, clearedCents: 6000n });
     });
+
+    it.each([
+      ['the older one', 'march', 'april', 2027],
+      ['the newer one', 'april', 'march', 2028],
+    ] as const)(
+      'asks for none any more once two of them did arrive, and %s was found first',
+      async (_, first, second, year) => {
+        const on = (day: string) => new Date(`${year}-${day}T06:00:00Z`);
+        const maya = await book.streamer();
+        await seedPayee(db.sql, keys, maya.creatorId);
+        /** Three sales that have cleared by a day, and are old enough for a first payout. */
+        const sell = async (day: Date) => {
+          const ago = (MARCH.getTime() - day.getTime()) / DAY;
+          for (const paid of [40, 41, 42]) await book.sale(maya, ago + paid, { cents: 2000n });
+        };
+        await sell(on('03-01'));
+        const march = await batchOf(on('03-01'));
+        await pay(march);
+        await sell(on('04-03'));
+        const batches = { march, april: await batchOf(on('04-03')) };
+        // Both went to the same details, and both are marked as sent back, the older one first.
+        now = on('04-04');
+        await fail(batches.march, maya, 'returned');
+        now = on('04-05');
+        await fail(batches.april, maya, 'returned');
+
+        now = on('04-06');
+        expect(await arrive(batches[first], maya)).toBe('marked');
+        expect(await asksForDetails(maya)).toEqual([true]);
+        expect(await told(maya)).toMatchObject({ detailsWork: false });
+        now = on('04-07');
+        expect(await arrive(batches[second], maya)).toBe('marked');
+        expect(await asksForDetails(maya)).toEqual([false]);
+        expect(await told(maya)).toMatchObject({ detailsWork: true });
+      },
+    );
   });
 
   // AT-14, by way of a batch as the founders make it.

@@ -5,7 +5,7 @@ import { payoutPeriod } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { withAudit, writeAudit } from './audit';
-import { acceptFewBuyers, mayGoByHand, payableLines, type HeldReason } from './balances';
+import { acceptFewBuyers, isShare, mayGoByHand, payableLines, type HeldReason } from './balances';
 import type { TransactionalQueue } from './messages';
 import { matchIsOpen, openMatches, PAYEE_HOLDS } from './payee-record';
 import { BUYERS_BY_HAND } from './schema/ledger';
@@ -229,6 +229,26 @@ export const standingHolds = (sql: Sql, { draft = false }: { draft?: boolean } =
 export const detailsFailed = (sql: Sql) => sql`(
   p.status IN ('included', 'exported') AND EXISTS (
     SELECT FROM payout_profiles d WHERE d.id = p.payout_profile_id AND d.needs_update_at IS NOT NULL
+  )
+)`;
+
+/**
+ * Of a payout `p` that was approved: it pays its streamer for a sale that a founder has taken back since,
+ * as fraud or as their own purchase (Creator Terms 27.10, 27.13). The hold on that sale ended with it, and
+ * the money stays with us all the same. What a payout pays is fixed, so it leaves the batch as a whole, and
+ * the next one pays what is left.
+ *
+ * A refund stops nothing, nor does an own purchase that software alone found: both come off the next
+ * payout (12.1, 12.3). So does the share of whoever invited them, who has no part in it.
+ */
+export const paysTakenBack = (sql: Sql) => sql`(
+  p.status IN ('included', 'exported') AND EXISTS (
+    SELECT FROM payout_items i
+    JOIN ledger_entries e ON e.id = i.ledger_entry_id AND NOT ${isShare(sql, 'e')}
+    JOIN orders o ON o.id = e.order_id AND o.attribution <> 'credited'
+    WHERE i.payout_id = p.id AND EXISTS (SELECT FROM order_corrections c WHERE c.order_id = o.id)
+    -- One that was paid out before, and that this payout takes off, is as it should be.
+    GROUP BY o.id HAVING sum(e.amount_cents) > 0
   )
 )`;
 
@@ -481,6 +501,8 @@ export interface BatchPayout {
   olderDetails: boolean;
   /** These details did not work since, so it cannot go to them (`detailsFailed`). */
   failedDetails: boolean;
+  /** A founder took back sales in it after the approval, so it cannot go as it is (`paysTakenBack`). */
+  takenBack: boolean;
   /** A closed account gets one last payout (30.5), a suspended one what it honestly earned (27.10). */
   account: 'active' | 'paused' | 'suspended' | 'closed';
   /** Why it, or a sale in it, is on hold by now, though it was drafted before. */
@@ -590,7 +612,10 @@ export async function payoutBatch(
       b.status <> 'draft' AND EXISTS (
         SELECT FROM payout_profiles n WHERE n.creator_id = c.id AND n.version > d.version
       ) AS "olderDetails",
-      ${detailsFailed(sql)} AS "failedDetails", c.status AS account, hold.reason AS "heldFor",
+      ${detailsFailed(sql)} AS "failedDetails",
+      -- A draft is worked out again before it is approved.
+      b.status <> 'draft' AND ${paysTakenBack(sql)} AS "takenBack",
+      c.status AS account, hold.reason AS "heldFor",
       ${alsoIn(
         sql`(o.paid_at IS NOT NULL OR (o.failure = 'not_sent' AND o.left_at IS NOT NULL))`,
       )} AS "sentBefore",

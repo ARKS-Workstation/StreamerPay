@@ -42,7 +42,9 @@ their dashboard, in words that you see before you send them, and is in the audit
 - **A code that is somebody else's name** (6.7, 6.8): only when a well-known channel has that name,
   and before the code's first sale. Ask the channel for proof, as for a lost sign-in; they need an
   account of their own first, with that channel. Then move the code on the page of the streamer who
-  has it. They get a new one at that moment, a T or a Y and five digits, and we tell them why.
+  has it. They get a new one at that moment, a T or a Y and five digits, and we tell them why. While
+  somebody is on a payment page with the code, it stays where it is: that sale is theirs. Try again
+  in an hour, when the page is over.
 - **They want us to stop watching their YouTube channel** (25.5): there is no switch for it at
   YouTube, so they write to us. Make sure that it is them, as for a lost sign-in, and press "Stop
   watching" on their page. The channel leaves their page and their dashboard with its videos; the

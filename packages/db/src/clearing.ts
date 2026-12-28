@@ -3,8 +3,8 @@ import type postgres from 'postgres';
 import { boostSale } from './boost';
 import { raiseTier } from './creator-tiers';
 import { DECIDED } from './disputes';
-import { orderIsHeldFor, releaseHold, saleIsHeld } from './holds';
-import { announceSale, probablyStolen, RISKY } from './settlement';
+import { orderIsHeldFor, probablyStolen, releaseHold, saleIsHeld } from './holds';
+import { announceSale, RISKY } from './settlement';
 
 /**
  * What becomes of a sale when its refund window is over (plan 5.3, 13; Creator Terms 10, 11 and 27).

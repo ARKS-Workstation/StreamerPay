@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { balances } from './balances';
-import { seedPayoutProfile, type SeededStreamer } from './fixtures';
+import { seedPayoutProfile, type SeededOrder, type SeededStreamer } from './fixtures';
 import { decideQueueItem, openQueueItems, readUpTo } from './founder-queue';
 import { QUEUE_KINDS } from './queue-kinds';
+import { unpaidShares } from './referral-cases';
 import { checkReferral, checkReferrals, checkReferralsOf } from './referral-checks';
 import { atOnce, leftAndCameBack, payOut, recordReferralVoid } from './test-helpers';
 import { useSales } from './test-sales';
@@ -372,6 +373,26 @@ describe('the referral identity check', () => {
       expect(await run()).toEqual([1, 0, 0]);
       await sales.sql`UPDATE payouts SET left_at = ${sales.now} WHERE id = ${payoutId}`;
       expect(await run()).toEqual([0, 0, 0]);
+    });
+
+    it('counts one that the company bore while it was at the bank, once its payout has come back', async () => {
+      const [share] = await sales.sql<{ id: string; orderId: string }[]>`
+        SELECT id, order_id AS "orderId" FROM ledger_entries
+        WHERE account_id = ${leo.creatorId} AND line = 'referral'
+      `;
+      const { id = '', orderId = '' } = share ?? {};
+      const payoutId = await payOut(sales.sql, leo.creatorId, [id], { to: 'exported' });
+      await sales.refundAll({ orderId } as SeededOrder);
+      const pair = { referrerId: leo.creatorId, recruitId: maya.creatorId };
+      expect([await unpaidShares(sales.app, pair), await run()]).toEqual([0, [0, 0, 0]]);
+      await sales.sql.begin(async (tx) => {
+        await tx`
+          UPDATE payouts SET status = 'failed', failure = 'returned', failed_at = now(),
+            failure_reason = 'Closed.' WHERE id = ${payoutId}
+        `;
+        await tx`UPDATE payout_items SET released_at = now() WHERE payout_id = ${payoutId}`;
+      });
+      expect([await unpaidShares(sales.app, pair), await run()]).toEqual([127, [1, 0, 0]]);
     });
 
     it('goes on after one that went wrong, and says which', async () => {

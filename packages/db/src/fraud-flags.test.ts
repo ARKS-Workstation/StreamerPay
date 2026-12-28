@@ -490,6 +490,96 @@ describe('fraud flags', () => {
       expect(await cleared()).toHaveLength(2);
     });
 
+    describe('a sale that a founder held already, when its card turns out stolen (8.6, 27.2)', () => {
+      const [ofMaya, own] = [
+        () => `creator:${maya.creatorId}`,
+        ({ orderId }: SeededOrder) => `order:${orderId}`,
+      ];
+      /** A founder looks into a coupon site. Then a card network calls the card stolen, and we refund. */
+      const heldAndWarned = async (status: 'pending' | 'succeeded' = 'pending') => {
+        const order = await sales.sale({ code: maya.code });
+        await holdSales(sales.app, change(order));
+        sales.later(1);
+        await sales.sql`
+          UPDATE orders SET fraud_warned_at = ${sales.now} WHERE id = ${order.orderId}
+        `;
+        const refund = await sales.refund(order, { status });
+        await sales.settle(order);
+        sales.later(1);
+        /** The bank sends the refund back, so the money is with us. */
+        const comesBack = async () => {
+          await sales.sentBack(refund);
+          await sales.settle(order);
+        };
+        return { order, comesBack };
+      };
+      const everOpened = async (order: SeededOrder) =>
+        (await sales.sql`SELECT 1 FROM founder_queue_items WHERE subject = ${own(order)}`).length;
+      /** Whether it clears, once its refund window is over and somebody settles it again. */
+      const clears = async (order: SeededOrder) => {
+        sales.later(20);
+        await sales.settle(order);
+        expect((await clearSales(sales.app, sales.now)).failed).toEqual([]);
+        const [row] = await sales.sql<{ cleared: boolean }[]>`
+          SELECT cleared_at IS NOT NULL AS cleared FROM orders WHERE id = ${order.orderId}
+        `;
+        return row?.cleared;
+      };
+
+      it('has a flag of its own, so the one about its streamer does not let go of it', async () => {
+        const { order, comesBack } = await heldAndWarned();
+        expect(await everOpened(order)).toBe(0);
+        await comesBack();
+        await sales.settle(order);
+        expect(await everOpened(order)).toBe(1);
+        await decide(ofMaya(), 'release');
+        expect(await last(order)).toBe('place');
+        expect(await clears(order)).toBe(false);
+        await decide(own(order), 'release');
+        expect(await last(order)).toBe('release');
+        expect(await clears(order)).toBe(true);
+      });
+
+      it('nor does the card alone, while the founder still looks into the streamer', async () => {
+        const { order, comesBack } = await heldAndWarned();
+        await comesBack();
+        // The card was the buyer's own. The coupon site is another question.
+        await decide(own(order), 'release');
+        expect(await last(order)).toBe('place');
+        expect(await clears(order)).toBe(false);
+        expect(await everOpened(order)).toBe(1);
+        await decide(ofMaya(), 'release');
+        expect(await last(order)).toBe('release');
+        expect(await clears(order)).toBe(true);
+      });
+
+      it('stays held once that flag is confirmed, until it is taken back, and is not asked about again', async () => {
+        const { order, comesBack } = await heldAndWarned();
+        await comesBack();
+        await decide(own(order), 'confirm');
+        await sales.settle(order);
+        expect(await everOpened(order)).toBe(1);
+        await decide(ofMaya(), 'release');
+        expect(await last(order)).toBe('place');
+        expect(await clears(order)).toBe(false);
+        expect(await everOpened(order)).toBe(1);
+      });
+
+      it('is asked about when its refund comes back later than the decision about its streamer', async () => {
+        const { order, comesBack } = await heldAndWarned('succeeded');
+        // Its money is with the buyer, so there is nothing to ask about the card yet.
+        await decide(ofMaya(), 'release');
+        expect(await everOpened(order)).toBe(0);
+        sales.later(1);
+        await comesBack();
+        expect(await flags(own(order))).toHaveLength(1);
+        expect(await last(order)).toBe('place');
+        expect(await clears(order)).toBe(false);
+        await decide(own(order), 'release');
+        expect(await clears(order)).toBe(true);
+      });
+    });
+
     // Creator Terms 27.13: the founder does as the flag says, on the page of the streamer's sales.
     it('a sale that a founder took back holds nobody up, and its own flag is decided with it', async () => {
       const order = await stolen();

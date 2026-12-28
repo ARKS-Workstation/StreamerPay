@@ -6,6 +6,7 @@ import { closeAccount } from './closing';
 import { usableCodes } from './codes';
 import { correctReferral, moveCode, voidReferral } from './corrections';
 import { recordActivation } from './creator-activation';
+import { seedOrder } from './fixtures';
 import type { TransactionalQueue } from './messages';
 import { creatorNotices } from './notices';
 import { signInCreator, type PlatformSignIn } from './sign-in';
@@ -436,6 +437,30 @@ describe('corrections by a founder', () => {
       await refused(move(first.id, name, known.id), 'The account with that page is closed.');
       expect(await codes(first.id)).toEqual([[name, true]]);
       expect(await told(first.id)).toEqual([]);
+    });
+
+    // Whoever is on a payment page may have paid already, while the news of it is on its way to us.
+    it('waits while somebody is on a payment page with it, since that sale is its present streamer’s', async () => {
+      const { first, known, name } = await twoOfAName();
+      const { orderId } = await seedOrder(db.sql, { status: 'created', code: name });
+      const page = (id: string | null) => db.sql`
+        UPDATE orders SET stripe_checkout_session_id = ${id} WHERE id = ${orderId}
+      `;
+      await page(`cs_${orderId}`);
+      await refused(
+        move(first.id, name, known.id),
+        'Somebody is on a payment page with this code: try again in an hour.',
+      );
+      expect(await owner(name)).toBe(first.id);
+      expect(await told(first.id)).toEqual([]);
+      // One that never got its page is nobody's to pay for.
+      await page(null);
+      await move(first.id, name, known.id);
+      expect(await owner(name)).toBe(known.id);
+      await page(`cs_${orderId}`);
+      await db.sql`UPDATE orders SET status = 'expired' WHERE id = ${orderId}`;
+      await move(known.id, name, first.id);
+      expect(await owner(name)).toBe(first.id);
     });
 
     it('goes once, when two founders move it or its streamer signs in at that moment', async () => {

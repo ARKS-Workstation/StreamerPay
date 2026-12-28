@@ -10,6 +10,7 @@ import {
   migrate,
   payoutBatch,
   placeHold,
+  takeSalesBack,
 } from '@sp/db';
 import { books, seedPayee, type Streamer } from '@sp/db/test-books';
 import { generateKeyEntry, parseKeyring } from '@sp/domain';
@@ -311,6 +312,30 @@ describe('the payout routes (plan 7.2, 7.3, 14.2)', () => {
     expect([file.status, file.code]).toEqual([409, 'on_hold']);
     const { handle } = (await batchOf(id)).payouts.find(({ heldFor }) => heldFor) ?? {};
     expect((file.json.error as { message?: string }).message).toContain(handle);
+  });
+
+  it('nor give it while it would pay for sales that a founder has taken back, and say what to do', async () => {
+    const { by, sales } = await payee();
+    const { id } = await exported();
+    const takeBack = ({ orderId }: { orderId: string }) =>
+      takeSalesBack(app, queue, {
+        ...{ creatorId: by.creatorId, founderId, reason: 'The bank says so', requestId: 'r', now },
+        ...{ orderIds: [orderId], why: 'stolen_card' },
+        notice: () => ({ kind: 'review', subject: 'About a sale', body: 'About a sale.' }),
+      });
+    const [first, second] = sales;
+    await takeBack(first ?? { orderId: '' });
+    const file = await takeFile(id);
+    expect([file.status, file.code]).toEqual([409, 'taken_back']);
+    const { handle } = (await batchOf(id)).payouts.find(({ takenBack }) => takenBack) ?? {};
+    const says = ({ json }: typeof file) => (json.error as { message?: string }).message;
+    expect(says(file)).toBe(
+      `A founder took back sales of ${handle}, and the file would still pay them. Take them out of the batch.`,
+    );
+    // One whose transfer has left before is in no file that somebody can still be taken out of.
+    await db.sql`UPDATE payouts SET left_at = ${now} WHERE batch_id = ${id}`;
+    await takeBack(second ?? { orderId: '' });
+    expect(says(await takeFile(id))).toContain('Mark their transfer as failed, since it was not');
   });
 
   it('nor give it while it would pay to bank details that did not work', async () => {

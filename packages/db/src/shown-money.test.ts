@@ -144,7 +144,7 @@ describe('the sale list (plan 9.4)', () => {
     await hold({ orderId: held.orderId }, 'partial_refund', daysAgo(4));
     const [first, second, ...rest] = await rows(maya);
     const sold = { kind: 'sale', about: 'sale', takenBackBy: null, givenBackBy: null } as const;
-    const common = { ...sold, game: horror, cents: SHARE };
+    const common = { ...sold, takenAgain: false, game: horror, cents: SHARE };
     expect(first).toEqual({
       ...{ ...common, at: pending.at, state: 'pending' },
       clears: { at: daysAgo(-1), windowDays: 14 },
@@ -236,21 +236,34 @@ describe('the sale list (plan 9.4)', () => {
       const taken = await seedTakenBack(db.sql, sold, why, daysAgo(9));
       await seedGivenBack(db.sql, sold, after, taken, daysAgo(6));
       const ends = async () =>
-        (await rows(maya)).map(({ kind, state, cents, takenBackBy, givenBackBy }) => [
-          ...[kind, state, Number(cents), takenBackBy, givenBackBy],
+        (await rows(maya)).map(({ kind, state, cents, takenBackBy, givenBackBy, takenAgain }) => [
+          ...[kind, state, Number(cents), takenBackBy, givenBackBy, takenAgain],
         ]);
-      const stands = [
-        [after, 'reversed', 762, null, after],
-        [why, 'reversed', -762, null, after],
+      const pair = (takenAgain: boolean) => [
+        [after, 'reversed', 762, null, after, takenAgain],
+        [why, 'reversed', -762, null, after, takenAgain],
       ];
-      const paidOut = [1, 2, 3, 4].map(() => ['sale', 'paid', 762, null, null]);
-      expect(await ends()).toEqual([...stands, ...paidOut]);
+      const paidOut = [1, 2, 3, 4].map(() => ['sale', 'paid', 762, null, null, false]);
+      expect(await ends()).toEqual([...pair(false), ...paidOut]);
       // No sale was reversed.
       expect(await shown(maya)).toMatchObject(money({ paidCents: 4n * SHARE }));
-      // Taken back once more after that, it does come off a payout. The pair says what it said.
+      // Taken back once more after that, it does come off a payout, and the pair no longer says that the
+      // sale stands. Should that be given back as well, it does again.
       const again = why === 'refund' ? 'dispute_withdrawn' : 'refund';
-      await seedTakenBack(db.sql, sold, again, daysAgo(2));
-      expect(await ends()).toEqual([[again, 'cleared', -762, null, null], ...stands, ...paidOut]);
+      const lines = await seedTakenBack(db.sql, sold, again, daysAgo(2));
+      expect(await ends()).toEqual([
+        [again, 'cleared', -762, null, null, false],
+        ...pair(true),
+        ...paidOut,
+      ]);
+      const back = again === 'refund' ? 'refund_failed' : 'dispute_reinstated';
+      await seedGivenBack(db.sql, sold, back, lines, daysAgo(1));
+      expect(await ends()).toEqual([
+        [back, 'reversed', 762, null, back, false],
+        [again, 'reversed', -762, null, back, false],
+        ...pair(false),
+        ...paidOut,
+      ]);
     },
   );
 
@@ -305,7 +318,7 @@ describe('the sale list (plan 9.4)', () => {
     expect(Object.keys(row ?? {}).sort()).toEqual(
       [
         ...['about', 'at', 'cents', 'clears', 'game', 'held', 'kind', 'payout', 'state'],
-        ...['givenBackBy', 'takenBackBy'],
+        ...['givenBackBy', 'takenAgain', 'takenBackBy'],
       ].sort(),
     );
     const said = JSON.stringify(row, (_, value: unknown) =>

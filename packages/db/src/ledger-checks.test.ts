@@ -689,6 +689,40 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
       `;
       expect(left?.cents).toBe('0');
     });
+
+    // What a founder or a check took back: `payout-refunds.test.ts`.
+    it('does not take a share by a void whose sale a refund took back: that is put back first', async () => {
+      const f = await seedPaidOrder(db.sql, 'voidborne');
+      const sale = await postSale(f);
+      const referral = sale.entries[1] as StoredLedgerLine;
+      const payoutId = await payOut(db.sql, f.referrerId, [referral.id], { to: 'exported' });
+      const refund = await post({
+        ...{ key: 'refund:re_borne', kind: 'refund', orderId: f.orderId },
+        lines: reversalOf(sale.entries, 'referrer_absorbed'),
+      });
+      await db.sql.begin(async (tx) => {
+        await tx`
+          UPDATE payouts SET status = 'failed', failure = 'not_sent', failed_at = now(),
+            failure_reason = 'x' WHERE id = ${payoutId}
+        `;
+        await tx`UPDATE payout_items SET released_at = now() WHERE payout_id = ${payoutId}`;
+      });
+      await recordReferralVoid(db.sql, f.creatorId);
+      const borne = refund.entries.find(({ line }) => line === 'referrer_absorbed');
+      const lines = [
+        {
+          ...{ accountType: 'company_cost', line: 'referrer_absorbed', amountCents: 127n },
+          ...{ availableAt, reversesEntryId: borne?.id ?? '' },
+        },
+        {
+          ...{ accountType: 'creator', accountId: f.referrerId, line: 'void_transfer' },
+          ...{ amountCents: -127n, availableAt, reversesEntryId: referral.id },
+        },
+      ] satisfies NewLedgerLine[];
+      await expect(
+        post({ key: `void:${f.orderId}`, kind: 'void', orderId: f.orderId, lines }),
+      ).rejects.toThrow('gives the company back what it bore of the share that it takes');
+    });
   });
 
   describe('referral lines (plan 5.2, 12.5: one level)', () => {

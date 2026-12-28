@@ -12,9 +12,9 @@ import {
 import type postgres from 'postgres';
 
 import { listStoreGames } from './games';
-import { orderIsHeldFor } from './holds';
+import { orderIsHeldFor, probablyStolen } from './holds';
 import type { overlaySettings as settingsTable } from './schema/monitoring';
-import { probablyStolen, RISKY } from './settlement';
+import { RISKY } from './settlement';
 
 /**
  * The stream overlay (plan 9.7, T39; design 8.3; docs/db.md "The overlay"). A streamer has one

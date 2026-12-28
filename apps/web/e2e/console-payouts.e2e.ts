@@ -7,7 +7,15 @@ import { expectNoAxeViolations } from './support/axe';
 import { dashboardOf } from './support/creator';
 import { withAdmin } from './support/db';
 import { newOwner } from './support/owner';
-import { approve, draftBatch, handOver, payee, takeFile, withoutPayouts } from './support/payouts';
+import {
+  approve,
+  draftBatch,
+  handOver,
+  payee,
+  takeFile,
+  takeSaleBack,
+  withoutPayouts,
+} from './support/payouts';
 import { press } from './support/press';
 import { sideways } from './support/sideways';
 import { NEEDS_QUEUE } from './support/tags';
@@ -356,6 +364,57 @@ test(
     await button(page, `Failed for ${stays}`).click();
     await dialog.getByRole('radio', { name: 'It was not sent' }).check();
     await expect(dialog).toContainText('Make sure that our bank did not make it');
+    await page.context().close();
+  },
+);
+
+test(
+  'a batch that would pay for sales which a founder took back says so, and goes on without them',
+  { tag: NEEDS_QUEUE },
+  async ({ browser }) => {
+    const now = new Date();
+    const { batch, people, handles } = await threeToPay(now);
+    const [noa, kim] = people;
+    await withAdmin(async (sql) => {
+      await approve(sql, batch, now);
+      await takeSaleBack(sql, noa, now);
+      await expect(handOver(sql, batch.id, now)).rejects.toThrow('took back sales of');
+    });
+    const page = await (await browser.newContext({ viewport: DESKTOP })).newPage();
+    await newOwner(page);
+    await page.goto('/console/payouts');
+    const main = page.getByRole('main');
+    await expect(main).toContainText(
+      `A founder took back sales of ${handles.noa} that this batch still pays. Take them out of the batch: a later one pays what is left.`,
+    );
+    // It comes first, with the button that it names beside it.
+    const rows = table(page, /^Payouts of /).getByRole('row');
+    await expect(rows.nth(1)).toContainText(handles.noa);
+    await expect(rows.nth(1)).toContainText('Take out: a founder took back sales in it since');
+    await expectNoAxeViolations(page);
+    const dialog = page.getByRole('dialog');
+    const takeOut = async (handle: string) => {
+      await button(page, `Take out ${handle}`).click();
+      await dialog.getByLabel('Why').fill('One of your sales was no real sale.');
+      await dialog.getByRole('button', { name: 'Take out' }).click();
+      await expect(said(page)).toHaveText(`Took ${handle} out of the batch.`);
+      await expect(main).toContainText('The bank file is being made.');
+      await withAdmin((sql) => handOver(sql, batch.id, new Date()));
+      await expect(button(page, 'Download the bank file')).toBeVisible();
+    };
+    await takeOut(handles.noa);
+
+    // And one that is found while the file waits.
+    await withAdmin((sql) => takeSaleBack(sql, kim, new Date()));
+    await button(page, 'Download the bank file').click();
+    await dialog.getByRole('button', { name: 'Download' }).click();
+    await expect(dialog.getByRole('alert')).toContainText(
+      `A founder took back sales of ${handles.kim}, and the file would still pay them. Take them out of the batch.`,
+    );
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await takeOut(handles.kim);
+    await expect(rows).toHaveCount(2);
+    await expect(fact(page, 'Failed')).toContainText('2 transfers');
     await page.context().close();
   },
 );

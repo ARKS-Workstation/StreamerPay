@@ -8,6 +8,7 @@ import {
   askedKey,
   caseSubject,
   holdInvitation,
+  leftOfShare,
   referralCase,
   sharesOf,
   unpaidShares,
@@ -17,7 +18,7 @@ import {
   type ReferralMatch,
 } from './referral-cases';
 import { whoTheyAre } from './referral-checks';
-import { moveVoidedShare } from './reversals';
+import { moveVoidedShare, takeBorneShare } from './reversals';
 
 /**
  * What comes of the founders' decisions about invitations (plan 12.3; Creator Terms 36.21 and 36.24):
@@ -78,7 +79,10 @@ export async function followReferrals(
     ({ orderId }) => `order:${orderId}`,
     async (tx, { orderId }) => {
       await tx`SELECT FROM orders WHERE id = ${orderId} FOR NO KEY UPDATE`;
-      return moveVoidedShare(tx, orderId, deps.now);
+      return (
+        (await moveVoidedShare(tx, orderId, deps.now)) ||
+        (await takeBorneShare(tx, orderId, deps.now))
+      );
     },
   );
   return { asked, told: released + voided, moved, failed };
@@ -206,5 +210,5 @@ const voidedShares = (sql: postgres.Sql) => sql<{ orderId: string }[]>`
   SELECT DISTINCT share.order_id AS "orderId"
   FROM referral_voids v
   JOIN ${sharesOf(sql)} ON commission.account_id = v.referred_creator_id
-  WHERE ledger_line_remaining(share.id) <> 0 ORDER BY share.order_id
+  WHERE ${leftOfShare(sql)} <> 0 ORDER BY share.order_id
 `;

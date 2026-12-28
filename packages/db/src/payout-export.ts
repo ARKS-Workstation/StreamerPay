@@ -25,6 +25,7 @@ import {
   fileToMake,
   fileToTake,
   lockBatch,
+  paysTakenBack,
   sameMoment,
   standingHolds,
   type PayoutBatchStatus,
@@ -220,6 +221,22 @@ async function withFailedDetails(sql: Sql, batchId: string): Promise<string[]> {
   return rows.map(({ handle }) => handle);
 }
 
+/**
+ * Whom a batch would pay for sales that a founder took back since it was approved (`paysTakenBack`), and
+ * whether their transfer has left in a file before. Null for nobody.
+ */
+async function withTakenBack(
+  sql: Sql,
+  batchId: string,
+): Promise<{ takenBack: string[]; left: boolean } | null> {
+  const rows = await sql<{ handle: string; left: boolean }[]>`
+    SELECT c.handle, p.left_at IS NOT NULL AS left FROM payouts p JOIN creators c ON c.id = p.creator_id
+    WHERE p.batch_id = ${batchId} AND ${paysTakenBack(sql)} ORDER BY c.handle
+  `;
+  if (rows.length === 0) return null;
+  return { takenBack: rows.map(({ handle }) => handle), left: rows.some(({ left }) => left) };
+}
+
 export interface PayoutExportDeps {
   sql: postgres.Sql;
   sealing: Keyring;
@@ -234,8 +251,9 @@ export interface PayoutExportDeps {
  * It does either only while a founder waits for it (`export_asked_at`), and leaves any other batch alone.
  *
  * Nobody goes to the bank whose money is on hold by now (Creator Terms 15.9, 27.9): the batch says who, and
- * a founder takes them out of it or ends the hold. Nor does anybody whose bank details did not work since,
- * as when their payout of the month before came back (7.3).
+ * a founder takes them out of it or ends the hold. Nor does anybody some of whose sales a founder has taken
+ * back since (27.13), or whose bank details did not work since, as when their payout of the month before
+ * came back (7.3).
  *
  * It opens bank details, hands them to the provider and keeps nothing of them. When it fails, the
  * batch says why (`export_error`): for good with a `PayoutExportError`, or until the next try.
@@ -263,6 +281,17 @@ export async function exportPayoutBatch(
     if (again && provider.name !== batch.provider) {
       throw new PayoutExportError(
         `This batch went out by ${batch.provider}, not ${provider.name}.`,
+      );
+    }
+    // First, since there is one way out of it: whoever has a hold as well is out of the batch with it.
+    const found = await withTakenBack(sql, batchId);
+    if (found) {
+      throw new PayoutExportError(
+        `A founder took back sales of ${named(found.takenBack)} that this batch still pays. ${
+          found.left
+            ? 'Mark their transfer as failed, since it was not sent: a later batch pays what is left.'
+            : 'Take them out of the batch: a later one pays what is left.'
+        }`,
       );
     }
     const held = await onHold(sql, batchId);
@@ -414,15 +443,20 @@ export interface TakenBankFile {
  * Gives a founder the bank file of a batch, once: it is deleted with that, and the batch remembers who
  * has it, and each payout that its transfer has left. `none` when no file waits (`exportAgain` makes
  * another), `changed` when another founder took one along that this one does not know of (`seen`), and
- * the names of whoever is on hold by now, or whose bank details did not work since (`detailsFailed`): the
- * bank must not pay them.
+ * the names of whoever is on hold by now, whose sales a founder took back since (`paysTakenBack`), or whose
+ * bank details did not work since (`detailsFailed`): the bank must not pay them.
  */
 export async function takeBankFile(
   sql: postgres.Sql,
   sealing: Keyring,
   input: { batchId: string; founderId: string; seen: { fileTakenAt: Date | null }; now: Date },
 ): Promise<
-  TakenBankFile | 'none' | 'changed' | { onHold: string[] } | { failedDetails: string[] }
+  | TakenBankFile
+  | 'none'
+  | 'changed'
+  | { onHold: string[] }
+  | { takenBack: string[]; left: boolean }
+  | { failedDetails: string[] }
 > {
   const { batchId, founderId, seen, now } = input;
   return sql.begin(async (tx) => {
@@ -430,6 +464,8 @@ export async function takeBankFile(
     const batch = await lockBatch(tx, batchId);
     if (!batch) return 'none';
     if (!sameMoment(batch.fileTakenAt, seen.fileTakenAt)) return 'changed';
+    const found = await withTakenBack(tx, batchId);
+    if (found) return found;
     const held = await onHold(tx, batchId);
     if (held.length > 0) return { onHold: held };
     const failed = await withFailedDetails(tx, batchId);

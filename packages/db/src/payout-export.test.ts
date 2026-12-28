@@ -19,6 +19,7 @@ import { balances } from './balances';
 import { decideQueueItem, openQueueItem } from './founder-queue';
 import { placeHold, releaseHold } from './holds';
 import type { TransactionalQueue } from './messages';
+import { foundOwnPurchase } from './own-purchases';
 import { approveBatch, draftPayouts, payoutBatch } from './payout-batches';
 import {
   bankFileStore,
@@ -31,7 +32,8 @@ import {
   takeBankFile,
 } from './payout-export';
 import { markPayoutFailed, markPayoutsPaid } from './payout-results';
-import { books, seedPayee, type PayeeToSeed, type Streamer } from './test-books';
+import { creditSales, holdSales, takeSalesBack } from './sale-corrections';
+import { books, seedPayee, type PayeeToSeed, type Sale, type Streamer } from './test-books';
 import {
   recordReferralVoid,
   someoneWaits,
@@ -721,6 +723,160 @@ describe('handing a payout batch over (plan 7.2 step 3)', () => {
       expect((await payoutOf(batchId, maya.creatorId)).heldFor).toBeNull();
       expect(await handOver(batchId)).toBe('exported');
       expect((await take(batchId))?.content).toContain(IBAN);
+    });
+  });
+
+  // Creator Terms 27.10 and 27.13: what was fraud is kept back. A refund alone stops nothing: a batch pays
+  // what was approved, and the next one evens it out (`payout-refunds.test.ts`).
+  describe('for somebody whose sales a founder has taken back since', () => {
+    const says = () =>
+      ({ kind: 'review', subject: 'About a sale', body: 'About a sale.' }) as const;
+    const about = ({ creatorId }: Streamer, orders: { orderId: string }[]) => ({
+      ...{ creatorId, founderId, reason: 'The bank says so', requestId: 'req_sales', now },
+      orderIds: orders.map(({ orderId }) => orderId),
+    });
+    const takeBack = (
+      by: Streamer,
+      orders: { orderId: string }[],
+      why: Parameters<typeof takeSalesBack>[2]['why'] = 'stolen_card',
+    ) => takeSalesBack(app, queue, { ...about(by, orders), why, notice: says });
+    /** Somebody with five old sales, so that something is left of their payout without one. */
+    const seller = async (cents = 1000n) => {
+      const by = await book.streamer();
+      await seedPayee(db.sql, keys, by.creatorId);
+      const sold = await book.enoughSales(by, cents);
+      for (const day of [43, 44]) sold.push(await book.sale(by, day, { cents }));
+      return { by, sold: sold as [Sale, ...Sale[]] };
+    };
+    const why = async (batchId: string) => (await seen(batchId)).exportError;
+
+    it('makes no file, though the hold went with the finding, and says what to do', async () => {
+      const { by: maya, sold } = await seller();
+      const erik = await ready({ name: 'Erik Holm' });
+      const batchId = await approved();
+      const [first] = sold;
+      await holdSales(app, about(maya, [first]));
+      await expect(handOver(batchId)).rejects.toThrow('is on hold by now');
+      now = minutes(5);
+      await takeBack(maya, [first]);
+      const { handle, ...payout } = await payoutOf(batchId, maya.creatorId);
+      expect(payout).toMatchObject({ heldFor: null, takenBack: true, amountCents: 5000n });
+      expect((await payoutOf(batchId, erik.creatorId)).takenBack).toBe(false);
+      await again(batchId);
+      await expect(handOver(batchId)).rejects.toThrow(PayoutExportError);
+      expect(await why(batchId)).toBe(
+        `A founder took back sales of ${handle} that this batch still pays. Take them out of the batch: a later one pays what is left.`,
+      );
+
+      // One press, and the others go on. What was fraud stays with us, and the rest is theirs.
+      expect(await fail(batchId, maya.creatorId, 'not_sent')).toBe('marked');
+      expect(await handOver(batchId)).toBe('exported');
+      const file = (await take(batchId))?.content ?? '';
+      expect(file).toContain('Erik Holm');
+      expect(file).not.toContain('Maya Lind');
+      expect(await balances(app, maya.creatorId, now)).toMatchObject({
+        ...{ clearedCents: 4000n, inPayoutCents: 0n, heldCents: 0n },
+      });
+      now = new Date('2027-04-01T06:00:00Z');
+      const april = (await draftPayouts(app, now))?.batchId ?? '';
+      expect((await payoutOf(april, maya.creatorId)).amountCents).toBe(4000n);
+    });
+
+    it('gives none out that waits, and makes no other one once it has left', async () => {
+      const { by: maya, sold } = await seller();
+      const erik = await ready({ name: 'Erik Holm' });
+      const batchId = await approved();
+      await handOver(batchId);
+      const [first, second] = sold;
+      await takeBack(maya, [first], 'own_purchase');
+      const { handle } = await payoutOf(batchId, maya.creatorId);
+      expect(await takeKnowing(batchId, null)).toEqual({ takenBack: [handle], left: false });
+      expect((await seen(batchId)).fileUntil).not.toBeNull();
+      expect(await fail(batchId, maya.creatorId, 'not_sent')).toBe('marked');
+      expect(await handOver(batchId)).toBe('again');
+      expect((await take(batchId))?.content.trimEnd().split('\r\n')).toHaveLength(2);
+      expect((await payoutOf(batchId, erik.creatorId)).leftAt).toEqual(now);
+
+      // Another month, and the file is lost on its way to the bank.
+      now = new Date('2027-04-01T06:00:00Z');
+      const april = (await draftPayouts(app, now))?.batchId ?? '';
+      const { digest } = await seen(april);
+      await approveBatch(app, queue, { batchId: april, digest, founderId, requestId: 'r', now });
+      await handOver(april);
+      await take(april);
+      if (!second) throw new Error('nothing sold');
+      await takeBack(maya, [second], 'software');
+      await again(april);
+      await expect(handOver(april)).rejects.toThrow(PayoutExportError);
+      expect(await why(april)).toBe(
+        `A founder took back sales of ${handle} that this batch still pays. Mark their transfer as failed, since it was not sent: a later batch pays what is left.`,
+      );
+      expect(await fail(april, maya.creatorId, 'not_sent')).toBe('marked');
+      expect((await seen(april)).status).toBe('closed');
+      expect((await balances(app, maya.creatorId, now)).clearedCents).toBe(3000n);
+    });
+
+    it('goes on once they are credited after all, since nothing is left to stop it', async () => {
+      // 30% of what one leaves here, which has no card fee.
+      const { by: maya, sold } = await seller(810n);
+      const batchId = await approved();
+      await takeBack(maya, [sold[0]]);
+      await expect(handOver(batchId)).rejects.toThrow(PayoutExportError);
+      await creditSales(app, queue, { ...about(maya, [sold[0]]), notice: says });
+      expect((await payoutOf(batchId, maya.creatorId)).takenBack).toBe(false);
+      expect(await handOver(batchId)).toBe('exported');
+      // It is paid once: what was taken back and what was given again come to nothing.
+      const { inPayoutCents, clearedCents, reservedCents } = await balances(
+        ...([app, maya.creatorId, now] as const),
+      );
+      expect([inPayoutCents, clearedCents + reservedCents]).toEqual([4050n, 0n]);
+    });
+
+    it('goes on when the payout takes them off already, and when software alone found one', async () => {
+      const { by: maya, sold } = await seller();
+      const march = await approved();
+      await handOver(march);
+      await take(march);
+      const { payouts } = await seen(march);
+      const open = { transfers: 1, cents: payouts[0]?.amountCents ?? 0n };
+      await markPayoutsPaid(app, context(), {
+        ...{ batchId: march, payoutId: null, reference: 'SP-3', seen: open },
+      });
+      // Paid for in March, so April takes it off.
+      await takeBack(maya, [sold[0]]);
+      const later: Sale[] = [];
+      for (let i = 0; i < 8; i += 1) later.push(await book.sale(maya, 14, { cents: 1000n }));
+      now = new Date('2027-04-01T06:00:00Z');
+      const april = (await draftPayouts(app, now))?.batchId ?? '';
+      const { digest } = await seen(april);
+      await approveBatch(app, queue, { batchId: april, digest, founderId, requestId: 'r', now });
+      expect(await payoutOf(april, maya.creatorId)).toMatchObject({
+        ...{ amountCents: 7000n, takenBack: false },
+      });
+      // People who live together share a card (Creator Terms 8.4), so that is no finding of a person's.
+      const found = app.begin((tx) => foundOwnPurchase(tx, later[0]?.orderId ?? '', ['card'], now));
+      expect(await found).toBe(true);
+      expect((await payoutOf(april, maya.creatorId)).takenBack).toBe(false);
+      expect(await handOver(april)).toBe('exported');
+      expect((await balances(app, maya.creatorId, now)).clearedCents).toBe(-1000n);
+    });
+
+    it('stops nobody else: whoever invited them is paid, and evens their share out', async () => {
+      const bo = await ready({ name: 'Bo Ek' });
+      const maya = await book.streamer(bo);
+      await seedPayee(db.sql, keys, maya.creatorId);
+      const [first] = await book.enoughSales(maya, 1000n);
+      await book.checked(maya, 'passed');
+      const batchId = await approved();
+      if (!first) throw new Error('nothing sold');
+      await takeBack(maya, [first]);
+      expect(await payoutOf(batchId, bo.creatorId)).toMatchObject({
+        ...{ amountCents: 3015n, takenBack: false },
+      });
+      await fail(batchId, maya.creatorId, 'not_sent');
+      expect(await handOver(batchId)).toBe('exported');
+      expect((await take(batchId))?.content).toContain('Bo Ek');
+      expect((await balances(app, bo.creatorId, now)).clearedCents).toBe(-5n);
     });
   });
 

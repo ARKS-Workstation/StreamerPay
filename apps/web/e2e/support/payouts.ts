@@ -9,6 +9,7 @@ import {
   payoutBatch,
   placeHold,
   takeBankFile,
+  takeSalesBack,
   type PayoutBatch,
 } from '@sp/db';
 import { books, seedPayee, type PayeeToSeed, type Streamer } from '@sp/db/test-books';
@@ -90,6 +91,19 @@ export async function takeFile(sql: Sql, batchId: string, now: Date): Promise<Pa
   const file = await takeBankFile(sql, sealing(), by);
   if (typeof file === 'string' || !('content' in file)) throw new Error(JSON.stringify(file));
   return batchOf(sql, batchId, now);
+}
+
+/** A founder finds that a sale in somebody's payout was paid with a stolen card, on the page of their sales. */
+export async function takeSaleBack(sql: Sql, { creatorId }: Streamer, now: Date): Promise<void> {
+  const [sold] = await sql<{ id: string }[]>`
+    SELECT e.order_id AS id FROM payout_items i JOIN ledger_entries e ON e.id = i.ledger_entry_id
+    WHERE e.account_id = ${creatorId} AND e.line = 'commission' LIMIT 1
+  `;
+  await takeSalesBack(sql, queue, {
+    ...{ creatorId, founderId: e2eState().founderUserId, reason: 'The bank says so', now },
+    ...{ orderIds: [sold?.id ?? ''], why: 'stolen_card', requestId: 'req_e2e' },
+    notice: () => ({ kind: 'review', subject: 'About a sale', body: 'About a sale of yours.' }),
+  });
 }
 
 /**

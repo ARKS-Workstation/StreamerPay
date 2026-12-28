@@ -54,11 +54,13 @@ const everyNotice: Notice<string>[] = [
   ...(['returned', 'not_sent'] as const).flatMap((failure) =>
     (['needed', 'newer', 'blocked', null] as const).flatMap((details) =>
       (['all', 'some', null] as const).flatMap((held) =>
-        [true, false].map((closed) =>
-          payoutFailedNotice({
-            ...{ period: '2027-02-01', failure, details, held, closed, next: march(1), origin },
-            reason: 'The account is closed.',
-          }),
+        [true, false].flatMap((closed) =>
+          [true, false].map((less) =>
+            payoutFailedNotice({
+              ...{ period: '2027-02-01', failure, details, held, closed, less },
+              ...{ next: march(1), origin, reason: 'The account is closed.' },
+            }),
+          ),
         ),
       ),
     ),
@@ -262,7 +264,7 @@ describe('notices about our terms and somebody’s account (Creator Terms 26 to 
   it('a payout that did not arrive: why, where the money is, and when it comes (15.9, 17)', () => {
     const failed = {
       ...{ period: '2027-02-01', next: march(1), origin },
-      ...{ details: null, held: null, closed: false },
+      ...{ details: null, held: null, closed: false, less: false },
     } as const;
     const back = payoutFailedNotice({
       ...failed,
@@ -293,7 +295,7 @@ describe('notices about our terms and somebody’s account (Creator Terms 26 to 
     const about = (more: Partial<Parameters<typeof payoutFailedNotice>[0]>) =>
       payoutFailedNotice({
         ...{ period: '2027-02-01', failure: 'returned', reason: 'x', next: march(1), origin },
-        ...{ details: null, held: null, closed: false },
+        ...{ details: null, held: null, closed: false, less: false },
         ...more,
       }).body;
     // Saved again, new details would only wait 7 days more.
@@ -321,6 +323,14 @@ describe('notices about our terms and somebody’s account (Creator Terms 26 to 
     expect(closed).not.toContain('dashboard');
     expect(closed).toContain('Reply to this email, without any bank details in it');
     expect(about({ closed: true })).toContain('There’s nothing you need to do.');
+
+    // What was refunded or taken back while it was out is not in their balance again.
+    const less = about({ less: true });
+    expect(less).toContain('less the sales that were refunded or taken back since. Any fee');
+    expect(less).toContain('What’s left goes out with the next monthly batch');
+    expect(less).not.toMatch(/You lose nothing|Your payout goes out/);
+    expect(about({ less: true, held: 'all' })).toContain('What’s left of this one goes out with');
+    expect(about({ less: true, details: 'newer' })).toContain('what’s left goes out with it');
   });
 
   it('a payout that did arrive, though we had said that it did not: where the money is (13.6, 15.1)', () => {

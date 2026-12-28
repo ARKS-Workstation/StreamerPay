@@ -88,7 +88,7 @@ const cells = (html: string) =>
   );
 
 const SOLD: SaleRow = {
-  ...{ kind: 'sale', about: 'sale', takenBackBy: null, givenBackBy: null },
+  ...{ kind: 'sale', about: 'sale', takenBackBy: null, givenBackBy: null, takenAgain: false },
   ...{ state: 'cleared', cents: 762n },
   ...{ game: { slug: 'horror', title: 'Night Shift' }, at: new Date('2027-01-12T23:30:00Z') },
   ...{ clears: null, held: null, payout: null },
@@ -218,6 +218,25 @@ describe('a row of the sale list, in words', () => {
       const words = `${long}, so this sale still counts. Both lines stay here so the math adds up.`;
       for (const row of [off, on]) expect(row.meaning).toEqual({ safe: words, full: words });
       expect(copyProblems(words)).toEqual([]);
+      // Refunded or disputed for good after that, it does not count, whatever these two say of the past.
+      const since = [taken, given].map((kind) => view({ ...pair, kind, takenAgain: true }));
+      const gone = 'This sale was cancelled in the end. Every line stays here so the math adds up.';
+      for (const row of since) expect(row.meaning).toEqual({ safe: gone, full: gone });
+    }
+  });
+
+  it('claims no event for a sale that was only entered anew', () => {
+    // As when an inviter's payout did arrive after all, and the company bears their share (36.26).
+    const anew = { kind: 'entered_anew', state: 'reversed' } as const;
+    const said = 'Cancels a reversal that we entered again';
+    expect(copyProblems(said)).toEqual([]);
+    for (const row of [
+      anew,
+      { ...anew, givenBackBy: 'dispute_reinstated', takenAgain: true },
+    ] as const) {
+      expect([note(row), meaning(row)]).toEqual([
+        ...[said, 'This sale was cancelled in the end. Every line stays here so the math adds up.'],
+      ]);
     }
   });
 

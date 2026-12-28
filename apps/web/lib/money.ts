@@ -190,6 +190,7 @@ const BECAUSE: Readonly<Record<Exclude<SaleRowKind, 'sale' | 'boost'>, string>> 
   reattribution: 'Self purchase',
   refund_failed: 'The refund didn’t go through, so this sale counts again',
   dispute_reinstated: 'We won the dispute, so this sale counts again',
+  entered_anew: 'Cancels a reversal that we entered again',
   // It credits a sale after all, or takes one back that was none (8.4, 8.6).
   correction: 'We corrected this sale',
 };
@@ -205,16 +206,18 @@ const STANDS: Readonly<Record<GivenBackBy, string>> = {
   dispute_reinstated: `We won the dispute, so this sale still counts. ${BOTH_STAY}`,
 };
 
+/** What anything means that was taken back once more after it had been given back. */
+const IN_THE_END = 'This sale was cancelled in the end. Every line stays here so the math adds up.';
+
 /** What the state of a sale that came to nothing means, by what took it back. */
 const GONE: Readonly<Record<Exclude<SaleRowKind, 'sale' | 'boost'>, string>> = {
   refund: `The buyer got a refund, so this sale was cancelled. ${BOTH_STAY}`,
   dispute_withdrawn: `The buyer disputed the payment, so this sale was cancelled. ${BOTH_STAY}`,
   reattribution: `This counts as your own purchase, and those pay no commission. ${BOTH_STAY}`,
   correction: `We looked at this sale again, and it earns no commission. ${BOTH_STAY}`,
-  // It was taken back once more after that.
-  refund_failed: 'This sale was cancelled in the end. Every line stays here so the math adds up.',
-  dispute_reinstated:
-    'This sale was cancelled in the end. Every line stays here so the math adds up.',
+  refund_failed: IN_THE_END,
+  dispute_reinstated: IN_THE_END,
+  entered_anew: IN_THE_END,
 };
 
 /** What a cleared sale waits for before the first payout (T25). */
@@ -255,7 +258,7 @@ function meaning(row: SaleRow, dates: DateContext, safe: boolean): string {
       ? 'It comes off your next payout. We never take money from your bank.'
       : 'Yours. It goes out with your next payout.';
   }
-  if (row.givenBackBy) return STANDS[row.givenBackBy];
+  if (row.givenBackBy) return row.takenAgain ? IN_THE_END : STANDS[row.givenBackBy];
   const by = row.takenBackBy ?? row.kind;
   if (safe || by === 'sale' || by === 'boost') return `This sale was cancelled. ${BOTH_STAY}`;
   return GONE[by];

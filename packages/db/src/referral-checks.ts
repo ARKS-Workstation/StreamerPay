@@ -7,6 +7,7 @@ import type { EvidenceRow } from './queue-kinds';
 import {
   caseSubject,
   holdInvitation,
+  leftOfShare,
   MATCH_WORDS,
   sharesOf,
   unpaidShares,
@@ -286,7 +287,7 @@ const unpaidPairs = (sql: postgres.Sql | postgres.TransactionSql, creatorId?: st
   FROM referrals r
   JOIN ${sharesOf(sql, { inFile: true })} ON share.account_id = r.referrer_creator_id
     AND commission.account_id = r.referred_creator_id
-  WHERE ledger_line_remaining(share.id) <> 0
+  WHERE ${leftOfShare(sql)} <> 0
     AND NOT EXISTS (SELECT 1 FROM referral_voids v WHERE v.referred_creator_id = r.referred_creator_id)
     ${creatorId === undefined ? sql`` : sql`AND ${creatorId} IN (r.referrer_creator_id, r.referred_creator_id)`}
   ORDER BY r.referred_creator_id

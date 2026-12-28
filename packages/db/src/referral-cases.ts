@@ -224,7 +224,7 @@ export async function unpaidShares(
   { referrerId, recruitId }: InvitedPair,
 ): Promise<number> {
   const [held] = await sql<{ cents: string }[]>`
-    SELECT coalesce(sum(ledger_line_remaining(share.id)), 0) AS cents FROM ${sharesOf(sql)}
+    SELECT coalesce(sum(${leftOfShare(sql)}), 0) AS cents FROM ${sharesOf(sql)}
     WHERE share.account_id = ${referrerId} AND commission.account_id = ${recruitId}
   `;
   return Number(held?.cents ?? 0);
@@ -244,6 +244,18 @@ export const sharesOf = (sql: Sql, { inFile = false } = {}) => sql`
       AND p.status IN ('exported', 'paid') AND (p.left_at IS NOT NULL OR NOT ${inFile})
   )
 `;
+
+/**
+ * What of a `share` (`sharesOf`) is on the inviter's account, in cents: what is left of it. That is all of
+ * it if the company bears that its sale was taken back, as when that happened while the payout with it was
+ * at the bank, and the payout came back.
+ */
+export const leftOfShare = (sql: Sql) => sql`(
+  ledger_line_remaining(share.id) - coalesce((
+    SELECT sum(ledger_line_remaining(borne.id)) FROM ledger_entries borne
+    WHERE borne.reverses_entry_id = share.id AND borne.line = 'referrer_absorbed'
+  ), 0)
+)`;
 
 /** How a case stands as a founder opens it: what is known by now, and how long the inviter has. */
 export async function caseEvidence(

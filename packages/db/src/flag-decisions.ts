@@ -6,7 +6,7 @@ import { ofItsOwner } from './codes';
 import { raiseTier } from './creator-tiers';
 import { DecisionRefused } from './decision-refused';
 import { disputeRate } from './dispute-rate';
-import { payoutHolds, placeHold, releaseHold } from './holds';
+import { payoutHolds, placeHold, probablyStolen, releaseHold } from './holds';
 import type { EvidenceRow, EvidenceSection } from './queue-kinds';
 import { codeRefunds } from './refund-rate';
 
@@ -36,13 +36,15 @@ async function flaggedCreator(sql: Sql, subjectId: string): Promise<string | nul
 /**
  * The sales of a streamer that wait until a founder has looked into them: those that one put on hold
  * (`holdSales`), and with a stolen card (`settlement.ts`). An order that earns nobody anything has nothing
- * to wait for, whatever hold is left on it. `ownFlag`: whether the sale has an open flag of its own.
+ * to wait for, whatever hold is left on it. `ofItsOwn`: whether a sale waits for a decision about itself,
+ * since it has an open flag, or its card was probably stolen. That can be so without a flag, while its money
+ * is with the buyer: should the bank send it back, it gets one.
  */
-const heldSales = (sql: Sql, creatorId: string) => sql<{ id: string; ownFlag: boolean }[]>`
-  SELECT order_id AS id, EXISTS (
+const heldSales = (sql: Sql, creatorId: string) => sql<{ id: string; ofItsOwn: boolean }[]>`
+  SELECT o.id, ${probablyStolen(sql)} OR EXISTS (
     SELECT 1 FROM founder_queue_items q
-    WHERE q.kind = 'fraud_flag' AND q.status = 'open' AND q.subject = 'order:' || order_id::text
-  ) AS "ownFlag"
+    WHERE q.kind = 'fraud_flag' AND q.status = 'open' AND q.subject = 'order:' || o.id::text
+  ) AS "ofItsOwn"
   FROM (
     SELECT DISTINCT ON (h.order_id) h.order_id, h.action
     FROM hold_events h
@@ -50,8 +52,28 @@ const heldSales = (sql: Sql, creatorId: string) => sql<{ id: string; ownFlag: bo
     JOIN creator_codes k ON k.id = o.creator_code_id AND k.creator_id = ${creatorId}
     WHERE h.reason = 'fraud_review' AND h.creator_id IS NULL
     ORDER BY h.order_id, h.created_at DESC, h.id DESC
-  ) last WHERE action = 'place' ORDER BY order_id
+  ) last JOIN orders o ON o.id = last.order_id
+  WHERE last.action = 'place' ORDER BY o.id
 `;
+
+/**
+ * Whether a founder holds a sale to look into its streamer (`holdSales`), and the flag about them is still
+ * open. Nobody decides that one until this transaction ends.
+ */
+async function heldForItsStreamer(tx: postgres.TransactionSql, orderId: string): Promise<boolean> {
+  const [flag] = await tx`
+    SELECT 1 FROM founder_queue_items q
+    JOIN creator_codes k ON q.subject = 'creator:' || k.creator_id::text
+    JOIN orders o ON o.creator_code_id = k.id AND o.attribution = 'credited'
+    WHERE o.id = ${orderId} AND q.kind = 'fraud_flag' AND q.status = 'open' AND 'founder:' = (
+      SELECT CASE h.action WHEN 'place' THEN left(h.actor, 8) END FROM hold_events h
+      WHERE h.order_id = o.id AND h.creator_id IS NULL AND h.reason = 'fraud_review'
+      ORDER BY h.created_at DESC, h.id DESC LIMIT 1
+    )
+    FOR SHARE OF q
+  `;
+  return flag !== undefined;
+}
 
 const HOLD_WORDS: Readonly<Record<string, string>> = {
   dispute_rate: 'Payouts held for disputes since',
@@ -120,8 +142,10 @@ const actorOf = ({ founderId }: FlagDecision) =>
 
 /**
  * Nothing was wrong: whatever was held for it is let go, and the streamer may move to the full tier,
- * which they may have deserved meanwhile. Their channel is asked about anew, too. A sale with an open flag
- * of its own waits for the decision about that one: it is about a stolen card, not about the streamer.
+ * which they may have deserved meanwhile. Their channel is asked about anew, too. A sale that waits for a
+ * decision of its own (`heldSales`) goes on waiting: that is about a stolen card, not about the streamer.
+ * And the other way round: a sale whose card was in order stays on hold as long as a founder looks into its
+ * streamer, and is let go with the flag about them.
  */
 export async function releaseFlag(
   tx: postgres.TransactionSql,
@@ -130,14 +154,15 @@ export async function releaseFlag(
   const { subject, subjectId, now } = decision;
   const review = { reason: 'fraud_review', actor: actorOf(decision), now } as const;
   if (subject.startsWith('order:')) {
+    if (await heldForItsStreamer(tx, subjectId)) return { released: 0 };
     return { released: Number(await releaseHold(tx, { orderId: subjectId }, review)) };
   }
   const creatorId = await flaggedCreator(tx, subjectId);
   if (!creatorId) return { released: 0 };
   let released = 0;
   if (subject.startsWith('creator:')) {
-    for (const { id, ownFlag } of await heldSales(tx, creatorId)) {
-      if (!ownFlag) released += Number(await releaseHold(tx, { orderId: id }, review));
+    for (const { id, ofItsOwn } of await heldSales(tx, creatorId)) {
+      if (!ofItsOwn) released += Number(await releaseHold(tx, { orderId: id }, review));
     }
     released += Number(await releaseHold(tx, { creatorId }, review));
     released += Number(await releaseHold(tx, { creatorId }, { ...review, reason: 'dispute_rate' }));

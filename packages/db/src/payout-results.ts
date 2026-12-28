@@ -3,6 +3,7 @@ import { nextPayoutDay, type NoticeText, type PayoutStatus } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { writeAudit } from './audit';
+import { isShare } from './balances';
 import { insertEntryGroup, unusedKey } from './ledger';
 import { queueMessage, type TransactionalQueue } from './messages';
 import { tellCreator } from './notices';
@@ -62,6 +63,11 @@ export interface WaitsFor {
   held: 'all' | 'some' | null;
   /** A closed account has no dashboard to enter anything in (Creator Terms 30.5 (d)). */
   closed: boolean;
+  /**
+   * Sales of theirs in it were refunded or taken back since, so not all of it is in their balance again. Of
+   * their share in somebody else's sale it says nothing: that is about the other one (36.18).
+   */
+  less: boolean;
 }
 
 interface PayoutRow {
@@ -179,12 +185,19 @@ async function waitsFor(
       country: string;
       refused: boolean;
       held: WaitsFor['held'];
+      less: boolean;
     }[]
   >`
     SELECT c.status = 'closed' AS closed, newest.id AS newest, newest.country,
       newest.needs_update_at IS NOT NULL AS refused,
       (SELECT CASE WHEN bool_or(hold.whole) THEN 'all' WHEN count(*) > 0 THEN 'some' END
-       FROM payouts p, LATERAL (${standingHolds(tx)}) AS hold WHERE p.id = ${id}) AS held
+       FROM payouts p, LATERAL (${standingHolds(tx)}) AS hold WHERE p.id = ${id}) AS held,
+      EXISTS (
+        SELECT FROM payout_items i JOIN ledger_entries e ON e.id = i.ledger_entry_id
+        JOIN ledger_entries taken ON taken.reverses_entry_id = e.id
+        WHERE i.payout_id = ${id} AND e.amount_cents > 0 AND NOT ${isShare(tx, 'e')}
+          AND ledger_line_remaining(taken.id) <> 0
+      ) AS less
     FROM creators c, LATERAL (
       SELECT d.id, d.country, d.needs_update_at FROM payout_profiles d WHERE d.creator_id = c.id
       ORDER BY d.version DESC LIMIT 1
@@ -192,13 +205,13 @@ async function waitsFor(
     WHERE c.id = ${creatorId}
   `;
   if (!now) throw new Error('a payout without a payee');
-  const { closed, held, newest, country, refused } = now;
+  const { closed, held, less, newest, country, refused } = now;
   const details = (): WaitsFor['details'] => {
     if (NO_PAYOUT_COUNTRIES.has(country)) return 'blocked';
     if (refused) return 'needed';
     return newest === profileId ? null : 'newer';
   };
-  return { closed, held, details: details() };
+  return { closed, held, less, details: details() };
 }
 
 /**
@@ -355,16 +368,18 @@ async function arrived(
   `;
   await tx`UPDATE payout_items SET released_at = NULL WHERE payout_id = ${id}`;
   await reachedPayout(tx, creatorId, now);
-  // Unless a transfer to them came back that did.
-  const details = await tx`
-    UPDATE payout_profiles d SET needs_update_at = NULL
-    WHERE id = ${profileId} AND needs_update_at = ${failedAt} AND NOT EXISTS (
-      SELECT FROM payouts p WHERE p.payout_profile_id = d.id AND p.failure = 'returned'
+  // The question for new details goes with the mark that it began with. If another transfer to the same ones
+  // came back, that one asks it from now on, until it turns out to have arrived as well.
+  const [details] = await tx<{ work: boolean }[]>`
+    UPDATE payout_profiles d SET needs_update_at = (
+      SELECT min(p.failed_at) FROM payouts p
+      WHERE p.payout_profile_id = d.id AND p.failure = 'returned'
     )
+    WHERE id = ${profileId} AND needs_update_at = ${failedAt} RETURNING needs_update_at IS NULL AS work
   `;
   return {
     reference: paidBy?.reference ?? typed,
-    detailsWork: details.count > 0,
+    detailsWork: details?.work ?? false,
     feeCents: await feeTakenBack(tx, id, now),
   };
 }

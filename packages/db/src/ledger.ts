@@ -196,6 +196,19 @@ export async function unusedKey(tx: postgres.TransactionSql, key: string): Promi
 }
 
 /**
+ * Of a posting, in the row `posted`, that puts a sale back: the same transaction took it back again
+ * (`enterAnew` in `reversals.ts`), so that somebody else bears a line of it. No refund failed and no dispute
+ * was won, whatever its kind says.
+ */
+export const enteredAnew = (sql: postgres.Sql | postgres.TransactionSql, posted: string) => sql`(
+  ${sql(posted)}.kind IN ('refund_failed', 'dispute_reinstated') AND EXISTS (
+    SELECT FROM ledger_entry_groups again
+    WHERE again.order_id = ${sql(posted)}.order_id AND again.kind IN ('refund', 'dispute_withdrawn')
+      AND again.created_xact = ${sql(posted)}.created_xact
+  )
+)`;
+
+/**
  * How many sales a streamer is credited with, less those whose commission was reversed in full: a
  * sale counts while its commission, followed through every reversal and reinstatement, is still
  * above zero.

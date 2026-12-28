@@ -10,6 +10,8 @@ import {
 } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { enteredAnew } from './ledger';
+
 /**
  * The ledger for the accountant (plan 5.7): everything that happened to money over some days, and what it
  * comes to. A sale counts on the day it was paid, any other posting on the day it was made, and a refund
@@ -60,7 +62,8 @@ const happened = (sql: postgres.Sql, start: Date, end: Date) => sql`
   FROM second_payments s WHERE s.paid_at >= ${start} AND s.paid_at < ${end}
 
   UNION ALL
-  SELECT p.created_at, CASE p.kind
+  SELECT p.created_at, CASE WHEN ${enteredAnew(sql, 'p')} THEN 'Sale put back and taken back again'
+      ELSE CASE p.kind
       WHEN 'boost' THEN 'Launch boost'
       WHEN 'refund' THEN 'Sale taken back: refund'
       WHEN 'refund_failed' THEN 'Sale put back: refund failed'
@@ -70,7 +73,7 @@ const happened = (sql: postgres.Sql, start: Date, end: Date) => sql`
       WHEN 'reattribution' THEN 'Streamer’s own purchase'
       WHEN 'correction' THEN 'Sale corrected by a founder'
       WHEN 'cost' THEN 'Company cost'
-      ELSE replace(p.kind, '_', ' ')
+      ELSE replace(p.kind, '_', ' ') END
     END, p.order_id, p.idempotency_key, 0, 0, 0, 0, 0, posted.commission, posted.boosts,
     posted.referrals, posted.publisher, posted.platform, posted.costs
   FROM ledger_entry_groups p CROSS JOIN LATERAL (${postedBy(sql)}) posted

@@ -19,7 +19,7 @@ const payout = (
     country: 'SE',
   },
   ...{ amountCents, sales: 4, first: false, byHand: false, account: 'active' },
-  ...{ newDetails: false, olderDetails: false, failedDetails: false },
+  ...{ newDetails: false, olderDetails: false, failedDetails: false, takenBack: false },
   ...{ heldFor: null, openItems: 0, sentBeforeCents: 0n, sentBackCents: 0n, status: 'included' },
   ...{ exportedAt: null, leftAt: null, paidAt: null },
   ...{ bankReference: null, failedAt: null, failure: null, failureReason: null },
@@ -96,6 +96,7 @@ describe('a payout batch on its page (plan 7.2, design 7.2)', () => {
         payout('suspended', 50000n, { account: 'suspended', openItems: 1 }),
         payout('held', 40000n, { heldFor: 'fraud_review' }),
         payout('twice', 35000n, { sentBeforeCents: 9000n }),
+        payout('fraud', 34000n, { takenBack: true }),
         payout('refused', 33000n, { failedDetails: true }),
         payout('came back', 32000n, { sentBackCents: 9000n }),
         payout('paused', 30000n, { account: 'paused' }),
@@ -108,6 +109,7 @@ describe('a payout batch on its page (plan 7.2, design 7.2)', () => {
       ['suspended', ['1 open item in the queue', 'Suspended']],
       ['held', ['On hold by now: a fraud review']],
       ['twice', ['$90.00 of it went to the bank before']],
+      ['fraud', ['Take out: a founder took back sales in it since']],
       ['refused', ['These bank details didn’t work before']],
       ['closed', ['Account closed, the last payout']],
       ['first', ['First payout', 'Let go by hand']],
@@ -117,7 +119,14 @@ describe('a payout batch on its page (plan 7.2, design 7.2)', () => {
       // Paused emails say nothing about their money.
       ['paused', []],
     ]);
-    expect(view.toLookAt).toBe(5);
+    expect(view.toLookAt).toBe(6);
+  });
+
+  it('does not ask to take somebody out whose transfer has left', () => {
+    const at = new Date('2027-02-01T09:00:00Z');
+    const sent = { exportedAt: at, leftAt: at, status: 'exported', takenBack: true } as const;
+    const [row] = batchView(batch([payout('fraud', 1n, sent)]), dates, now).rows;
+    expect(row?.flags).toEqual([{ says: 'A founder took back sales in it since', serious: true }]);
   });
 
   it('says whom a transfer goes to, and never to which account', () => {

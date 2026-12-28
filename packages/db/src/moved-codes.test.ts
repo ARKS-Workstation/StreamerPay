@@ -13,6 +13,7 @@ import { flagOwnPurchases, followFlags } from './fraud-flags';
 import { payoutHolds } from './holds';
 import type { TransactionalQueue } from './messages';
 import { MIGRATIONS_DIR } from './migrate';
+import { findFaults, MONEY_CHECKS, moneyCheck } from './money-checks';
 import { codeRefunds } from './refund-rate';
 import { creditSales, takeSalesBack } from './sale-corrections';
 import { ownPurchases } from './shown-money';
@@ -125,6 +126,47 @@ describe('a code that went to the channel whose name it is', () => {
         `,
       ),
     ).rejects.toThrow('somebody else');
+  });
+
+  // Stripe's message about a payment can be late or lost, and the time that it was made is Stripe's.
+  it('pays them nothing for a payment from before either, of which we hear only now', async () => {
+    const at = new Date(Date.now() - 3_600_000);
+    // The former owner has the other two games already.
+    const own = { buyer: { userId: impostor.userId }, game: 'szr' };
+    const found = [
+      await sales.sale({ code: impostor.code, at }),
+      await sales.sale({ code: impostor.code, at, ...own }),
+    ];
+    for (const order of found) {
+      const [row] = await sales.sql<{ attribution: string }[]>`
+        SELECT attribution FROM orders WHERE id = ${order.orderId}
+      `;
+      expect(row?.attribution).toBe('no_code');
+      // Nobody's sale: the platform and the publisher share it, as one without a code.
+      const accounts = ['platform', await sales.publisher(order)];
+      expect(Object.keys(await sales.sums(order)).sort()).toEqual(accounts.sort());
+      expect((await sales.groups(order)).map(({ kind }) => kind)).toEqual(['sale']);
+    }
+    const ids = found.map(({ orderId }) => orderId);
+    for (const check of MONEY_CHECKS.filter((one) => moneyCheck(one).of === 'order')) {
+      expect(await findFaults(sales.app, check, { ids, now: sales.now }), check).toEqual([]);
+    }
+    // They count for nothing about the channel, and nobody can credit it with one.
+    const { creatorId } = channel;
+    expect(await ownPurchases(sales.app, creatorId)).toEqual([]);
+    expect(await countCreatorSales(sales.app, creatorId)).toMatchObject({ nobody: 0 });
+    await expect(
+      sales.app.begin(
+        (tx) => tx`
+          SELECT correct_attribution(${ids[0] ?? ''}, 'credited', NULL::text[], 'why', ${founderId})
+        `,
+      ),
+    ).rejects.toThrow('somebody else');
+    // A refund takes back what there is of it.
+    const [first] = found;
+    if (!first) throw new Error('no sale');
+    expect(await sales.refundAll(first)).toMatchObject({ moved: 'taken_back' });
+    expect((await sales.standing(first)).filter((cents) => cents !== 0)).toEqual([]);
   });
 
   it('is known for the codes that moved before we wrote it down (0270)', async () => {
