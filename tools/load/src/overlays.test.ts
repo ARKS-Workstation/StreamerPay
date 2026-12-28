@@ -18,7 +18,11 @@ describe('the overlay load test (plan 15, Launch gate)', { timeout: 60_000 }, ()
   afterEach(async () => {
     server?.closeAllConnections();
     await new Promise((closed) => server?.close(closed));
-    await db.sql`TRUNCATE users CASCADE`;
+    // Some of what goes with them is never deleted otherwise.
+    await db.sql.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`TRUNCATE users CASCADE`;
+    });
   });
 
   type Mistake = 'loses every second sale' | 'says everything again' | 'fails now and then';
@@ -71,12 +75,13 @@ describe('the overlay load test (plan 15, Launch gate)', { timeout: 60_000 }, ()
     return `http://127.0.0.1:${(made.address() as AddressInfo).port}`;
   }
 
-  const load = async (mistake?: Mistake) => {
+  /** 3 seconds of sales unless said. */
+  const load = async (mistake?: Mistake, minutes = 0.05) => {
     const said: string[] = [];
     const problems = await loadOverlays(
       { api: await standIn(mistake), sql: db.sql, sealing, errors: [] },
       {
-        ...{ overlays: 4, within: 0.1, minutes: 0.05, sales: 240, patience: 7 },
+        ...{ overlays: 4, within: 0.1, minutes, sales: 240, patience: 7 },
         say: (line) => said.push(line),
       },
     );
@@ -87,16 +92,17 @@ describe('the overlay load test (plan 15, Launch gate)', { timeout: 60_000 }, ()
     const { problems, said } = await load();
     expect(problems).toEqual([]);
     expect(said[0]).toBe('4 overlays open within 0.1 s, and stay for 0.05 minutes');
-    // 3 seconds of 4 sales each.
+    // 4 sales a second.
     expect(said.join('\n')).toMatch(/answers to what is new, .* and 1[12] sales/);
   });
 
   it.each([
-    ['loses every second sale', /^\d+ of 1[12] sales were never on the stream$/],
-    ['says everything again', /^an alert came for no sale, or for the second time/],
-    ['fails now and then', /^what is new answered 500: broken/],
-  ] as const)('notices an api that %s', async (mistake, problem) => {
-    const { problems } = await load(mistake);
+    ['loses every second sale', 0.05, /^\d+ of 1[12] sales were never on the stream$/],
+    // An overlay asks every 5 seconds, so people must still buy after it has shown something.
+    ['says everything again', 0.11, /^an alert came for no sale, or for the second time/],
+    ['fails now and then', 0.05, /^what is new answered 500: broken/],
+  ] as const)('notices an api that %s', async (mistake, minutes, problem) => {
+    const { problems } = await load(mistake, minutes);
     expect(problems.filter((one) => problem.test(one))).toHaveLength(1);
   });
 

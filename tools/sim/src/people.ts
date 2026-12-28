@@ -1,5 +1,5 @@
 import { createSessionStore, recordSighting } from '@sp/db';
-import { seedStreamer, type SeededStreamer } from '@sp/db/fixtures';
+import { seedPayoutProfile, seedStreamer, type SeededStreamer } from '@sp/db/fixtures';
 import { deviceHash, hashIp, SESSION_COOKIE_NAME } from '@sp/domain';
 
 import type { Chance } from './chance';
@@ -60,26 +60,19 @@ export async function streamers(world: World, chance: Chance, sales: number): Pr
       if (chance.happens(0.7)) streamer.address = invitedBy.address;
       else streamer.device = invitedBy.device;
     }
-    if (chance.happens(PAIRS.bankDetails)) await giveBankDetails(world, chance, streamer, nth);
+    if (chance.happens(PAIRS.bankDetails)) await hasBankDetails(world, streamer);
     all.push(streamer);
   }
   return all;
 }
 
-/** Where to send their money, without which an inviter's share waits (12.3). Nothing is sent here. */
-async function giveBankDetails(
-  world: World,
-  chance: Chance,
-  { creatorId }: SeededStreamer,
-  nth: number,
-): Promise<void> {
-  const account = Array.from({ length: 64 }, () => chance.whole(0, 15).toString(16)).join('');
-  await world.sql`
-    INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version,
-      account_hmac, hmac_key_version, payout_name, country, verified_at, sanctions_checked_at)
-    VALUES (${creatorId}, 1, ${Buffer.alloc(48, 5)}, 1, ${account}, 1,
-      ${`Simulated Streamer ${nth.toString(36)}`}, 'SE', now(), now())
-  `;
+/**
+ * They said before this month where to send their money, without which an inviter's share waits (12.3),
+ * and a founder has checked their name. Nothing is sent here.
+ */
+async function hasBankDetails(world: World, { creatorId, code }: SeededStreamer): Promise<void> {
+  const checkedAt = new Date();
+  await seedPayoutProfile(world.sql, creatorId, { name: `Simulated ${code}`, checkedAt });
 }
 
 /** Each streamer opens their dashboard, which our checks for own purchases go by (plan 13). */
