@@ -1302,6 +1302,7 @@ All SDK screens and the badge are built natively from `tokens.engine.json` per d
     - **HTTP** (`Server.cs`, `UnityHttp.cs`): 10 s timeout, backoff from 2 s to 5 min and `Retry-After`, `Idempotency-Key`, no redirects. Requests are looked at once in each frame, so none waits. A test shows that a frame in which nothing happens leaves no garbage.
     - **Config** (`GameConfig.cs`, `ConfigTests`): each mistake is named at the first start. A release build refuses `http` and TEST keys.
     - **`.meta` files:** `PackageTests` fails when one is missing, left over or doubled.
+  - Later the same day: two faults of the reference client came up while this SDK was written after it (an activation that went on after the licence had come back, and old chapters that were never deleted). Both are fixed, and the suite has two more scenarios for them, `licence-returns` and `chapters-old`: 25 in all. This SDK passes them.
 - [x] **M3a.28** Unity SDK: signature checks (§8.3, §8.4, §8.6)
   - Done when: manifest and licence-JWT verification (RS256 pinned, `kid` lookup across current and next keys) passes every vector in `sdks/conformance/vectors` in the core tests; Unity uses `RSA.ImportParameters` with a `link.xml` that keeps the crypto code, Unreal the bundled OpenSSL, Godot `Crypto.verify`.
   - Verified:
