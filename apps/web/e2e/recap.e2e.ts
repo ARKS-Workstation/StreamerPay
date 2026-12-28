@@ -27,7 +27,7 @@ test('T42 Home has the recap of the last stream until the next one, and Content 
   // It is as far to a payout as the bar says further down.
   const line = '1 more Horror game sale to your payout';
   await expect(card.locator('[data-recap-payout]')).toHaveText(line);
-  await expect(page.locator('[data-payout-bar]')).toContainText(line);
+  await expect(page.locator('#main [data-payout-bar]')).toContainText(line);
   await expectNoAxeViolations(page);
   for (const width of [375, 320]) {
     await page.setViewportSize({ width, height: 812 });

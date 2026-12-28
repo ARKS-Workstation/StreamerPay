@@ -331,7 +331,8 @@ test('while the books are read or cannot be, the page says so', async ({ browser
 });
 
 test.describe('the payout bar (plan 9.10, design 7.2)', () => {
-  const bar = (page: Page) => page.locator('[data-payout-bar]');
+  // In the page itself: while it streams in, the part that waits to be put there is a second, hidden one.
+  const bar = (page: Page) => page.locator('#main [data-payout-bar]');
   const part = (page: Page, name: string) => bar(page).locator(`[data-bar="${name}"]`);
   /** What of the bar has moved since the page opened, and between which sizes. */
   const played = (page: Page) =>
