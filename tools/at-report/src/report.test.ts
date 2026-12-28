@@ -38,6 +38,33 @@ describe('acceptance-test report', () => {
     expect(atNumberOf('AT-00 out of range')).toBeUndefined();
   });
 
+  it('takes the number of a whole group, unless a test has its own', () => {
+    const test = (title: string, ancestorTitles: string[], status = 'passed') => ({
+      ...{ title, ancestorTitles, status },
+      fullName: [...ancestorTitles, title].join(' '),
+    });
+    const results = summarize({
+      testResults: [
+        {
+          name: 'fixture.test.ts',
+          assertionResults: [
+            test('in a link', ['links', 'AT-41 never fetches a private address']),
+            test('behind a redirect', ['AT-41 never fetches a private address'], 'failed'),
+            test('AT-40 its own', ['AT-41 never fetches a private address']),
+            test('the inner one', ['AT-01 outer', 'AT-02 inner']),
+            test('none', ['about AT-03']),
+          ],
+        },
+      ],
+    });
+    const carried = results.filter(({ status }) => status !== 'missing');
+    expect(carried.map(({ number, status, tests }) => [number, status, tests.length])).toEqual([
+      [2, 'passing', 1],
+      [40, 'passing', 1],
+      [41, 'failing', 2],
+    ]);
+  });
+
   it('marks numbers missing, passing, failing and partly failing', () => {
     const results = summarize(
       report([

@@ -3,7 +3,7 @@ import { basename, isAbsolute, relative, sep } from 'node:path';
 /** Number of acceptance tests in plan section 16. */
 export const ACCEPTANCE_TEST_COUNT = 48;
 
-/** A test title carries an acceptance-test number when it starts with `AT-NN`. */
+/** The title of a test, or of a group of tests, carries a number when it starts with `AT-NN`. */
 const TITLE_PATTERN = /^AT-(\d{2})(?!\d)/;
 
 export type AtStatus = 'missing' | 'passing' | 'failing';
@@ -23,6 +23,8 @@ export interface VitestJsonReport {
     name: string;
     assertionResults: {
       title: string;
+      /** The groups that the test stands in, from the outermost to its own. */
+      ancestorTitles?: string[];
       fullName: string;
       status: string;
     }[];
@@ -33,7 +35,7 @@ export function atLabel(n: number): string {
   return `AT-${String(n).padStart(2, '0')}`;
 }
 
-/** Reads the acceptance-test number from a test title, if it has one. */
+/** Reads the acceptance-test number from a title, if it has one. */
 export function atNumberOf(title: string): number | undefined {
   const match = TITLE_PATTERN.exec(title);
   if (!match?.[1]) return undefined;
@@ -50,7 +52,9 @@ export function summarize(report: VitestJsonReport): AtResult[] {
 
   for (const file of report.testResults) {
     for (const test of file.assertionResults) {
-      const n = atNumberOf(test.title);
+      // Its own number comes first, then that of the group closest to it.
+      const titles = [test.title, ...(test.ancestorTitles ?? []).toReversed()];
+      const n = titles.map(atNumberOf).find((number) => number !== undefined);
       if (n === undefined) continue;
       const entry = byNumber.get(n) ?? { statuses: [], tests: [], files: [] };
       entry.statuses.push(test.status);
