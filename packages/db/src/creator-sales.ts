@@ -3,6 +3,7 @@ import type postgres from 'postgres';
 
 import type { Attribution, AttributionReason } from './attribution';
 import { ofItsOwner } from './codes';
+import { orderIsHeldFor } from './holds';
 import { moneyWentBack, type FraudKind } from './sale-corrections';
 
 /**
@@ -27,7 +28,7 @@ export interface CreatorSale {
   reasons: (AttributionReason | FraudKind)[];
   /** What the streamer has of it at the moment. */
   cents: bigint;
-  /** A founder holds it, to look into it. */
+  /** It waits for a founder: one holds it to look into it, or its card was probably stolen. */
   held: boolean;
   refunded: boolean;
   disputed: boolean;
@@ -44,12 +45,9 @@ export interface CreatorSale {
 type Sql = postgres.Sql | postgres.TransactionSql;
 type Fragment = postgres.PendingQuery<postgres.Row[]>;
 
-/** Of `orders o`: a founder holds it, to look into it. */
-const isHeld = (sql: Sql): Fragment => sql`'place' = (
-  SELECT h.action FROM hold_events h
-  WHERE h.order_id = o.id AND h.creator_id IS NULL AND h.reason = 'fraud_review'
-  ORDER BY h.created_at DESC, h.id DESC LIMIT 1
-)`;
+/** Of `orders o`: it waits for a founder (`CreatorSale.held`). */
+const isHeld = (sql: Sql): Fragment =>
+  sql`(${orderIsHeldFor(sql, 'fraud_review')} OR ${orderIsHeldFor(sql, 'stolen_card')})`;
 
 const inView = (sql: Sql, view: SaleView): Fragment =>
   ({
@@ -85,7 +83,7 @@ export async function creatorSales(
         SELECT coalesce(sum(e.amount_cents), 0) FROM ledger_entries e
         WHERE e.order_id = o.id AND e.account_type = 'creator' AND e.account_id = ${creatorId}
       )::text AS cents,
-      ${isHeld(sql)} IS TRUE AS held, o.status = 'refunded' AS refunded, o.fraud_warned_at IS NOT NULL AS stolen,
+      ${isHeld(sql)} AS held, o.status = 'refunded' AS refunded, o.fraud_warned_at IS NOT NULL AS stolen,
       EXISTS (
         SELECT 1 FROM disputes d WHERE d.order_id = o.id AND d.second_payment_id IS NULL
           AND d.status NOT LIKE 'warning%'

@@ -100,6 +100,7 @@ const HOLDS: Readonly<Record<HoldReason, string>> = {
   partial_refund: 'part of a payment was refunded',
   partial_dispute: 'part of a payment is disputed',
   refund_pending: 'a payment is being refunded',
+  stolen_card: 'a card was probably stolen',
   fraud_review: 'we look into signs of fraud',
   dispute_rate: 'too many of their sales were disputed',
   bank_change: 'their bank details are new',

@@ -78,7 +78,7 @@ const ACTS: Readonly<Record<Act, ActWords>> = {
   release: {
     path: 'release-sales',
     button: 'Release',
-    says: 'Nothing was wrong. They clear and pay as usual.',
+    says: 'Nothing was wrong. They clear and pay as usual once nothing else holds them: a card that was reported stolen has a flag of its own in the queue.',
     done: (sales) => `Released ${sales}.`,
   },
 };

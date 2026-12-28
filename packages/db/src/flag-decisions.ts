@@ -6,7 +6,7 @@ import { ofItsOwner } from './codes';
 import { raiseTier } from './creator-tiers';
 import { DecisionRefused } from './decision-refused';
 import { disputeRate } from './dispute-rate';
-import { payoutHolds, placeHold, probablyStolen, releaseHold } from './holds';
+import { payoutHolds, placeHold, releaseHold } from './holds';
 import type { EvidenceRow, EvidenceSection } from './queue-kinds';
 import { codeRefunds } from './refund-rate';
 
@@ -33,47 +33,29 @@ async function flaggedCreator(sql: Sql, subjectId: string): Promise<string | nul
   return row?.id ?? null;
 }
 
-/**
- * The sales of a streamer that wait until a founder has looked into them: those that one put on hold
- * (`holdSales`), and with a stolen card (`settlement.ts`). An order that earns nobody anything has nothing
- * to wait for, whatever hold is left on it. `ofItsOwn`: whether a sale waits for a decision about itself,
- * since it has an open flag, or its card was probably stolen. That can be so without a flag, while its money
- * is with the buyer: should the bank send it back, it gets one.
- */
-const heldSales = (sql: Sql, creatorId: string) => sql<{ id: string; ofItsOwn: boolean }[]>`
-  SELECT o.id, ${probablyStolen(sql)} OR EXISTS (
-    SELECT 1 FROM founder_queue_items q
-    WHERE q.kind = 'fraud_flag' AND q.status = 'open' AND q.subject = 'order:' || o.id::text
-  ) AS "ofItsOwn"
-  FROM (
-    SELECT DISTINCT ON (h.order_id) h.order_id, h.action
-    FROM hold_events h
-    JOIN orders o ON o.id = h.order_id AND o.attribution = 'credited'
-    JOIN creator_codes k ON k.id = o.creator_code_id AND k.creator_id = ${creatorId}
-    WHERE h.reason = 'fraud_review' AND h.creator_id IS NULL
-    ORDER BY h.order_id, h.created_at DESC, h.id DESC
-  ) last JOIN orders o ON o.id = last.order_id
-  WHERE last.action = 'place' ORDER BY o.id
-`;
+interface HeldSale {
+  id: string;
+  /** A founder holds it to look into its streamer (`holdSales`): the flag about them ends that. */
+  review: boolean;
+  /** It earns its streamer something. One that does not has nothing to wait for, whatever hold is left on it. */
+  credited: boolean;
+}
 
 /**
- * Whether a founder holds a sale to look into its streamer (`holdSales`), and the flag about them is still
- * open. Nobody decides that one until this transaction ends.
+ * The sales of a streamer that wait for a founder: those that one put on hold, and those whose card was
+ * probably stolen, which have a flag of their own (`settlement.ts`). One can wait for both.
  */
-async function heldForItsStreamer(tx: postgres.TransactionSql, orderId: string): Promise<boolean> {
-  const [flag] = await tx`
-    SELECT 1 FROM founder_queue_items q
-    JOIN creator_codes k ON q.subject = 'creator:' || k.creator_id::text
-    JOIN orders o ON o.creator_code_id = k.id AND o.attribution = 'credited'
-    WHERE o.id = ${orderId} AND q.kind = 'fraud_flag' AND q.status = 'open' AND 'founder:' = (
-      SELECT CASE h.action WHEN 'place' THEN left(h.actor, 8) END FROM hold_events h
-      WHERE h.order_id = o.id AND h.creator_id IS NULL AND h.reason = 'fraud_review'
-      ORDER BY h.created_at DESC, h.id DESC LIMIT 1
-    )
-    FOR SHARE OF q
-  `;
-  return flag !== undefined;
-}
+const heldSales = (sql: Sql, creatorId: string) => sql<HeldSale[]>`
+  SELECT id, bool_or(reason = 'fraud_review') AS review, credited FROM (
+    SELECT DISTINCT ON (h.order_id, h.reason) h.order_id AS id, h.reason, h.action,
+      o.attribution = 'credited' AS credited
+    FROM hold_events h
+    JOIN orders o ON o.id = h.order_id
+    JOIN creator_codes k ON k.id = o.creator_code_id AND k.creator_id = ${creatorId}
+    WHERE h.reason IN ('fraud_review', 'stolen_card') AND h.creator_id IS NULL
+    ORDER BY h.order_id, h.reason, h.created_at DESC, h.id DESC
+  ) last WHERE action = 'place' GROUP BY id, credited ORDER BY id
+`;
 
 const HOLD_WORDS: Readonly<Record<string, string>> = {
   dispute_rate: 'Payouts held for disputes since',
@@ -98,7 +80,7 @@ export async function flagDetail(
   `;
   if (!who) return [];
   const rate = await disputeRate(sql, { creatorId, now });
-  const held = await heldSales(sql, creatorId);
+  const held = (await heldSales(sql, creatorId)).filter(({ credited }) => credited);
   const text = (label: string, value: string): EvidenceRow => ({ label, value: { text: value } });
   return [
     {
@@ -142,10 +124,11 @@ const actorOf = ({ founderId }: FlagDecision) =>
 
 /**
  * Nothing was wrong: whatever was held for it is let go, and the streamer may move to the full tier,
- * which they may have deserved meanwhile. Their channel is asked about anew, too. A sale that waits for a
- * decision of its own (`heldSales`) goes on waiting: that is about a stolen card, not about the streamer.
- * And the other way round: a sale whose card was in order stays on hold as long as a founder looks into its
- * streamer, and is let go with the flag about them.
+ * which they may have deserved meanwhile. Their channel is asked about anew, too.
+ *
+ * Each flag ends its own holds and no others: one about an order says that its card was not stolen, and one
+ * about a streamer says that nothing was wrong about them, or about the sales that a founder held for it. A
+ * sale that waits for both goes free with the second.
  */
 export async function releaseFlag(
   tx: postgres.TransactionSql,
@@ -154,15 +137,15 @@ export async function releaseFlag(
   const { subject, subjectId, now } = decision;
   const review = { reason: 'fraud_review', actor: actorOf(decision), now } as const;
   if (subject.startsWith('order:')) {
-    if (await heldForItsStreamer(tx, subjectId)) return { released: 0 };
-    return { released: Number(await releaseHold(tx, { orderId: subjectId }, review)) };
+    const card = { ...review, reason: 'stolen_card' } as const;
+    return { released: Number(await releaseHold(tx, { orderId: subjectId }, card)) };
   }
   const creatorId = await flaggedCreator(tx, subjectId);
   if (!creatorId) return { released: 0 };
   let released = 0;
   if (subject.startsWith('creator:')) {
-    for (const { id, ofItsOwn } of await heldSales(tx, creatorId)) {
-      if (!ofItsOwn) released += Number(await releaseHold(tx, { orderId: id }, review));
+    for (const { id } of await heldSales(tx, creatorId)) {
+      released += Number(await releaseHold(tx, { orderId: id }, review));
     }
     released += Number(await releaseHold(tx, { creatorId }, review));
     released += Number(await releaseHold(tx, { creatorId }, { ...review, reason: 'dispute_rate' }));
@@ -179,28 +162,32 @@ export async function releaseFlag(
 }
 
 /**
- * It was fraud. A streamer loses the full tier for it, of which they hear (`followFlags`). What was
+ * It was fraud. A streamer loses the full tier for it, of which they hear (`followFlags`). What a founder
  * held on single sales is decided one by one first, since each is either taken back or let go (27.13).
- * An order that was taken back already earns nobody anything, so there is nothing to hold.
+ * An order that was taken back already earns nobody anything, so there is nothing to hold, and what is left
+ * of a hold for this flag ends with it.
  */
 export async function confirmFlag(
   tx: postgres.TransactionSql,
   decision: FlagDecision,
 ): Promise<undefined> {
   const { subject, subjectId, now } = decision;
+  const review = { reason: 'fraud_review', actor: actorOf(decision), now } as const;
   if (subject.startsWith('order:')) {
     const [sale] = await tx`
       SELECT 1 FROM orders WHERE id = ${subjectId} AND attribution = 'credited'
     `;
-    const review = { reason: 'fraud_review', actor: actorOf(decision), now } as const;
-    if (sale) await placeHold(tx, { orderId: subjectId }, review);
+    if (sale) await placeHold(tx, { orderId: subjectId }, { ...review, reason: 'stolen_card' });
     return;
   }
   const creatorId = subject.startsWith('creator:') ? await flaggedCreator(tx, subjectId) : null;
-  const held = creatorId ? (await heldSales(tx, creatorId)).length : 0;
-  if (held > 0) {
+  if (!creatorId) return;
+  const held = (await heldSales(tx, creatorId)).filter((sale) => sale.review);
+  const earning = held.filter(({ credited }) => credited).length;
+  if (earning > 0) {
     throw new DecisionRefused(
-      `${held === 1 ? 'One of their sales is' : `${held} of their sales are`} on hold. On their page, take back what was fraud and release the rest, and then confirm this.`,
+      `${earning === 1 ? 'One of their sales is' : `${earning} of their sales are`} on hold for this. On their page, take back what was fraud and release the rest, and then confirm this.`,
     );
   }
+  for (const { id } of held) await releaseHold(tx, { orderId: id }, review);
 }

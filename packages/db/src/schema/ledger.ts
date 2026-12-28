@@ -58,6 +58,7 @@ export const HOLD_REASONS = [
   'partial_refund',
   'partial_dispute',
   'refund_pending',
+  'stolen_card',
   // The sales in question, or a streamer's payouts.
   'fraud_review',
   // A streamer's payouts.

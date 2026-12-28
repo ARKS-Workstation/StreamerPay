@@ -1,8 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { TYPED_FAR } from '@sp/config';
 import type { NoticeText } from '@sp/domain';
+import fc from 'fast-check';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { clearSales } from './clearing';
+import { balances } from './balances';
+import { clearSales, releaseRiskySales } from './clearing';
 import type { OrderToSeed, SeededOrder, SeededStreamer } from './fixtures';
 import { flagDetail } from './flag-decisions';
 import {
@@ -16,9 +21,11 @@ import { getCreator } from './creators';
 import { decideQueueItem, openQueueItem, openQueueItems } from './founder-queue';
 import { payoutHolds, placeHold } from './holds';
 import type { TransactionalQueue } from './messages';
+import { MIGRATIONS_DIR } from './migrate';
 import { creatorNotices } from './notices';
 import { foundOwnPurchase } from './own-purchases';
-import { holdSales, releaseSales, takeSalesBack } from './sale-corrections';
+import { creditSales, holdSales, releaseSales, takeSalesBack } from './sale-corrections';
+import { saleRows } from './shown-money';
 import { seedCreator } from './test-helpers';
 import { useSales } from './test-sales';
 
@@ -430,11 +437,13 @@ describe('fraud flags', () => {
       expect(await payouts()).toEqual([]);
     });
 
-    /** What was last done about the hold on an order. */
+    /** What was last done about the holds on an order: 'place' as long as one of them stands. */
     const last = async ({ orderId }: Pick<SeededOrder, 'orderId'>) => {
       const [hold] = await sales.sql<{ action: string }[]>`
-        SELECT action FROM hold_events WHERE order_id = ${orderId} AND reason = 'fraud_review'
-        ORDER BY created_at DESC, id DESC LIMIT 1
+        SELECT action FROM (
+          SELECT DISTINCT ON (reason) action FROM hold_events WHERE order_id = ${orderId}
+          ORDER BY reason, created_at DESC, id DESC
+        ) each_reason ORDER BY action LIMIT 1
       `;
       return hold?.action;
     };
@@ -577,6 +586,396 @@ describe('fraud flags', () => {
         expect(await clears(order)).toBe(false);
         await decide(own(order), 'release');
         expect(await clears(order)).toBe(true);
+      });
+    });
+
+    // Whatever is open about a sale holds it for itself: it goes free once all of it is answered, whichever
+    // came first, and an answer to one question decides no other (8.6, 27.2, 27.4).
+    describe('a sale that waits for more than one answer', () => {
+      const own = ({ orderId }: Pick<SeededOrder, 'orderId'>) => `order:${orderId}`;
+      const isOpen = async (subject: string) => (await flags(subject)).length > 0;
+      const notice = (): NoticeText => ({ kind: 'review', subject: 'A sale', body: 'A sale.' });
+      const takeBack = (order: SeededOrder, why: 'stolen_card' | 'own_purchase') =>
+        takeSalesBack(sales.app, queue, { ...change(order), why, notice });
+      const credit = (order: SeededOrder) =>
+        creditSales(sales.app, queue, { ...change(order), notice });
+      const minute = () => {
+        sales.now = at(60_000);
+      };
+      /** Why what it earns is on hold, and since when, once its refund window is over. */
+      const holds = async () =>
+        (await balances(sales.app, maya.creatorId, sales.now)).holds.map(({ reason, since }) => ({
+          reason,
+          since,
+        }));
+      const waits = async () => (await holds()).length > 0;
+      /** A sale of long ago, of which a card network says now that its card was stolen. */
+      const sold = async (wanted: OrderToSeed = {}) => {
+        const order = await sales.sale({ code: maya.code, ...wanted });
+        sales.later(40);
+        return order;
+      };
+      const warn = async (order: SeededOrder) => {
+        await sales.sql`
+          UPDATE orders SET fraud_warned_at = clock_timestamp() WHERE id = ${order.orderId}
+        `;
+        await sales.settle(order);
+        minute();
+      };
+
+      it('its card, and then a founder who looks into its streamer: either answer leaves the other', async () => {
+        for (const first of ['its own', 'its streamer’s'] as const) {
+          maya = await sales.streamer();
+          const order = await sold();
+          await warn(order);
+          expect([await waits(), await isOpen(own(order))]).toEqual([true, true]);
+          await holdSales(sales.app, change(order));
+          minute();
+          const both = [own(order), `creator:${maya.creatorId}`];
+          const [one = '', other = ''] = first === 'its own' ? both : both.reverse();
+          await decide(one, 'release');
+          minute();
+          await sales.settle(order);
+          expect([await waits(), await isOpen(other)], first).toEqual([true, true]);
+          await decide(other, 'release');
+          minute();
+          await sales.settle(order);
+          expect(await waits(), first).toBe(false);
+        }
+      });
+
+      it('the bank answers for the card alone, and not once a founder has found that it was stolen', async () => {
+        const [looked, found] = [await sold(), await sold()];
+        await warn(looked);
+        await holdSales(sales.app, change(looked));
+        const wins = async (order: SeededOrder) => {
+          await sales.dispute(order, { status: 'won', taken: false });
+          await sales.settle(order);
+          minute();
+        };
+        await wins(looked);
+        expect(await waits()).toBe(true);
+        await decide(`creator:${maya.creatorId}`, 'release');
+        expect(await waits()).toBe(false);
+
+        await warn(found);
+        await decide(own(found), 'confirm');
+        await wins(found);
+        expect(await waits()).toBe(true);
+        // Whoever said so can say on the page of the sales that it was wrong.
+        await releaseSales(sales.app, change(found));
+        expect(await waits()).toBe(false);
+      });
+
+      it('on the page of the sales a founder ends what they held it for, and no more', async () => {
+        const order = await sold();
+        await warn(order);
+        await expect(releaseSales(sales.app, change(order))).rejects.toMatchObject({
+          name: 'CorrectionRefused',
+          message: expect.stringContaining('flag of its own in the queue') as string,
+        });
+        await holdSales(sales.app, change(order));
+        minute();
+        await releaseSales(sales.app, change(order));
+        expect([await waits(), await isOpen(own(order))]).toEqual([true, true]);
+        await decide(own(order), 'release');
+        expect(await waits()).toBe(false);
+      });
+
+      it('whose sale it is says nothing about its card, nor about why a founder holds it', async () => {
+        // Taken for their own purchase while its card was in question, or before that, and credited then.
+        const card = await sold();
+        await warn(card);
+        const held = await holds();
+        expect(held).toMatchObject([{ reason: 'stolen_card' }]);
+        await takeBack(card, 'own_purchase');
+        minute();
+        await credit(card);
+        expect([await holds(), await isOpen(own(card))]).toEqual([held, true]);
+        await decide(own(card), 'release');
+        expect(await waits()).toBe(false);
+
+        const late = await sold({ buyer: { userId: maya.userId } });
+        await warn(late);
+        expect(await isOpen(own(late))).toBe(false);
+        await credit(late);
+        expect([await waits(), await isOpen(own(late))]).toEqual([true, true]);
+        await decide(own(late), 'release');
+
+        const earlier = await sold({ buyer: { userId: maya.userId }, game: 'cozy' });
+        await credit(earlier);
+        expect(await waits()).toBe(false);
+        await warn(earlier);
+        expect([await waits(), await isOpen(own(earlier))]).toEqual([true, true]);
+        await decide(own(earlier), 'release');
+
+        const looked = await sold();
+        await holdSales(sales.app, change(looked));
+        await sales.app.begin((tx) => foundOwnPurchase(tx, looked.orderId, ['card'], sales.now));
+        minute();
+        await credit(looked);
+        expect(await waits()).toBe(true);
+        await decide(`creator:${maya.creatorId}`, 'release');
+        expect(await waits()).toBe(false);
+        // That it was fraud, and was not after all, is an answer about its card as well.
+        const fraud = await sold();
+        await warn(fraud);
+        await takeBack(fraud, 'stolen_card');
+        minute();
+        await credit(fraud);
+        await sales.settle(fraud);
+        expect([await waits(), await isOpen(own(fraud))]).toEqual([false, false]);
+      });
+
+      it('a founder who opens a flag sees how many of its streamer’s sales wait, whatever for', async () => {
+        const [card, looked, both, bought] = [
+          await sold(),
+          await sold(),
+          await sold(),
+          await sold(),
+        ];
+        for (const order of [card, both]) await warn(order);
+        for (const order of [looked, both, bought]) await holdSales(sales.app, change(order));
+        // It earns nobody anything by now, so it waits for nothing.
+        await sales.app.begin((tx) => foundOwnPurchase(tx, bought.orderId, ['card'], sales.now));
+        const [now] = await flagDetail(sales.app, maya.creatorId, sales.now);
+        expect(now?.rows).toContainEqual({ label: 'Sales on hold', value: { text: '3' } });
+      });
+
+      it('that a finding about their streamer was wrong lets go of nothing that waits for its card', async () => {
+        const order = await sold();
+        await warn(order);
+        await flag(`creator:${maya.creatorId}`);
+        await decide(`creator:${maya.creatorId}`, 'confirm');
+        minute();
+        await clearFlags(sales.app, queue, {
+          ...{ creatorId: maya.creatorId, founderId, reason: 'A raid', requestId: 'request' },
+          ...{ notice: notice(), now: sales.now },
+        });
+        expect([await waits(), await isOpen(own(order))]).toEqual([true, true]);
+      });
+
+      it('what Stripe called risky is over with its window, and what a founder looks into is not', async () => {
+        const order = await sales.sale({ code: maya.code, risk: 'elevated' });
+        minute();
+        await holdSales(sales.app, change(order));
+        sales.later(20);
+        const stands = async () => {
+          const page = { creatorId: maya.creatorId, now: sales.now, limit: 5 };
+          const { rows } = await saleRows(sales.app, page);
+          return rows.map(({ held }) => held?.reason ?? null);
+        };
+        const clears = async () => {
+          expect((await clearSales(sales.app, sales.now)).failed).toEqual([]);
+          const [row] = await sales.sql<{ cleared: boolean }[]>`
+            SELECT cleared_at IS NOT NULL AS cleared FROM orders WHERE id = ${order.orderId}
+          `;
+          return row?.cleared;
+        };
+        expect(await stands()).toEqual(['radar_elevated']);
+        expect(await releaseRiskySales(sales.app, sales.now)).toBe(1);
+        expect(await stands()).toEqual(['fraud_review']);
+        expect(await clears()).toBe(false);
+        minute();
+        await decide(`creator:${maya.creatorId}`, 'release');
+        expect(await stands()).toEqual([null]);
+        expect(await clears()).toBe(true);
+      });
+
+      /** What we hear from Stripe, after which the order is settled. */
+      const HEARD = [
+        ...(['card stolen', 'refund leaves', 'refund arrives', 'refund comes back'] as const),
+        'bank decides for us',
+      ] as const;
+      const STEPS = [
+        ...HEARD,
+        ...(['founder holds', 'streamer released', 'streamer confirmed', 'page releases'] as const),
+        ...(['card released', 'card confirmed', 'own purchase found', 'credited'] as const),
+        ...(['taken back: fraud', 'taken back: own'] as const),
+      ] as const;
+
+      /** Runs the steps that can be, and says after each what should hold the sale. */
+      const run = async (steps: readonly (typeof STEPS)[number][]) => {
+        maya = await sales.streamer();
+        const order = await sold();
+        const { orderId } = order;
+        const streamer = `creator:${maya.creatorId}`;
+        /** A founder looks into it. */
+        let look = false;
+        /** What a card network, the bank and a founder have said about its card. */
+        let warned = false;
+        let bank = false;
+        let found: 'fine' | 'stolen' | null = null;
+        const stolen = () => warned && (found ? found === 'stolen' : !bank);
+        /** It is held for its card: from when we have the money until it has left, or somebody has said. */
+        let cardHeld = false;
+        let refund: { id: string; back: boolean } | null = null;
+        let sale: 'credited' | 'own' | 'fraud' = 'credited';
+        let corrected = false;
+        const settled = () => {
+          if (sale === 'credited' && (!stolen() || refund?.back)) cardHeld = false;
+          else if (sale === 'credited' && !refund) cardHeld = true;
+        };
+        for (const [index, step] of steps.entries()) {
+          minute();
+          const credited = sale === 'credited';
+          const [ofIts, ofMaya] = [await isOpen(own(order)), await isOpen(streamer)];
+          if (step === 'founder holds' && credited) {
+            await holdSales(sales.app, change(order));
+            look = true;
+          } else if (step === 'streamer released' && ofMaya) {
+            await decide(streamer, 'release');
+            look = false;
+          } else if (step === 'streamer confirmed' && ofMaya) {
+            const confirmed = decide(streamer, 'confirm');
+            if (look && credited) await expect(confirmed).rejects.toThrow('on hold');
+            else await confirmed;
+            if (!credited) look = false;
+          } else if (step === 'page releases' && credited) {
+            const released = releaseSales(sales.app, change(order));
+            if (look) await released;
+            else if (cardHeld && !ofIts) await released;
+            else await expect(released).rejects.toThrow(cardHeld ? 'flag of its own' : 'changed');
+            if (!look && cardHeld && !ofIts) [found, cardHeld] = ['fine', false];
+            look = false;
+          } else if (step === 'card stolen' && !warned) {
+            await sales.sql`
+              UPDATE orders SET fraud_warned_at = clock_timestamp() WHERE id = ${orderId}
+            `;
+            warned = true;
+          } else if (step === 'refund leaves' && !refund) {
+            refund = { ...(await sales.refund(order, { status: 'pending' })), back: false };
+          } else if (step === 'refund arrives' && !refund?.back) {
+            if (refund) await sales.sentBack(refund, 'succeeded');
+            refund = { ...(refund ?? (await sales.refund(order))), back: true };
+          } else if (step === 'refund comes back' && refund) {
+            await sales.sentBack(refund);
+            refund = null;
+          } else if (step === 'bank decides for us' && !bank) {
+            await sales.dispute(order, { status: 'won', taken: false });
+            bank = true;
+          } else if (step === 'card released' && ofIts) {
+            await decide(own(order), 'release');
+            [found, cardHeld] = ['fine', false];
+          } else if (step === 'card confirmed' && ofIts) {
+            await decide(own(order), 'confirm');
+            found = 'stolen';
+            if (credited) cardHeld = true;
+          } else if (step === 'own purchase found' && credited && !corrected) {
+            await sales.app.begin((tx) => foundOwnPurchase(tx, orderId, ['card'], sales.now));
+            sale = 'own';
+          } else if (step === 'credited' && !credited) {
+            await credit(order);
+            if (sale === 'fraud' && warned) found = 'fine';
+            [sale, corrected] = ['credited', true];
+            settled();
+          } else if (step === 'taken back: fraud' && credited) {
+            await takeBack(order, 'stolen_card');
+            [sale, corrected, look, cardHeld] = ['fraud', true, false, false];
+          } else if (step === 'taken back: own' && credited) {
+            await takeBack(order, 'own_purchase');
+            [sale, corrected, look] = ['own', true, false];
+          } else continue;
+          const heard = HEARD.some((one) => one === step);
+          if (heard) await sales.settle(order);
+          if (heard) settled();
+          const where = steps.slice(0, index + 1).join(', ');
+          // What a founder does is true at once, and settling the order again changes nothing about it.
+          for (const again of heard ? [false] : [false, true]) {
+            if (sale !== 'credited' || refund) break;
+            if (again) await sales.settle(order);
+            expect(await waits(), where).toBe(look || cardHeld);
+            // Somebody is asked about whatever holds it, unless they have answered that it was fraud.
+            if (look) expect(await isOpen(streamer), where).toBe(true);
+            if (cardHeld && found === null) expect(await isOpen(own(order)), where).toBe(true);
+          }
+        }
+        // It clears if nobody has to answer anything about it any more, and not before.
+        expect((await clearSales(sales.app, sales.now)).failed).toEqual([]);
+        const [row] = await sales.sql<{ cleared: boolean }[]>`
+          SELECT cleared_at IS NOT NULL AS cleared FROM orders WHERE id = ${orderId}
+        `;
+        const free = sale === 'credited' && !refund && !look && !cardHeld;
+        expect(row?.cleared, steps.join(', ')).toBe(free);
+      };
+
+      it('in any order', async () => {
+        const property = fc.asyncProperty(
+          fc.array(fc.constantFrom(...STEPS), { minLength: 4, maxLength: 12 }),
+          run,
+        );
+        await fc.assert(property, {
+          numRuns: 40,
+          // Always, since few of the others come to these.
+          examples: [
+            [['founder holds', 'own purchase found', 'streamer released', 'credited']],
+            [['founder holds', 'own purchase found', 'streamer confirmed', 'credited']],
+            [['founder holds', 'taken back: own', 'credited', 'streamer released']],
+            [['card stolen', 'founder holds', 'refund arrives', 'refund comes back']],
+            [['taken back: fraud', 'credited', 'card stolen', 'card released']],
+            [['card stolen', 'taken back: own', 'refund arrives', 'credited']],
+            [['card stolen', 'card confirmed', 'bank decides for us', 'page releases']],
+          ],
+        });
+      }, 120_000);
+
+      it('a flag about it that was decided before the warning says nothing about its card', async () => {
+        const order = await sold();
+        await flag(own(order));
+        await decide(own(order), 'release');
+        minute();
+        await sales.sql`
+          UPDATE orders SET fraud_warned_at = ${sales.now} WHERE id = ${order.orderId}
+        `;
+        await sales.settle(order);
+        expect([await waits(), await isOpen(own(order))]).toEqual([true, true]);
+      });
+
+      it('what was held before a stolen card had a reason of its own is held for it since the same day', async () => {
+        const since = new Map<string, Date>();
+        const placed = async ({ orderId }: SeededOrder, actor: string) => {
+          minute();
+          since.set(orderId, sales.now);
+          const hold = { reason: 'fraud_review', actor, now: sales.now } as const;
+          await sales.app.begin((tx) => placeHold(tx, { orderId }, hold));
+        };
+        // For its card alone, open or found to be stolen, and with a founder who looks into its streamer.
+        const [open, confirmed] = [await sold(), await sold()];
+        for (const order of [open, confirmed]) {
+          await placed(order, 'system:settlement');
+          await flag(own(order));
+        }
+        await sales.sql.begin(async (tx) => {
+          // As a founder's decision left it then, which `decide` does not any more.
+          await tx`SET LOCAL session_replication_role = replica`;
+          await tx`
+            UPDATE founder_queue_items SET status = 'resolved', resolution = 'confirm',
+              resolved_by = ${founderId}, resolved_at = ${sales.now}
+            WHERE subject = ${own(confirmed)}
+          `;
+        });
+        maya = await sales.streamer();
+        const [both, looked] = [await sold(), await sold()];
+        for (const order of [both, looked]) await placed(order, `founder:${founderId}`);
+        await flag(`creator:${maya.creatorId}`);
+        await flag(own(both));
+
+        const file = readFileSync(join(MIGRATIONS_DIR, '0292_stolen_card_holds.sql'), 'utf8');
+        await sales.sql.unsafe(file.split('--> statement-breakpoint').at(-1) ?? '');
+        const stands = async ({ orderId }: SeededOrder) => {
+          const rows = await sales.sql<{ reason: string; at: Date }[]>`
+            SELECT reason, at FROM (
+              SELECT DISTINCT ON (reason) reason, action, created_at AS at FROM hold_events
+              WHERE order_id = ${orderId} ORDER BY reason, created_at DESC, id DESC
+            ) last WHERE action = 'place' ORDER BY reason
+          `;
+          for (const { at: day } of rows) expect(day).toEqual(since.get(orderId));
+          return rows.map(({ reason }) => reason);
+        };
+        expect(await stands(open)).toEqual(['stolen_card']);
+        expect(await stands(confirmed)).toEqual(['stolen_card']);
+        expect(await stands(both)).toEqual(['fraud_review', 'stolen_card']);
+        expect(await stands(looked)).toEqual(['fraud_review']);
       });
     });
 

@@ -390,7 +390,7 @@ describe('a payment that Radar calls risky (plan 13, P28, Creator Terms 27.2)', 
     };
     const HELD = {
       ...{ heldCents: 762n, reservedCents: 0n, clearedCents: 0n },
-      holds: [{ reason: 'fraud_review', cents: 762n }],
+      holds: [{ reason: 'stolen_card', cents: 762n }],
     };
 
     it('nobody is paid for it until a founder has looked, who hears of it once', async () => {

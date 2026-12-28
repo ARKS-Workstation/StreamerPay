@@ -4,7 +4,7 @@ import type postgres from 'postgres';
 import { attributeOrder, type Attribution } from './attribution';
 import { postDisputeFees } from './disputes';
 import { openQueueItem } from './founder-queue';
-import { placeHold, probablyStolen, releaseHold } from './holds';
+import { orderIsHeldFor, placeHold, probablyStolen, releaseHold } from './holds';
 import { syncWithFacts, type PaymentDeps, type PaymentOutcome } from './payments';
 import { saleMoney, type SaleMoney } from './refunds';
 import { alertsAreOff } from './refund-rate';
@@ -171,40 +171,28 @@ async function followPart(
   return changed ? state === 'part' || state === 'leaving' : null;
 }
 
-/** Who holds what a sale earns that was probably paid with a stolen card. */
-const SETTLEMENT = 'system:settlement';
-
 /**
  * The money of a sale that was probably paid with a stolen card goes back at once (`refundByItself`).
  * While it does not, since the bank sent the refund back, nobody is paid for the sale either: what it
- * earns is held, and a flag in the queue has the founders take the sale back or let it go (Creator Terms
- * 8.6, 27.2). It ends by itself once the money goes back after all, or the bank decides a dispute about
- * it for us.
+ * earns is held (`stolen_card`), and a flag in the queue has the founders take the sale back or let it go
+ * (Creator Terms 8.6, 27.2). It ends by itself once the money goes back after all, or the bank decides a
+ * dispute about it for us before a founder has found that the card was stolen.
  *
- * A founder may hold the sale already, to look into its streamer. It has a flag of its own all the same,
- * once for each warning, and their hold stays theirs to end.
+ * Whatever else the sale waits for has a hold of its own, and an answer of its own ends that.
  */
-async function followWarning(
+export async function followWarning(
   tx: postgres.TransactionSql,
   orderId: string,
   state: SaleMoney['state'],
   now: Date,
 ): Promise<void> {
-  const [sale] = await tx<{ stolen: boolean; heldBy: string | null; asked: boolean }[]>`
-    SELECT ${probablyStolen(tx)} AS stolen, EXISTS (
-      SELECT FROM founder_queue_items q
-      WHERE q.kind = 'fraud_flag' AND q.subject = 'order:' || o.id::text
-        AND q.created_at >= o.fraud_warned_at
-    ) AS asked, (
-      SELECT CASE action WHEN 'place' THEN actor END FROM hold_events h
-      WHERE h.order_id = o.id AND h.creator_id IS NULL AND h.reason = 'fraud_review'
-      ORDER BY h.created_at DESC, h.id DESC LIMIT 1
-    ) AS "heldBy"
+  const [sale] = await tx<{ stolen: boolean; held: boolean }[]>`
+    SELECT ${probablyStolen(tx)} AS stolen, ${orderIsHeldFor(tx, 'stolen_card')} AS held
     FROM orders o WHERE o.id = ${orderId} AND o.attribution = 'credited'
   `;
   if (!sale) return;
-  const hold = { reason: 'fraud_review', actor: SETTLEMENT, now } as const;
-  if (sale.stolen && state === 'here' && (sale.heldBy === null || !sale.asked)) {
+  const hold = { reason: 'stolen_card', actor: 'system:settlement', now } as const;
+  if (sale.stolen && state === 'here' && !sale.held) {
     // The flag before the hold, as whoever decides about it takes them.
     await openQueueItem(tx, {
       ...{ kind: 'fraud_flag', subject: `order:${orderId}`, now },
@@ -215,11 +203,7 @@ async function followWarning(
           {
             label: 'What it earns',
             value: {
-              text: `Is on hold. Take the sale back on the page of the streamer’s sales, or release it if the card was the buyer’s own.${
-                sale.heldBy === null
-                  ? ''
-                  : ' If a flag about its streamer is open, it then waits for that one.'
-              }`,
+              text: 'Is on hold. Take the sale back on the page of the streamer’s sales, or release it if the card was the buyer’s own. If a founder holds it as well, it then waits for the flag about its streamer.',
             },
           },
         ],
@@ -227,9 +211,7 @@ async function followWarning(
     });
     await placeHold(tx, { orderId }, hold);
   }
-  if (sale.heldBy === SETTLEMENT && (state === 'back' || !sale.stolen)) {
-    await releaseHold(tx, { orderId }, hold);
-  }
+  if (sale.held && (state === 'back' || !sale.stolen)) await releaseHold(tx, { orderId }, hold);
 }
 
 /**

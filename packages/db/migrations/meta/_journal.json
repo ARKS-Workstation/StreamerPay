@@ -976,6 +976,13 @@
       "breakpoints": true
     },
     {
+      "idx": 292,
+      "version": "7",
+      "when": 1798385375000,
+      "tag": "0292_stolen_card_holds",
+      "breakpoints": true
+    },
+    {
       "idx": 295,
       "version": "7",
       "when": 1798386000000,

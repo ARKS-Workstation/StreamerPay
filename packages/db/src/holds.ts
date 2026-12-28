@@ -51,28 +51,25 @@ export const saleIsHeld = (
 
 /**
  * Of `orders o`: a card network said that its card was probably stolen, and nobody has said since that
- * it was not. That is the bank, when it decides a dispute for us, or a founder, who let the sale go,
- * released the flag about it, or decided whose it is.
+ * it was not. A founder says so when they release the flag about it, or credit the sale after they had
+ * taken it back as fraud. If they confirm the flag it was stolen, whatever the bank says. Before either,
+ * the bank says so when it decides a dispute for us. No other answer is one about the card.
  */
 export const probablyStolen = (sql: Sql): Fragment => sql`(
   o.fraud_warned_at IS NOT NULL
-  AND NOT EXISTS (
+  AND coalesce((
+    SELECT q.resolution = 'confirm' FROM founder_queue_items q
+    WHERE q.kind = 'fraud_flag' AND q.subject = 'order:' || o.id::text
+      AND q.resolved_at >= o.fraud_warned_at
+    ORDER BY q.resolved_at DESC, q.id DESC LIMIT 1
+  ), NOT EXISTS (
     SELECT FROM disputes d
     WHERE d.order_id = o.id AND d.second_payment_id IS NULL AND d.status = 'won'
-  )
+  ))
   AND NOT EXISTS (
-    SELECT FROM hold_events h
-    WHERE h.order_id = o.id AND h.creator_id IS NULL AND h.reason = 'fraud_review'
-      AND h.action = 'release' AND starts_with(h.actor, 'founder:')
-      AND h.created_at >= o.fraud_warned_at
+    SELECT FROM order_corrections c
+    WHERE c.order_id = o.id AND c.was = 'fraud' AND c.created_at >= o.fraud_warned_at
   )
-  -- Its hold can go on for what a founder looks into about its streamer (releaseFlag).
-  AND NOT EXISTS (
-    SELECT FROM founder_queue_items q
-    WHERE q.kind = 'fraud_flag' AND q.subject = 'order:' || o.id::text
-      AND q.resolution = 'release' AND q.resolved_at >= o.fraud_warned_at
-  )
-  AND NOT EXISTS (SELECT FROM order_corrections c WHERE c.order_id = o.id)
 )`;
 
 export interface HoldChange {

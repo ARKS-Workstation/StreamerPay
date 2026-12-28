@@ -5,6 +5,7 @@ import {
   creatorSales,
   issueConsoleInvite,
   migrate,
+  settleOrder,
   type RateLimiter,
   type SaleView,
   type TransactionalQueue,
@@ -166,6 +167,20 @@ describe('the sales of a creator', () => {
     expect(await change('release-sales', picked([odd]))).toBe(200);
     expect(await rows('held')).toEqual([]);
     expect(await told()).toEqual([]);
+  });
+
+  it('one whose card was reported stolen is on hold too, and is let go with its own flag', async () => {
+    const [stolen, odd] = [await sale(5), await sale(9)];
+    await db.sql`UPDATE orders SET fraud_warned_at = ${hoursAgo(1)} WHERE id = ${stolen.orderId}`;
+    await settleOrder({ sql: app, clock: () => NOW }, stolen.orderId, null);
+    expect(await change('hold-sales', picked([odd]))).toBe(200);
+    const signs = async () => (await rows('held')).map((row) => row.signs);
+    expect(await signs()).toEqual(['On hold · Card reported stolen', 'On hold']);
+    // All of them, or none.
+    expect(await change('release-sales', picked([odd, stolen]))).toEqual([409, 'refused']);
+    expect(await signs()).toHaveLength(2);
+    expect(await change('release-sales', picked([odd]))).toBe(200);
+    expect(await signs()).toEqual(['On hold · Card reported stolen']);
   });
 
   it('take nothing that the page would not send', async () => {
