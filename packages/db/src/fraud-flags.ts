@@ -4,6 +4,8 @@ import type postgres from 'postgres';
 
 import { AccountChangeError, founderActor, type AccountChange } from './account-change';
 import { writeAudit } from './audit';
+import { ofItsOwner } from './codes';
+import { CorrectionRefused } from './corrections';
 import { foundFraud } from './creator-tiers';
 import { openQueueItem, settleQueueItems } from './founder-queue';
 import type { TransactionalQueue } from './messages';
@@ -108,7 +110,7 @@ export async function flagOwnPurchases(sql: postgres.Sql, now: Date): Promise<nu
   const found = await sql<{ creatorId: string; orders: number }[]>`
     SELECT k.creator_id AS "creatorId", count(*)::int AS orders
     FROM orders o JOIN creator_codes k ON k.id = o.creator_code_id
-    WHERE o.attribution = 'self_purchase' AND o.paid_at <= ${now}
+    WHERE o.attribution = 'self_purchase' AND ${ofItsOwner(sql)} AND o.paid_at <= ${now}
       AND o.paid_at > greatest(${daysAgo(now, days)}, (
         SELECT max(q.resolved_at) FROM founder_queue_items q
         WHERE q.kind = 'fraud_flag' AND q.subject = 'creator:' || k.creator_id::text
@@ -177,7 +179,8 @@ export async function followFlags(
 
 /**
  * Takes back what a founder had confirmed about a streamer, since it was wrong (28.4): the way to the
- * full tier is open again, and they hear so. It goes on record as a flag that was released.
+ * full tier is open again, what is still held for it is let go, and they hear so. It goes on record as a
+ * flag that was released. So a newer flag that is open, with holds of its own, is decided first.
  */
 export function clearFlags(
   sql: postgres.Sql,
@@ -191,10 +194,11 @@ export function clearFlags(
     `;
     if (!flagged) throw new AccountChangeError('changed');
     const subject = `creator:${creatorId}`;
-    await openQueueItem(tx, {
+    const { opened } = await openQueueItem(tx, {
       ...{ kind: 'fraud_flag', subject, now },
       evidence: { summary: 'What we had confirmed about them was wrong', facts: [] },
     });
+    if (!opened) throw new CorrectionRefused('Decide the open flag about them in the queue first.');
     const release = { kind: 'fraud_flag', subjects: [subject], decision: 'release' } as const;
     await settleQueueItems(tx, { ...release, founderId, now });
     const entry = { actor: founderActor(founderId), action: 'creator.clear_flags', reason };

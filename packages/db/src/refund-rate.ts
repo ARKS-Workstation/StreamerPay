@@ -1,6 +1,8 @@
 import { REFUND_RATE } from '@sp/config';
 import type postgres from 'postgres';
 
+import { ofItsOwner } from './codes';
+
 /**
  * The share of a code's recent orders that was refunded (plan 13, P28, T54; Creator Terms 21.3): while
  * it is too high, no sale with the code shows on the streamer's overlay or in the game. What the sales
@@ -13,12 +15,12 @@ type Fragment = postgres.PendingQuery<postgres.Row[]>;
 const DAY_MS = 86_400_000;
 
 /**
- * The orders with a code at a moment. A payment too many went back by itself (Refund Policy 13.1),
- * which says nothing about what the streamer sold.
+ * The orders with a code at a moment, since it is its owner's. A payment too many went back by itself
+ * (Refund Policy 13.1), which says nothing about what the streamer sold.
  */
 const ordersWith = (sql: Sql, code: Fragment, now: Date): Fragment => sql`
-  SELECT o.paid_at, o.status FROM orders o
-  WHERE o.creator_code_id = ${code} AND o.paid_at <= ${now} AND NOT EXISTS (
+  SELECT o.paid_at, o.status FROM orders o JOIN creator_codes own ON own.id = o.creator_code_id
+  WHERE o.creator_code_id = ${code} AND ${ofItsOwner(sql, 'own')} AND o.paid_at <= ${now} AND NOT EXISTS (
     SELECT FROM refunds r WHERE r.order_id = o.id AND r.second_payment_id IS NULL
       AND r.path = 'automatic' AND r.reason = 'paid_twice'
   )

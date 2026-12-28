@@ -30,3 +30,22 @@ export function whichSales(sales: readonly NamedSale[]): string {
   const when = first.day === last.day ? `from ${first.day}` : `from ${first.day} to ${last.day}`;
   return `${all.length} sales of ${games}, ${when}`;
 }
+
+/** A sale that counts for its streamer after all. */
+export interface CreditedSale extends NamedSale {
+  /** Its money went back to the buyer. */
+  back: boolean;
+}
+
+/** What sales pay that count after all: as any other, but for those whose money went back. */
+export function whatTheyPay(sales: readonly CreditedSale[]): string {
+  const back = sales.filter((sale) => sale.back);
+  const usual = `${sales.length === 1 ? 'It counts' : 'They count'} for you now like any other sale. If the refund window is over, your commission has cleared already; otherwise it clears on the usual day. It goes out with your next payout after that.`;
+  if (back.length === 0) return usual;
+  const nothing =
+    back.length === 1
+      ? 'The money for this sale went back to the buyer, so the sale pays you nothing. If the money comes to us again, you get your commission.'
+      : 'The money for these sales went back to the buyers, so they pay you nothing. If the money comes to us again, you get your commission.';
+  if (back.length === sales.length) return nothing;
+  return `${usual}\n\nThis is different for ${whichSales(back)}. ${nothing}`;
+}

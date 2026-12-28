@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { balances } from './balances';
 import type { SeededOrder, SeededStreamer } from './fixtures';
 import type { TransactionalQueue } from './messages';
+import { findFaults, MONEY_CHECKS, moneyCheck } from './money-checks';
 import { approveBatch, draftPayouts, payoutBatch } from './payout-batches';
 import {
   bankFileStore,
@@ -12,7 +13,7 @@ import {
   takeBankFile,
   type PayoutExportDeps,
 } from './payout-export';
-import { markPayoutFailed, markPayoutsPaid } from './payout-results';
+import { markPayoutArrived, markPayoutFailed, markPayoutsPaid } from './payout-results';
 import { books, seedPayee } from './test-books';
 import { useSales } from './test-sales';
 
@@ -57,7 +58,7 @@ describe('AT-14 a refund after the payout', () => {
     const file = await takeBankFile(sales.app, keys.sealing, {
       ...{ batchId, founderId, seen: { fileTakenAt }, now: sales.now },
     });
-    if (typeof file === 'string' || 'onHold' in file) throw new Error(JSON.stringify(file));
+    if (typeof file === 'string' || !('content' in file)) throw new Error(JSON.stringify(file));
     return file.content;
   };
   const context = () => ({ queue, actor: `founder:${founderId}`, requestId: 'r', now: sales.now });
@@ -192,5 +193,67 @@ describe('AT-14 a refund after the payout', () => {
     await sales.refundAll(second);
     expect(await lastLines(second)).toContainEqual(['referral_reversal', bo.creatorId, -127]);
     expect((await money(bo)).clearedCents).toBe(3683n - 127n);
+  });
+
+  // Creator Terms 36.26: a share that was paid is not taken back, whatever our books said meanwhile.
+  it('comes while we thought that the transfer had failed: the company bears it once it turns out', async () => {
+    await january();
+    const [refunded, disputed, before] = sold;
+    if (!refunded || !disputed || !before) throw new Error('nothing sold');
+    const batchId = await approved();
+    await toTheBank(batchId);
+    await sales.refundAll(before);
+    const payoutOf = async ({ creatorId }: SeededStreamer) => {
+      const payout = (await seen(batchId)).payouts.find((one) => one.creatorId === creatorId);
+      if (!payout) throw new Error('not in the batch');
+      return payout;
+    };
+    const { id: payoutId, leftAt } = await payoutOf(bo);
+    const notice = () => ({ kind: 'payout', subject: 'x', body: 'x' }) as const;
+    sales.later(3);
+    const failed = await markPayoutFailed(sales.app, context(), {
+      ...{ payoutId, failure: 'not_sent', reason: 'Not sent.', newDetails: false, feeCents: 0n },
+      ...{ seen: { status: 'exported', leftAt }, notice },
+    });
+    expect(failed).toBe('marked');
+    sales.later(1);
+    await sales.refundAll(refunded);
+    await sales.dispute(disputed);
+    await sales.settle(disputed);
+    for (const order of [refunded, disputed]) {
+      expect(await lastLines(order)).toContainEqual(['referral_reversal', bo.creatorId, -127]);
+    }
+    expect((await money(bo)).clearedCents).toBe(3683n - 254n);
+
+    const { failedAt } = await payoutOf(bo);
+    sales.later(1);
+    const arrived = { payoutId, failedAt: failedAt ?? sales.now, reference: 'SP-1', notice };
+    expect(
+      await markPayoutArrived(sales.app, context(), { ...arrived, reason: 'On our statement.' }),
+    ).toBe('marked');
+    expect(await money(bo)).toMatchObject({ paidCents: 3683n, clearedCents: 0n });
+    for (const order of [refunded, disputed, before]) {
+      expect(await lastLines(order)).toContainEqual(absorbed);
+      expect((await sales.standing(order)).filter((cents) => cents !== 0)).toEqual([]);
+      expect((await sales.sums(order))[bo.creatorId]).toBe(127);
+    }
+    // Nobody else has more or less than before, and the books still agree with the money.
+    expect(await sales.sums(refunded)).toMatchObject({
+      ...{ [maya.creatorId]: 0, company_cost: -127 - 159 },
+    });
+    for (const check of MONEY_CHECKS) {
+      const ids = { order: sold.map(({ orderId }) => orderId), payout: [payoutId], streamer: [] };
+      const about = { ids: ids[moneyCheck(check).of], now: sales.now };
+      expect(await findFaults(sales.app, check, about), check).toEqual([]);
+    }
+    // And if the refund does not reach the buyer in the end, the company gets that back.
+    const [refund] = await sales.sql<{ id: string }[]>`
+      SELECT id FROM refunds WHERE order_id = ${refunded.orderId}
+    `;
+    await sales.sentBack({ id: refund?.id ?? '' });
+    await sales.settle(refunded);
+    expect(await sales.sums(refunded)).toMatchObject({
+      ...{ [maya.creatorId]: 762, [bo.creatorId]: 127, company_cost: 0 },
+    });
   });
 });

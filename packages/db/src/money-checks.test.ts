@@ -6,12 +6,14 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { payableLines } from './balances';
 import { closeAccount } from './closing';
 import { payOut, type SeededOrder, type SeededStreamer } from './fixtures';
+import type { TransactionalQueue } from './messages';
 import { findFaults, MONEY_CHECKS, moneyCheck, type Fault, type MoneyCheck } from './money-checks';
 import { foundOwnPurchase } from './own-purchases';
 import { moveVoidedShare } from './reversals';
+import { creditSales, takeSalesBack } from './sale-corrections';
 import { recordSecondPayment } from './second-payments';
 import { settleOrder } from './settlement';
-import { recordReferralVoid, settledCharge } from './test-helpers';
+import { recordReferralVoid, seedCreator, settledCharge } from './test-helpers';
 import { EXAMPLES, useSales, type Sales } from './test-sales';
 
 type Found = Partial<Record<MoneyCheck, Fault[]>>;
@@ -105,7 +107,10 @@ describe('the checks of the money (plan 5.7)', () => {
     | 'paidVoid'
     | 'absorbed'
     | 'twice'
-    | 'waiting',
+    | 'waiting'
+    | 'fraud'
+    | 'credited'
+    | 'kept',
     SeededOrder
   >;
   let maya: SeededStreamer;
@@ -201,6 +206,35 @@ describe('the checks of the money (plan 5.7)', () => {
       to: 'draft',
     });
 
+    // What a founder said about whose sale an order is: fraud, and credited after all, each kind of it.
+    const { userId: founderId } = await seedCreator(sales.sql, 'ada');
+    await sales.sql`INSERT INTO founders (user_id) VALUES (${founderId})`;
+    const queue: TransactionalQueue = { send: async () => 'job' };
+    const correct = async (order: SeededOrder, creatorId: string, credited: boolean) => {
+      const change = {
+        ...{ creatorId, founderId, reason: 'They wrote to us', requestId: 'request' },
+        ...{ orderIds: [order.orderId], now: sales.now },
+        notice: () => ({ kind: 'review', subject: 'A sale', body: 'A sale.' }) as const,
+      };
+      await (credited
+        ? creditSales(sales.app, queue, change)
+        : takeSalesBack(sales.app, queue, { ...change, why: 'software' }));
+    };
+    for (const example of EXAMPLES.filter((one) => one.with.code)) {
+      const { order, maya: whose } = await sales.example(example);
+      if (!example.with.own) await correct(order, whose, false);
+      if (example.with.boosted) shop.fraud = order;
+      const again = await sales.example(example);
+      if (!example.with.own) await correct(again.order, again.maya, false);
+      await correct(again.order, again.maya, true);
+      if (example.with.boosted && example.with.referred) shop.credited = again.order;
+    }
+    // And one whose inviter was paid their share, and kept it.
+    const third = await sales.streamer(bo);
+    shop.kept = await sales.sale({ code: third.code });
+    await payOut(sales.sql, bo.creatorId, [await lineOf(shop.kept, 'referral')]);
+    for (const credited of [false, true]) await correct(shop.kept, third.creatorId, credited);
+
     // Paid twice, and the second payment is back with the buyer. The bank asked for it as well.
     shop.twice = await sales.sale({ code: maya.code });
     secondPayment = `pi_${randomUUID().slice(0, 13)}`;
@@ -263,8 +297,8 @@ describe('the checks of the money (plan 5.7)', () => {
     `;
     expect(counted?.orders).toBeGreaterThan(35);
     expect(counted?.groups.filter((kind) => kind !== null)).toEqual([
-      ...['boost', 'cost', 'dispute_reinstated', 'dispute_withdrawn', 'reattribution', 'refund'],
-      ...['refund_failed', 'sale', 'void'],
+      ...['boost', 'correction', 'cost', 'dispute_reinstated', 'dispute_withdrawn'],
+      ...['reattribution', 'refund', 'refund_failed', 'sale', 'void'],
     ]);
   });
 
@@ -462,6 +496,68 @@ describe('the checks of the money (plan 5.7)', () => {
     expect(about(boost)).toEqual({
       ...{ shares: [shop.boosted.orderId], commission: [shop.boosted.orderId] },
     });
+  });
+
+  // The triggers hold the new lines of a correction to N and not each to its rate.
+  it('shares: of a correction too, whoever gets too much of it', async () => {
+    /** Changes one of the new lines of an order's last correction. */
+    const corrected =
+      ({ orderId }: SeededOrder, by: Record<string, number>) =>
+      async (tx: postgres.TransactionSql) => {
+        for (const [line, cents] of Object.entries(by)) {
+          const { count } = await tx`
+            UPDATE ledger_entries SET amount_cents = amount_cents + ${cents}
+            WHERE reverses_entry_id IS NULL AND line = ${line} AND entry_group_id = (
+              SELECT id FROM ledger_entry_groups WHERE order_id = ${orderId} AND kind = 'correction'
+              ORDER BY id DESC LIMIT 1
+            )
+          `;
+          expect(count).toBe(1);
+        }
+      };
+    // All of the publisher's money on the platform's account.
+    const all = await afterBreaking(
+      sales,
+      corrected(shop.fraud, { platform_share: 2413, publisher_share: -2413 }),
+    );
+    expect(about(all)).toEqual({ shares: [shop.fraud.orderId] });
+    expect(facts(all.shares?.[0])).toEqual({
+      ...{ Order: shop.fraud.orderId, Line: 'platform_share' },
+      ...{ 'Should be': 127, 'In the ledger': 2540 },
+    });
+    // The platform has nothing of one whose inviter has a share of it, now or from before.
+    for (const order of [shop.credited, shop.kept]) {
+      const cent = await afterBreaking(
+        sales,
+        corrected(order, { platform_share: 1, publisher_share: -1 }),
+      );
+      expect(about(cent)).toEqual({ shares: [order.orderId] });
+      expect(facts(cent.shares?.[0])).toMatchObject({ 'Should be': 0, 'In the ledger': 1 });
+    }
+    // What the publisher lacks is with nobody whose share has a rate.
+    const lacks = await afterBreaking(sales, corrected(shop.kept, { publisher_share: -5 }));
+    expect(facts(lacks.shares?.[0])).toMatchObject({
+      ...{ Line: 'publisher_share', 'Should be': 1651, 'In the ledger': 1646 },
+    });
+  });
+
+  it('shares: the publisher’s is on the account of whose game it is', async () => {
+    const [other] = await sales.sql<{ id: string }[]>`
+      INSERT INTO publishers (name) VALUES ('Somebody Else AB') RETURNING id
+    `;
+    for (const { orderId } of [shop.normal, shop.boosted, shop.foundOwn, shop.fraud]) {
+      const found = await afterBreaking(
+        sales,
+        (tx) => tx`
+          UPDATE ledger_entries SET account_id = ${other?.id ?? ''}
+          WHERE order_id = ${orderId} AND line = 'publisher_share'
+        `,
+      );
+      expect(about(found)).toEqual({ shares: [orderId] });
+      expect(facts(found.shares?.[0])).toMatchObject({
+        ...{ Line: 'publisher_share', 'On the account of': 'Somebody Else AB' },
+      });
+    }
   });
 
   it('standing: a sale is taken back with its money, and stands otherwise', async () => {

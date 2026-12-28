@@ -436,7 +436,7 @@ export function accountActions(
               change: 'clear-flags',
               label: 'Take the fraud finding back',
               title: `Were we wrong about ${page}?`,
-              says: 'A founder confirmed a sign of fraud, and that keeps them on the limited tier. Taking it back opens the way to the full tier. Sales that were taken back stay so: credit them on the page of their sales.',
+              says: 'A founder confirmed a sign of fraud, and that keeps them on the limited tier. Taking it back opens the way to the full tier, and whatever is still on hold for it is released. Sales that were taken back stay so: credit them on the page of their sales.',
               done: 'They can get the full tier again.',
               reason: `What showed that we were wrong. ${LOGGED}`,
               notice: notices.flagsCleared,

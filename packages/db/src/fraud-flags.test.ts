@@ -2,6 +2,7 @@ import { TYPED_FAR } from '@sp/config';
 import type { NoticeText } from '@sp/domain';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { clearSales } from './clearing';
 import type { OrderToSeed, SeededOrder, SeededStreamer } from './fixtures';
 import { flagDetail } from './flag-decisions';
 import {
@@ -16,7 +17,8 @@ import { decideQueueItem, openQueueItem, openQueueItems } from './founder-queue'
 import { payoutHolds, placeHold } from './holds';
 import type { TransactionalQueue } from './messages';
 import { creatorNotices } from './notices';
-import { holdSales, releaseSales } from './sale-corrections';
+import { foundOwnPurchase } from './own-purchases';
+import { holdSales, releaseSales, takeSalesBack } from './sale-corrections';
 import { seedCreator } from './test-helpers';
 import { useSales } from './test-sales';
 
@@ -387,23 +389,141 @@ describe('fraud flags', () => {
       expect(await tier()).toBe('limited');
     });
 
-    it('an order with a flag: what it pays is held, or let go', async () => {
-      const { orderId } = await sales.sale({ code: maya.code });
-      const subject = `order:${orderId}`;
-      const evidence = { summary: 'Odd', facts: [] };
-      const last = async () => {
-        const [hold] = await sales.sql`
-          SELECT action FROM hold_events WHERE order_id = ${orderId}
-          ORDER BY created_at DESC, id DESC LIMIT 1
-        `;
-        return hold?.action as string;
-      };
-      await openQueueItem(sales.app, { kind: 'fraud_flag', subject, evidence, now: sales.now });
+    it('not while another flag about them is open: that has holds of its own (27.2)', async () => {
+      const subject = `creator:${maya.creatorId}`;
+      const payouts = async () =>
+        (await payoutHolds(sales.app, maya.creatorId)).map(({ reason }) => reason);
+      const hold = (reason: 'dispute_rate' | 'fraud_review') =>
+        sales.app.begin((tx) =>
+          placeHold(
+            tx,
+            { creatorId: maya.creatorId },
+            { reason, actor: 'system:test', now: sales.now },
+          ),
+        );
+      const clear = () =>
+        clearFlags(sales.app, queue, {
+          ...{ creatorId: maya.creatorId, founderId, reason: 'A raid', requestId: 'request' },
+          notice: { kind: 'review', subject: 'We were wrong', body: 'We were wrong.' },
+          now: sales.now,
+        });
+      await flag(subject);
+      await hold('fraud_review');
       await decide(subject, 'confirm');
-      expect(await last()).toBe('place');
-      await openQueueItem(sales.app, { kind: 'fraud_flag', subject, evidence, now: sales.now });
+      // Months later too many of their sales are disputed, and a founder looks into one of them.
+      sales.later(30);
+      await flag(subject, 'Many of this streamer’s sales are disputed');
+      await hold('dispute_rate');
+      const order = await sales.sale({ code: maya.code });
+      await holdSales(sales.app, change(order));
+      await expect(clear()).rejects.toThrow('Decide the open flag about them in the queue first.');
+      expect(await payouts()).toEqual(['dispute_rate', 'fraud_review']);
+      expect(await last(order)).toBe('place');
+      expect(await onMaya()).toHaveLength(1);
+      expect(await creatorNotices(sales.app, maya.creatorId, sales.now)).toEqual([]);
+
+      // Once that one is decided, what the first one held goes with the finding (28.4).
+      await releaseSales(sales.app, change(order));
+      await decide(subject, 'confirm');
+      sales.later(1);
+      await clear();
+      expect(await payouts()).toEqual([]);
+    });
+
+    /** What was last done about the hold on an order. */
+    const last = async ({ orderId }: Pick<SeededOrder, 'orderId'>) => {
+      const [hold] = await sales.sql<{ action: string }[]>`
+        SELECT action FROM hold_events WHERE order_id = ${orderId} AND reason = 'fraud_review'
+        ORDER BY created_at DESC, id DESC LIMIT 1
+      `;
+      return hold?.action;
+    };
+    const flag = (subject: string, summary = 'Odd') =>
+      openQueueItem(sales.app, {
+        ...{ kind: 'fraud_flag', subject, evidence: { summary, facts: [] }, now: sales.now },
+      });
+    /** A sale of which a card network says that its card was stolen, while its money is with us. */
+    const stolen = async () => {
+      const order = await sales.sale({ code: maya.code });
+      await sales.sql`
+        UPDATE orders SET fraud_warned_at = ${sales.now} WHERE id = ${order.orderId}
+      `;
+      await sales.settle(order);
+      return order;
+    };
+
+    it('an order with a flag: what it pays is held, or let go', async () => {
+      const order = await sales.sale({ code: maya.code });
+      const subject = `order:${order.orderId}`;
+      await flag(subject);
+      await decide(subject, 'confirm');
+      expect(await last(order)).toBe('place');
+      await flag(subject);
       await decide(subject, 'release');
-      expect(await last()).toBe('release');
+      expect(await last(order)).toBe('release');
+    });
+
+    // Creator Terms 8.6, 27.2: such a sale waits until somebody has decided about it.
+    it('a sale with a stolen card stays held whatever is decided about its streamer', async () => {
+      const [order, odd] = [await stolen(), await sales.sale({ code: maya.code })];
+      await holdSales(sales.app, change(odd));
+      expect([await last(order), await last(odd)]).toEqual(['place', 'place']);
+      sales.later(1);
+      await decide(`creator:${maya.creatorId}`, 'release');
+      expect([await last(order), await last(odd)]).toEqual(['place', 'release']);
+      expect(await flags(`order:${order.orderId}`)).toHaveLength(1);
+      // Nobody has said that the card was the buyer's own: it does not clear, and is held as before.
+      sales.later(20);
+      const cleared = async () => {
+        expect((await clearSales(sales.app, sales.now)).failed).toEqual([]);
+        const rows = await sales.sql<{ id: string }[]>`
+          SELECT id FROM orders WHERE cleared_at IS NOT NULL
+            AND id IN ${sales.sql([order.orderId, odd.orderId])}
+        `;
+        return rows.map(({ id }) => id);
+      };
+      expect(await cleared()).toEqual([odd.orderId]);
+      await sales.settle(order);
+      expect(await last(order)).toBe('place');
+      await decide(`order:${order.orderId}`, 'release');
+      expect(await last(order)).toBe('release');
+      expect(await cleared()).toHaveLength(2);
+    });
+
+    // Creator Terms 27.13: the founder does as the flag says, on the page of the streamer's sales.
+    it('a sale that a founder took back holds nobody up, and its own flag is decided with it', async () => {
+      const order = await stolen();
+      sales.later(1);
+      await takeSalesBack(sales.app, queue, {
+        ...{ ...change(order), why: 'stolen_card' },
+        notice: (): NoticeText => ({ kind: 'review', subject: 'Taken back', body: 'Taken.' }),
+      });
+      expect(await flags(`order:${order.orderId}`)).toEqual([]);
+      const [item] = await sales.sql`
+        SELECT status, resolution, resolved_by FROM founder_queue_items
+        WHERE subject = ${`order:${order.orderId}`}
+      `;
+      expect(item).toEqual({ status: 'resolved', resolution: 'confirm', resolved_by: founderId });
+      expect(await last(order)).toBe('release');
+      // Another flag about it, confirmed: nobody earns on it, so there is nothing to hold.
+      await flag(`order:${order.orderId}`);
+      await decide(`order:${order.orderId}`, 'confirm');
+      expect(await last(order)).toBe('release');
+      await flag(`creator:${maya.creatorId}`);
+      await decide(`creator:${maya.creatorId}`, 'confirm');
+      expect(await onMaya()).toEqual([]);
+    });
+
+    it('nor does one that turned out to be their own purchase while it was held', async () => {
+      const order = await sales.sale({ code: maya.code });
+      await holdSales(sales.app, change(order));
+      const found = sales.app.begin((tx) =>
+        foundOwnPurchase(tx, order.orderId, ['card'], sales.now),
+      );
+      expect(await found).toBe(true);
+      sales.later(1);
+      await decide(`creator:${maya.creatorId}`, 'confirm');
+      expect(await onMaya()).toEqual([]);
     });
   });
 });

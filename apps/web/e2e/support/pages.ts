@@ -611,6 +611,13 @@ export const PAGES: readonly PageState[] = [
     firstScreen: true,
   },
   {
+    name: 'console-payouts-arrived',
+    path: '/console/payouts/2025-04',
+    founder: true,
+    opens: 'It arrived for kimono',
+    firstScreen: true,
+  },
+  {
     name: 'console-reconciliation',
     path: '/console/reconciliation',
     founder: true,

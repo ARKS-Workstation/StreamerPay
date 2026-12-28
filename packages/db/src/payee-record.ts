@@ -59,16 +59,20 @@ export const sameAccount = (sql: Sql, of: string, other: string): Fragment => sq
   AND ${sql(of)}.hmac_key_version = ${sql(other)}.hmac_key_version
 )`;
 
+/** The open items `match` about a name of the streamer `creatorId` that is like one on a sanctions list. */
+export const openMatches = (sql: Sql, creatorId: Fragment): Fragment => sql`
+  FROM founder_queue_items match
+  JOIN payout_profiles named ON match.subject = 'payout_profile:' || named.id
+  WHERE named.creator_id = ${creatorId} AND match.kind = 'payee_check' AND match.status = 'open'
+    AND match.evidence->>'listed' IS NOT NULL
+`;
+
 /**
  * SQL that is true while a founder has not decided about a name of the streamer `creatorId` that is
  * like one on a sanctions list. Whoever gives another name meanwhile is not paid under that one either.
  */
-export const matchIsOpen = (sql: Sql, creatorId: Fragment): Fragment => sql`EXISTS (
-  SELECT FROM founder_queue_items match
-  JOIN payout_profiles named ON match.subject = 'payout_profile:' || named.id
-  WHERE named.creator_id = ${creatorId} AND match.kind = 'payee_check' AND match.status = 'open'
-    AND match.evidence->>'listed' IS NOT NULL
-)`;
+export const matchIsOpen = (sql: Sql, creatorId: Fragment): Fragment =>
+  sql`EXISTS (SELECT ${openMatches(sql, creatorId)})`;
 
 /** By the ID of some details, or by that of the streamer, whose newest ones they are then. */
 export async function payeeToCheck(sql: Sql, id: string): Promise<PayeeToCheck | null> {

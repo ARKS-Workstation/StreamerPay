@@ -150,7 +150,7 @@ test(
 );
 
 test(
-  'the transfers are marked as paid, but for one that comes back',
+  'the transfers are marked as paid, but for one that comes back, and that one once it turns out',
   { tag: NEEDS_QUEUE },
   async ({ browser }) => {
     const now = new Date();
@@ -172,8 +172,17 @@ test(
     await expect(rows).toHaveCount(4);
     const dialog = page.getByRole('dialog');
 
-    // One comes back. They read why, and the money waits for the next batch.
+    // One comes back. They read why, and the money waits for the next batch. Whether it came back or was
+    // never sent is for the founder to say: neither is picked for them.
     await press(button(page, `Failed for ${kim}`));
+    await expect(dialog.getByRole('radio', { checked: true })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Mark failed' }).click();
+    await expect(dialog.getByRole('group', { name: 'What happened' })).toHaveAccessibleDescription(
+      /Say which it was\./,
+    );
+    const back = dialog.getByRole('radio', { name: 'The bank sent it back' });
+    await expect(back).toBeFocused();
+    await back.check();
     await dialog.getByRole('button', { name: 'Mark failed' }).click();
     await expect(dialog.getByLabel('Why')).toHaveAccessibleDescription(/Say why\. They read it\./);
     await expect(dialog.getByLabel('Why')).toBeFocused();
@@ -229,12 +238,32 @@ test(
     expect(await confirmedBy(owner)).toEqual([
       ...['payout.failed', 'payout_batch.paid', 'payout_batch.paid'],
     ]);
+
+    // It was the wrong row: this one is on our bank's statement, and nobody pays it a second time.
+    await press(button(page, `It arrived for ${kim}`));
+    await expect(dialog).toContainText('$30.00 leaves their balance again');
+    await dialog.getByRole('button', { name: 'Mark paid' }).click();
+    await expect(dialog.getByLabel('Bank reference')).toBeFocused();
+    await dialog.getByLabel('Bank reference').fill('SP-0029');
+    await dialog.getByLabel('Reason').fill('It is on our statement.');
+    await expectNoAxeViolations(page);
+    await dialog.getByRole('button', { name: 'Mark paid' }).click();
+    await expect(said(page)).toHaveText(`Marked ${kim}’s payout as paid.`);
+    await expect(rows.filter({ hasText: kim })).toContainText('SP-0029');
+    await expect(failed).toHaveCount(0);
+    await expect(fact(page, 'Paid')).toContainText('$135.00');
+    expect((await confirmedBy(owner)).at(-1)).toBe('payout.arrived');
     await context.close();
 
-    // The streamer whose transfer came back reads the bank's words on their dashboard.
+    // The streamer whose transfer came back reads the bank's words on their dashboard, and what was wrong.
     const dashboard = await dashboardOf(browser, small, { viewport: PHONE });
     await dashboard.goto('/dashboard/notices');
+    // It was their first one, so the milestone comes as well, and leaves by itself.
+    const milestone = dashboard.locator('[data-milestone-card]');
+    await expect(milestone).toContainText('Payout sent.');
+    await expect(milestone).toHaveCount(0, { timeout: 15_000 });
     await expect(dashboard.getByRole('main')).toContainText('The bank has closed this account.');
+    await expect(dashboard.getByRole('main')).toContainText('payout did arrive');
     await expectNoAxeViolations(dashboard);
     await dashboard.context().close();
   },

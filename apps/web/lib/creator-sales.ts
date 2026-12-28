@@ -1,6 +1,6 @@
 import type { CreatorSale } from '@sp/db';
 import { noticeDay, salesCreditedNotice, salesTakenBackNotice, type NamedSales } from '@sp/emails';
-import type { NamedSale } from '@sp/emails/sale-names';
+import type { CreditedSale } from '@sp/emails/sale-names';
 import { formatMoney, type DateContext } from '@sp/ui/format';
 
 import type { NoticeView } from '../chrome/notice-words';
@@ -9,7 +9,7 @@ import { consoleMoment } from './leads';
 
 /** A streamer's sales as the console lists them, ready for the browser. */
 
-export interface SaleRow extends NamedSale {
+export interface SaleRow extends CreditedSale {
   id: string;
   /** When it was paid, for the founder who reads it. */
   paid: string;
@@ -40,17 +40,20 @@ function signsOf(sale: CreatorSale): string {
 }
 
 export function saleRow(sale: CreatorSale, dates: DateContext): SaleRow {
-  const { id, game, paidAt, cents } = sale;
+  const { id, game, paidAt, cents, back } = sale;
   return {
-    ...{ id, game, day: noticeDay(paidAt), at: paidAt.getTime() },
+    ...{ id, game, day: noticeDay(paidAt), at: paidAt.getTime(), back },
     paid: consoleMoment(dates)(paidAt),
     gets: formatMoney(cents),
     signs: signsOf(sale),
   };
 }
 
-/** Where the sales go in a notice that is not about any yet: `whichSales` names them in the browser. */
-export const SALES_SLOT = { which: '[[which]]', count: '[[count]]' };
+/**
+ * Where the sales go in a notice that is not about any yet: `whichSales` and `whatTheyPay` say it in the
+ * browser.
+ */
+export const SALES_SLOT = { which: '[[which]]', count: '[[count]]', pays: '[[pays]]' };
 
 /** One sale, or several. */
 export interface SaleNotice {

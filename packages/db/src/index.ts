@@ -1398,3 +1398,4 @@ export { addressesThatLeft, forgetLeftLeads, hashLeftLeads } from './left-leads'
 export { proveSellers, type ProvenSellers } from './perks';
 export { savedTimeZone } from './dashboard-settings';
 export { linksInRecap } from './missing-links';
+export { markPayoutArrived, type PayoutArrivedNotice } from './payout-results';

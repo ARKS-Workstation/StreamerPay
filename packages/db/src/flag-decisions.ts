@@ -2,6 +2,7 @@ import { DISPUTE_HOLD, OWN_PURCHASES_AGAIN } from '@sp/config';
 import { isUuid } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { ofItsOwner } from './codes';
 import { raiseTier } from './creator-tiers';
 import { DecisionRefused } from './decision-refused';
 import { disputeRate } from './dispute-rate';
@@ -26,18 +27,26 @@ async function flaggedCreator(sql: Sql, subjectId: string): Promise<string | nul
     SELECT id FROM creators WHERE id = ${subjectId}
     UNION ALL SELECT creator_id FROM creator_codes WHERE id = ${subjectId}
     UNION ALL SELECT k.creator_id FROM orders o JOIN creator_codes k ON k.id = o.creator_code_id
-      WHERE o.id = ${subjectId}
+      WHERE o.id = ${subjectId} AND ${ofItsOwner(sql)}
     LIMIT 1
   `;
   return row?.id ?? null;
 }
 
-/** The orders of a streamer that a founder holds to look into them (`holdSales`). */
-const heldSales = (sql: Sql, creatorId: string) => sql<{ id: string }[]>`
-  SELECT order_id AS id FROM (
+/**
+ * The sales of a streamer that wait until a founder has looked into them: those that one put on hold
+ * (`holdSales`), and with a stolen card (`settlement.ts`). An order that earns nobody anything has nothing
+ * to wait for, whatever hold is left on it. `ownFlag`: whether the sale has an open flag of its own.
+ */
+const heldSales = (sql: Sql, creatorId: string) => sql<{ id: string; ownFlag: boolean }[]>`
+  SELECT order_id AS id, EXISTS (
+    SELECT 1 FROM founder_queue_items q
+    WHERE q.kind = 'fraud_flag' AND q.status = 'open' AND q.subject = 'order:' || order_id::text
+  ) AS "ownFlag"
+  FROM (
     SELECT DISTINCT ON (h.order_id) h.order_id, h.action
     FROM hold_events h
-    JOIN orders o ON o.id = h.order_id
+    JOIN orders o ON o.id = h.order_id AND o.attribution = 'credited'
     JOIN creator_codes k ON k.id = o.creator_code_id AND k.creator_id = ${creatorId}
     WHERE h.reason = 'fraud_review' AND h.creator_id IS NULL
     ORDER BY h.order_id, h.created_at DESC, h.id DESC
@@ -60,7 +69,7 @@ export async function flagDetail(
   const [who] = await sql<{ handle: string; tier: string; own: number }[]>`
     SELECT handle, tier, (
       SELECT count(*)::int FROM orders o JOIN creator_codes k ON k.id = o.creator_code_id
-      WHERE k.creator_id = c.id AND o.attribution = 'self_purchase'
+      WHERE k.creator_id = c.id AND o.attribution = 'self_purchase' AND ${ofItsOwner(sql)}
         AND o.paid_at > ${new Date(now.getTime() - OWN_PURCHASES_AGAIN.days * DAY_MS)}
     ) AS own
     FROM creators c WHERE id = ${creatorId}
@@ -111,7 +120,8 @@ const actorOf = ({ founderId }: FlagDecision) =>
 
 /**
  * Nothing was wrong: whatever was held for it is let go, and the streamer may move to the full tier,
- * which they may have deserved meanwhile. Their channel is asked about anew, too.
+ * which they may have deserved meanwhile. Their channel is asked about anew, too. A sale with an open flag
+ * of its own waits for the decision about that one: it is about a stolen card, not about the streamer.
  */
 export async function releaseFlag(
   tx: postgres.TransactionSql,
@@ -126,8 +136,8 @@ export async function releaseFlag(
   if (!creatorId) return { released: 0 };
   let released = 0;
   if (subject.startsWith('creator:')) {
-    for (const { id } of await heldSales(tx, creatorId)) {
-      released += Number(await releaseHold(tx, { orderId: id }, review));
+    for (const { id, ownFlag } of await heldSales(tx, creatorId)) {
+      if (!ownFlag) released += Number(await releaseHold(tx, { orderId: id }, review));
     }
     released += Number(await releaseHold(tx, { creatorId }, review));
     released += Number(await releaseHold(tx, { creatorId }, { ...review, reason: 'dispute_rate' }));
@@ -146,6 +156,7 @@ export async function releaseFlag(
 /**
  * It was fraud. A streamer loses the full tier for it, of which they hear (`followFlags`). What was
  * held on single sales is decided one by one first, since each is either taken back or let go (27.13).
+ * An order that was taken back already earns nobody anything, so there is nothing to hold.
  */
 export async function confirmFlag(
   tx: postgres.TransactionSql,
@@ -153,8 +164,11 @@ export async function confirmFlag(
 ): Promise<undefined> {
   const { subject, subjectId, now } = decision;
   if (subject.startsWith('order:')) {
+    const [sale] = await tx`
+      SELECT 1 FROM orders WHERE id = ${subjectId} AND attribution = 'credited'
+    `;
     const review = { reason: 'fraud_review', actor: actorOf(decision), now } as const;
-    await placeHold(tx, { orderId: subjectId }, review);
+    if (sale) await placeHold(tx, { orderId: subjectId }, review);
     return;
   }
   const creatorId = subject.startsWith('creator:') ? await flaggedCreator(tx, subjectId) : null;

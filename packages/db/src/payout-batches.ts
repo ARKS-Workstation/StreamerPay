@@ -7,7 +7,7 @@ import type postgres from 'postgres';
 import { withAudit, writeAudit } from './audit';
 import { acceptFewBuyers, mayGoByHand, payableLines, type HeldReason } from './balances';
 import type { TransactionalQueue } from './messages';
-import { matchIsOpen, PAYEE_HOLDS } from './payee-record';
+import { matchIsOpen, openMatches, PAYEE_HOLDS } from './payee-record';
 import { BUYERS_BY_HAND } from './schema/ledger';
 
 /**
@@ -124,18 +124,55 @@ async function redraft(
     if (same(was, share)) continue;
     changed = true;
     if (was) await tx`DELETE FROM payouts WHERE id = ${was.id}`;
-    if (!share) continue;
-    const [payout] = await tx<{ id: string }[]>`
-      INSERT INTO payouts (batch_id, creator_id, payout_profile_id, amount_cents)
-      VALUES (${batch.id}, ${creatorId}, ${share.profileId}, ${share.amountCents.toString()})
-      RETURNING id
-    `;
-    await tx`
-      INSERT INTO payout_items (payout_id, ledger_entry_id)
-      SELECT ${payout?.id ?? ''}, unnest(${share.lineIds}::uuid[])
-    `;
+    if (share) await addPayout(tx, batch, creatorId, share);
   }
   return changed;
+}
+
+async function addPayout(
+  tx: postgres.TransactionSql,
+  batch: OpenBatch,
+  creatorId: string,
+  share: Share,
+): Promise<void> {
+  const [payout] = await tx<{ id: string }[]>`
+    INSERT INTO payouts (batch_id, creator_id, payout_profile_id, amount_cents)
+    VALUES (${batch.id}, ${creatorId}, ${share.profileId}, ${share.amountCents.toString()})
+    RETURNING id
+  `;
+  await tx`
+    INSERT INTO payout_items (payout_id, ledger_entry_id)
+    SELECT ${payout?.id ?? ''}, unnest(${share.lineIds}::uuid[])
+  `;
+}
+
+/** One draft is made at a time, and nobody changes what its lines are meanwhile. */
+const holdDrafts = (tx: postgres.TransactionSql) =>
+  tx`SELECT pg_advisory_xact_lock(hashtextextended('payout_batches:draft', 0))`;
+
+/**
+ * Takes a streamer out of the draft while `change` changes what became of their lines, and puts them back
+ * with what it should pay them then. An approval that is under way comes first; once a batch is
+ * approved, nobody leaves it like this.
+ */
+export async function outOfDraft<T>(
+  tx: postgres.TransactionSql,
+  creatorId: string,
+  change: () => Promise<T>,
+): Promise<T> {
+  await holdDrafts(tx);
+  const [draft] = await tx<OpenBatch[]>`
+    SELECT id, cutoff_at AS "cutoffAt" FROM payout_batches WHERE status = 'draft' FOR UPDATE
+  `;
+  const taken =
+    draft &&
+    (await tx`DELETE FROM payouts WHERE batch_id = ${draft.id} AND creator_id = ${creatorId}`);
+  const result = await change();
+  if (draft && taken && taken.count > 0) {
+    const share = await shareOf(tx, creatorId, draft.cutoffAt);
+    if (share) await addPayout(tx, draft, creatorId, share);
+  }
+  return result;
 }
 
 /**
@@ -147,6 +184,9 @@ async function redraft(
  * A share in somebody else's sale is held by the newest check of the two, as in `balances.ts`: a match
  * can be found after the approval, or a founder voids the invitation (36.20). Not once the transfer has
  * left, since the share stays paid then (36.26), unless it came back.
+ *
+ * So is all of it from the moment that a name of the streamer is like one on a sanctions list, until a
+ * founder has decided about it (16.5), and also if it is another name than the one the batch pays.
  */
 export const standingHolds = (sql: Sql, { draft = false }: { draft?: boolean } = {}) => sql`
   SELECT reason, order_id IS NULL AND ledger_entry_id IS NULL AS whole, created_at AS since FROM (
@@ -176,7 +216,21 @@ export const standingHolds = (sql: Sql, { draft = false }: { draft?: boolean } =
   ) newest ON true
   WHERE i.payout_id = p.id AND (p.left_at IS NULL OR p.status = 'failed')
     AND (voided.at IS NOT NULL OR newest.result IS DISTINCT FROM 'passed')
+  UNION ALL
+  SELECT 'sanctions_match', true, found.since
+  FROM (SELECT min(match.created_at) AS since ${openMatches(sql, sql`p.creator_id`)}) found
+  WHERE found.since IS NOT NULL AND (p.left_at IS NULL OR p.status = 'failed')
 `;
+
+/**
+ * Of a payout `p`: the details that it goes to did not work since it was drafted, as when an earlier
+ * transfer to them came back, and its streamer was asked for others (7.3). No draft pays to them.
+ */
+export const detailsFailed = (sql: Sql) => sql`(
+  p.status IN ('included', 'exported') AND EXISTS (
+    SELECT FROM payout_profiles d WHERE d.id = p.payout_profile_id AND d.needs_update_at IS NOT NULL
+  )
+)`;
 
 /** Has the job hand a batch over, or make its bank file again, for the founder who waits for it. */
 export async function askForExport(
@@ -227,7 +281,7 @@ export async function draftPayouts(
 ): Promise<{ batchId: string; payouts: number } | null> {
   const period = payoutPeriod(now);
   return sql.begin(async (tx) => {
-    await tx`SELECT pg_advisory_xact_lock(hashtextextended('payout_batches:draft', 0))`;
+    await holdDrafts(tx);
     const there = await tx`SELECT 1 FROM payout_batches WHERE period = ${period}`;
     if (there.length > 0) return null;
     const [waiting] = await tx<{ id: string }[]>`
@@ -425,6 +479,8 @@ export interface BatchPayout {
   newDetails: boolean;
   /** They have given other details since this was approved. It still goes to these (16.7). */
   olderDetails: boolean;
+  /** These details did not work since, so it cannot go to them (`detailsFailed`). */
+  failedDetails: boolean;
   /** A closed account gets one last payout (30.5), a suspended one what it honestly earned (27.10). */
   account: 'active' | 'paused' | 'suspended' | 'closed';
   /** Why it, or a sale in it, is on hold by now, though it was drafted before. */
@@ -435,7 +491,12 @@ export interface BatchPayout {
    * it again.
    */
   sentBeforeCents: bigint;
-  /** What waits for a founder about them in the queue. */
+  /**
+   * What of it went out before and was marked as sent back by the bank, without having been marked paid.
+   * That is how it goes when an account is closed, and also when somebody marked the wrong payout.
+   */
+  sentBackCents: bigint;
+  /** What waits for a founder about them in the queue, or about any details that they gave. */
   openItems: number;
   status: 'included' | 'exported' | 'paid' | 'failed';
   exportedAt: Date | null;
@@ -504,9 +565,18 @@ export async function payoutBatch(
     WHERE b.id = ${batchId}
   `;
   if (!batch) return null;
+  /** What of a payout `p` was in another one, `o`, of which `such` is so. */
+  const alsoIn = (such: postgres.PendingQuery<postgres.Row[]>) => sql`(
+    SELECT coalesce(sum(e.amount_cents), 0)::text
+    FROM payout_items i JOIN ledger_entries e ON e.id = i.ledger_entry_id
+    WHERE i.payout_id = p.id AND EXISTS (
+      SELECT FROM payout_items was JOIN payouts o ON o.id = was.payout_id
+      WHERE was.ledger_entry_id = i.ledger_entry_id AND was.payout_id <> p.id AND ${such}
+    )
+  )`;
   const payouts = await sql<
-    (Omit<BatchPayout, 'amountCents' | 'sentBeforeCents'> &
-      DigestedShare & { sentBefore: string })[]
+    (Omit<BatchPayout, 'amountCents' | 'sentBeforeCents' | 'sentBackCents'> &
+      DigestedShare & { sentBefore: string; sentBack: string })[]
   >`
     SELECT p.id, p.creator_id AS "creatorId", p.payout_profile_id AS "profileId", c.handle,
       d.payout_name AS payee, d.country, p.amount_cents::text AS cents,
@@ -520,17 +590,15 @@ export async function payoutBatch(
       b.status <> 'draft' AND EXISTS (
         SELECT FROM payout_profiles n WHERE n.creator_id = c.id AND n.version > d.version
       ) AS "olderDetails",
-      c.status AS account, hold.reason AS "heldFor",
-      (SELECT coalesce(sum(e.amount_cents), 0)::text
-       FROM payout_items i JOIN ledger_entries e ON e.id = i.ledger_entry_id
-       WHERE i.payout_id = p.id AND EXISTS (
-         SELECT FROM payout_items was JOIN payouts o ON o.id = was.payout_id
-         WHERE was.ledger_entry_id = i.ledger_entry_id AND was.payout_id <> p.id
-           AND (o.paid_at IS NOT NULL OR (o.failure = 'not_sent' AND o.left_at IS NOT NULL))
-       )) AS "sentBefore",
+      ${detailsFailed(sql)} AS "failedDetails", c.status AS account, hold.reason AS "heldFor",
+      ${alsoIn(
+        sql`(o.paid_at IS NOT NULL OR (o.failure = 'not_sent' AND o.left_at IS NOT NULL))`,
+      )} AS "sentBefore",
+      ${alsoIn(sql`o.failure = 'returned' AND o.paid_at IS NULL`)} AS "sentBack",
       (SELECT count(*)::int FROM founder_queue_items q
-       WHERE q.status = 'open'
-         AND (q.subject = 'creator:' || c.id OR q.subject = 'payout_profile:' || d.id)) AS "openItems",
+       WHERE q.status = 'open' AND (q.subject = 'creator:' || c.id OR q.subject IN (
+         SELECT 'payout_profile:' || theirs.id FROM payout_profiles theirs WHERE theirs.creator_id = c.id
+       ))) AS "openItems",
       p.status, p.exported_at AS "exportedAt", p.left_at AS "leftAt", p.paid_at AS "paidAt",
       p.bank_reference AS "bankReference", p.failed_at AS "failedAt", p.failure,
       p.failure_reason AS "failureReason"
@@ -553,10 +621,11 @@ export async function payoutBatch(
   return {
     ...batch,
     readySince: batch.status === 'draft' ? await readySince(sql, batch) : 0,
-    payouts: payouts.map(({ cents, sentBefore, profileId: _, ...payout }) => ({
+    payouts: payouts.map(({ cents, sentBefore, sentBack, profileId: _, ...payout }) => ({
       ...payout,
       amountCents: BigInt(cents),
       sentBeforeCents: BigInt(sentBefore),
+      sentBackCents: BigInt(sentBack),
     })),
     // Of these very payouts: a founder approves what the page showed them, and nothing newer.
     digest: digestOf(batch, payouts),

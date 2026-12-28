@@ -24,6 +24,7 @@ import {
   takeBankFile,
 } from './payout-export';
 import {
+  markPayoutArrived,
   markPayoutFailed,
   markPayoutsPaid,
   paidPayout,
@@ -108,7 +109,7 @@ describe('what became of the transfers (plan 7.2 step 5, 7.3)', () => {
       ...{ batchId, founderId, now: at },
       seen: { fileTakenAt: (await seen(batchId)).fileTakenAt },
     });
-    if (typeof file === 'string' || 'onHold' in file) throw new Error(JSON.stringify(file));
+    if (typeof file === 'string' || !('content' in file)) throw new Error(JSON.stringify(file));
     return file.content;
   };
   /** The batch of the day, approved, and with whoever pays it unless told otherwise. */
@@ -156,6 +157,19 @@ describe('what became of the transfers (plan 7.2 step 5, 7.3)', () => {
     return markPayoutFailed(app, context(at), {
       ...{ payoutId, failure, newDetails, feeCents, notice, seen: saw },
       reason: 'The account is closed.',
+    });
+  };
+  /** A founder sees that it did arrive, on a page that shows the mark as it is, or as it was. */
+  const arrive = async (
+    batchId: string,
+    by: Streamer,
+    { at = now, mark = null as Date | null } = {},
+  ) => {
+    const { id: payoutId, failedAt } = await payoutOf(batchId, by);
+    return markPayoutArrived(app, context(at), {
+      ...{ payoutId, failedAt: mark ?? failedAt ?? now, reference: 'BANK-0302' },
+      reason: 'It is on our statement of March 3.',
+      notice: (about) => ({ kind: 'payout', subject: 'Arrived', body: JSON.stringify(about) }),
     });
   };
   const told = async (by: Streamer) =>
@@ -519,11 +533,15 @@ describe('what became of the transfers (plan 7.2 step 5, 7.3)', () => {
       now = new Date('2027-04-01T06:00:00Z');
       const april = await draftPayouts(app, now);
       const batchId = april?.batchId ?? '';
-      const before = async (by: Streamer) => (await payoutOf(batchId, by)).sentBeforeCents;
-      expect(await before(maya)).toBe(3000n);
-      expect(await before(erik)).toBe(6000n);
+      const before = async (by: Streamer) => {
+        const { sentBeforeCents, sentBackCents } = await payoutOf(batchId, by);
+        return [sentBeforeCents, sentBackCents];
+      };
+      expect(await before(maya)).toEqual([3000n, 0n]);
+      expect(await before(erik)).toEqual([6000n, 0n]);
       expect((await payoutOf(batchId, erik)).amountCents).toBe(6700n);
-      expect(await before(sam)).toBe(0n);
+      // It is said of his as well, but not as something that is wrong.
+      expect(await before(sam)).toEqual([0n, 3000n]);
     });
 
     it('tells them what their money waits for as things stand, and not as somebody typed it', async () => {
@@ -580,6 +598,205 @@ describe('what became of the transfers (plan 7.2 step 5, 7.3)', () => {
       expect(await emails(maya)).toHaveLength(0);
       expect(await notices(maya)).toHaveLength(1);
       expect(await told(maya)).toMatchObject({ details: 'needed', closed: true });
+    });
+  });
+
+  // Else the next batch pays it once more, and nobody can say that it did arrive.
+  describe('failed by mistake: it did arrive', () => {
+    const APRIL = new Date('2027-04-01T06:00:00Z');
+    const bankFees = async () => {
+      const [row] = await db.sql<{ cents: string; lines: number }[]>`
+        SELECT coalesce(sum(amount_cents), 0)::text AS cents, count(*)::int AS lines
+        FROM ledger_entries WHERE line = 'bank_return_fee'
+      `;
+      return [BigInt(row?.cents ?? '0'), row?.lines ?? 0] as const;
+    };
+    const asksForDetails = async (by: Streamer) =>
+      (
+        await db.sql<{ asks: boolean }[]>`
+          SELECT needs_update_at IS NOT NULL AS asks FROM payout_profiles
+          WHERE creator_id = ${by.creatorId} ORDER BY version
+        `
+      ).map(({ asks }) => asks);
+
+    it('is paid with what it paid, all that went with the mark goes, and they hear so', async () => {
+      const maya = await ready();
+      const march = await batchOf(MARCH);
+      const [cents, lines] = await bankFees();
+      now = days(3);
+      await fail(march, maya, 'returned', { feeCents: 500n });
+      expect(await asksForDetails(maya)).toEqual([true]);
+      now = days(4);
+      expect(await arrive(march, maya)).toBe('marked');
+
+      const payout = await payoutOf(march, maya);
+      expect(payout).toMatchObject({
+        ...{ status: 'paid', leftAt: MARCH, paidAt: now, bankReference: 'BANK-0302' },
+        ...{ failedAt: null, failure: null, failureReason: null },
+      });
+      expect(await statuses(march)).toEqual(['closed', 'paid']);
+      expect(await money(maya)).toMatchObject({ paidCents: 3000n, clearedCents: 0n });
+      expect(await asksForDetails(maya)).toEqual([false]);
+      // The fee is taken back by a line of its own (17.2), since the ledger forgets nothing.
+      expect(await bankFees()).toEqual([cents, lines + 2]);
+      expect((await notices(maya)).map(({ subject }) => subject)).toEqual([
+        ...['2027-03-01 returned', 'Arrived'],
+      ]);
+      expect(await told(maya)).toEqual({
+        ...{ period: '2027-03-01', reference: 'BANK-0302', detailsWork: true },
+      });
+      expect(await audits(`payout:${payout.id}`)).toMatchObject([
+        { action: 'payout.failed' },
+        {
+          ...{ actor: `founder:${founderId}`, action: 'payout.arrived' },
+          before: { status: 'failed', failure: 'returned', reason: 'The account is closed.' },
+          after: { status: 'paid', reference: 'BANK-0302', detailsWork: true, feeCents: '500' },
+        },
+      ]);
+      const [reached] = await db.sql`
+        SELECT first_payout_at AS at, (
+          SELECT count(*)::int FROM funnel_events
+          WHERE subject_id = c.id AND event = 'creator.first_payout_paid'
+        ) AS stages FROM creators c WHERE id = ${maya.creatorId}
+      `;
+      expect(reached).toEqual({ at: now, stages: 1 });
+      // The other founder's click.
+      expect(await arrive(march, maya, { mark: days(3) })).toBe('changed');
+      expect(await notices(maya)).toHaveLength(2);
+    });
+
+    it('once, when two founders say so at the same moment', async () => {
+      const maya = await ready();
+      const march = await batchOf(MARCH);
+      await fail(march, maya, 'returned', { feeCents: 500n });
+      const [, lines] = await bankFees();
+      const both = await atOnce(
+        db.sql,
+        (tx) => tx`SELECT 1 FROM payout_batches WHERE id = ${march} FOR UPDATE`,
+        [() => arrive(march, maya), () => arrive(march, maya)],
+      );
+      expect(both.sort()).toEqual(['changed', 'marked']);
+      expect((await bankFees())[1]).toBe(lines + 1);
+      expect(await notices(maya)).toHaveLength(2);
+    });
+
+    it('is taken out of the draft that would pay it again, which pays the rest', async () => {
+      const [maya, erik] = [await ready(), await ready()];
+      const march = await batchOf(MARCH);
+      await fail(march, maya, 'not_sent');
+      await fail(march, erik, 'not_sent');
+      await book.sale(maya, 14, { cents: 2500n });
+      await book.sale(maya, 14, { cents: 2500n });
+      now = APRIL;
+      const batchId = (await draftPayouts(app, APRIL))?.batchId ?? '';
+      expect(await payoutOf(batchId, maya)).toMatchObject({
+        ...{ amountCents: 8000n, sentBeforeCents: 3000n },
+      });
+      const others = await payoutOf(batchId, erik);
+      expect(await arrive(march, maya)).toBe('marked');
+      expect(await payoutOf(batchId, maya)).toMatchObject({
+        ...{ amountCents: 5000n, sentBeforeCents: 0n, first: false },
+      });
+      expect((await payoutOf(batchId, erik)).id).toBe(others.id);
+      expect(await money(maya)).toMatchObject({ paidCents: 3000n, clearedCents: 5000n });
+
+      // With nothing else to pay, nobody is left of him in it.
+      expect(await arrive(march, erik)).toBe('marked');
+      expect((await seen(batchId)).payouts).toHaveLength(1);
+    });
+
+    it('waits until they are out of a batch that is approved', async () => {
+      const maya = await ready();
+      const march = await batchOf(MARCH);
+      await fail(march, maya, 'not_sent');
+      const april = await batchOf(APRIL, null);
+      expect(await arrive(march, maya)).toEqual({ again: '2027-04-01' });
+      expect(await money(maya)).toMatchObject({ paidCents: 0n, inPayoutCents: 3000n });
+      expect(await fail(april, maya, 'not_sent')).toBe('marked');
+      expect(await arrive(march, maya)).toBe('marked');
+      expect(await money(maya)).toMatchObject({ paidCents: 3000n, clearedCents: 0n });
+    });
+
+    it('is not for one that never left us, nor for another mark than the founder saw', async () => {
+      const [maya, erik] = [await ready(), await ready()];
+      const batchId = await batchOf(MARCH, null);
+      await fail(batchId, maya, 'not_sent');
+      expect(await arrive(batchId, maya)).toBe('not_left');
+      await handOver(batchId);
+      await takeFile(batchId);
+      expect(await arrive(batchId, erik)).toBe('changed');
+      await fail(batchId, erik, 'not_sent');
+      expect(await arrive(batchId, erik, { mark: days(-1) })).toBe('changed');
+      expect(await statuses(batchId)).toEqual(['closed', 'failed', 'failed']);
+      const nobody = {
+        ...{ payoutId: randomUUID(), failedAt: now, reference: 'x', reason: 'x' },
+        notice: () => ({ kind: 'payout', subject: 'x', body: 'x' }) as const,
+      };
+      expect(await markPayoutArrived(app, context(), nobody)).toBe('changed');
+    });
+
+    it('means that the bank has the file, so another one that waits for the rest goes', async () => {
+      const [maya, erik] = [await ready(), await ready()];
+      const batchId = await batchOf(MARCH);
+      await fail(batchId, maya, 'not_sent');
+      const { fileTakenAt } = await seen(batchId);
+      const asked = { batchId, founderId, seen: { fileTakenAt }, requestId: 'r', now };
+      expect(await exportAgain(app, queue, asked)).toBe('queued');
+      await handOver(batchId);
+      expect((await seen(batchId)).fileUntil).not.toBeNull();
+      expect(await arrive(batchId, maya)).toBe('marked');
+      expect(await seen(batchId)).toMatchObject({ fileUntil: null, exportable: false });
+      expect((await payoutOf(batchId, erik)).status).toBe('exported');
+    });
+
+    it('keeps when it was paid and under which reference, if it had been marked so before', async () => {
+      const maya = await ready();
+      const batchId = await batchOf(MARCH);
+      now = days(2);
+      await pay(batchId);
+      now = days(5);
+      await fail(batchId, maya, 'not_sent');
+      now = days(6);
+      expect(await arrive(batchId, maya)).toBe('marked');
+      expect(await payoutOf(batchId, maya)).toMatchObject({
+        ...{ status: 'paid', paidAt: days(2), bankReference: 'BANK-0301' },
+      });
+      // Nobody had asked them for anything.
+      expect(await told(maya)).toMatchObject({ reference: 'BANK-0301', detailsWork: false });
+    });
+
+    it('can still come back later, and goes on record once more', async () => {
+      const maya = await ready();
+      const march = await batchOf(MARCH);
+      await fail(march, maya, 'returned', { feeCents: 500n });
+      now = days(1);
+      await arrive(march, maya);
+      const [cents] = await bankFees();
+      now = days(6);
+      expect(await fail(march, maya, 'returned', { feeCents: 700n })).toBe('marked');
+      expect((await bankFees())[0]).toBe(cents - 700n);
+      expect(await money(maya)).toMatchObject({ paidCents: 0n, clearedCents: 3000n });
+      expect((await notices(maya)).map(({ subject }) => subject)).toEqual([
+        ...['2027-03-01 returned', 'Arrived', '2027-03-01 returned'],
+      ]);
+      now = days(7);
+      expect(await arrive(march, maya)).toBe('marked');
+      expect((await bankFees())[0]).toBe(cents);
+    });
+
+    it('still asks for new details if another transfer to them came back', async () => {
+      const maya = await ready(2000n);
+      const march = await batchOf(MARCH);
+      await pay(march);
+      for (let i = 0; i < 3; i += 1) await book.sale(maya, 14, { cents: 2000n });
+      const april = await batchOf(APRIL);
+      await fail(march, maya, 'returned');
+      now = days(1, APRIL);
+      await fail(april, maya, 'returned');
+      expect(await arrive(march, maya)).toBe('marked');
+      expect(await asksForDetails(maya)).toEqual([true]);
+      expect(await told(maya)).toMatchObject({ detailsWork: false });
+      expect(await money(maya)).toMatchObject({ paidCents: 6000n, clearedCents: 6000n });
     });
   });
 

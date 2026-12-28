@@ -451,9 +451,12 @@ function FailedDialog({
   onClose: () => void;
   onDone: () => void;
 }) {
-  // One that never left for the bank cannot come back from it.
+  // One that never left for the bank cannot come back from it. Of any other a founder says which it was:
+  // either way the next batch pays it again.
   const leaves = row.left === null;
-  const [failure, setFailure] = useState<'returned' | 'not_sent'>(leaves ? 'not_sent' : 'returned');
+  const [failure, setFailure] = useState<'returned' | 'not_sent' | null>(
+    leaves ? 'not_sent' : null,
+  );
   const [newDetails, setNewDetails] = useState(false);
   const { taken } = batch.file;
   const goesBack = `${row.amount} goes back to their balance, for the next batch. They get an email that says why, and what to do.`;
@@ -473,13 +476,13 @@ function FailedDialog({
       }
       submitLabel={leaves ? 'Take out' : 'Mark failed'}
       destructive
-      fields={['why', 'fee']}
+      fields={['failure', 'why', 'fee']}
       reason={null}
       read={(data) => {
         const reason = String(data.get('why') ?? '')
           .trim()
           .replace(/\s+/g, ' ');
-        return reason
+        return failure && reason
           ? {
               path: `/console/api/payouts/failed/${row.id}`,
               body: {
@@ -488,7 +491,12 @@ function FailedDialog({
                 fee: String(data.get('fee') ?? ''),
               },
             }
-          : { errors: { why: 'Say why. They read it.' } };
+          : {
+              errors: {
+                ...(failure ? {} : { failure: 'Say which it was.' }),
+                ...(reason ? {} : { why: 'Say why. They read it.' }),
+              },
+            };
       }}
       about={{ invalid_request: 'why', names_account: 'why', bad_fee: 'fee' }}
       send={confirmedRequest}
@@ -498,7 +506,7 @@ function FailedDialog({
       {(errors) => (
         <>
           {leaves ? null : (
-            <RadioGroup legend="What happened">
+            <RadioGroup legend="What happened" {...errors.failure}>
               <Radio
                 name="failure"
                 label="The bank sent it back"
@@ -662,8 +670,64 @@ export function PayoutTable({ batch }: { batch: BatchView }) {
   );
 }
 
+/** Says that a transfer did arrive which is marked as failed, so that no later batch pays it again. */
+function ArrivedDialog({
+  row,
+  mark,
+  onClose,
+}: {
+  row: FailedRow;
+  mark: NonNullable<FailedRow['mark']>;
+  onClose: () => void;
+}) {
+  const say = useSay();
+  return (
+    <FormDialog
+      title={`Did ${row.handle}’s payout arrive after all?`}
+      description={`Only if our bank’s own list shows that the transfer was made and didn’t come back. ${row.amount} leaves their balance again, so no later batch pays it. They get an email that says so.`}
+      submitLabel="Mark paid"
+      destructive
+      fields={['reference']}
+      reason="How you know. It goes in the audit log, with your name."
+      read={(data) => {
+        const reference =
+          mark.reference ??
+          String(data.get('reference') ?? '')
+            .trim()
+            .replace(/\s+/g, ' ');
+        return reference
+          ? {
+              path: `/console/api/payouts/arrived/${row.id}`,
+              body: { failedAt: mark.failedAt, reference },
+            }
+          : { errors: { reference: NO_REFERENCE } };
+      }}
+      about={{ invalid_request: 'reference' }}
+      send={confirmedRequest}
+      onClose={onClose}
+      onDone={() => say(`Marked ${row.handle}’s payout as paid.`)}
+    >
+      {(errors) =>
+        mark.reference ? (
+          <p className="t-body-sm">It was marked as paid before, under {mark.reference}.</p>
+        ) : (
+          <TextField
+            label="Bank reference"
+            name="reference"
+            help={REFERENCE_HELP}
+            maxLength={100}
+            autoComplete="off"
+            {...errors.reference}
+          />
+        )
+      }
+    </FormDialog>
+  );
+}
+
 /** What did not arrive, with the bank's reason (design 7.2). */
 export function FailedTable({ rows }: { rows: readonly FailedRow[] }) {
+  const [asked, setAsked] = useState<FailedRow | null>(null);
   const columns: readonly Column<FailedRow>[] = [
     {
       key: 'who',
@@ -686,15 +750,35 @@ export function FailedTable({ rows }: { rows: readonly FailedRow[] }) {
       render: (row) => <span className={own.reason}>{row.reason}</span>,
     },
     { key: 'when', header: 'When', when: true, render: (row) => row.when },
+    // Whoever was taken out before our bank had the file cannot have been paid by it.
+    ...(rows.some(({ mark }) => mark)
+      ? ([
+          {
+            key: 'action',
+            header: 'Action',
+            render: (row) =>
+              row.mark ? (
+                <Button size="sm" onClick={() => setAsked(row)}>
+                  It arrived<span className="sp-visually-hidden">for {row.handle}</span>
+                </Button>
+              ) : null,
+          },
+        ] satisfies Column<FailedRow>[])
+      : []),
   ];
   return (
-    <DataTable
-      label="Failed transfers"
-      columns={columns}
-      rows={rows}
-      rowId={(row) => row.id}
-      compact
-    />
+    <>
+      <DataTable
+        label="Failed transfers"
+        columns={columns}
+        rows={rows}
+        rowId={(row) => row.id}
+        compact
+      />
+      {asked?.mark ? (
+        <ArrivedDialog row={asked} mark={asked.mark} onClose={() => setAsked(null)} />
+      ) : null}
+    </>
   );
 }
 

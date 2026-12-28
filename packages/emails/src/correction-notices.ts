@@ -1,7 +1,7 @@
 import { formatShare, terms } from '@sp/config';
 
 import { inCommon, notice, noticeDay, objection, type Notice } from './notices';
-import { whichSales } from './sale-names';
+import { whatTheyPay, whichSales } from './sale-names';
 
 /**
  * What we write when a founder has put right whose a code is, who invited a streamer, or whether a sale
@@ -111,25 +111,29 @@ export function referralReleasedNotice({
 export interface NamedSales {
   which: string;
   count: number | string;
+  /** What they pay if they count: `whatTheyPay`. */
+  pays: string;
 }
 
-/** Names sales as their streamer knows them. */
-export const nameSales = (sales: readonly { game: string; paidAt: Date }[]): NamedSales => ({
-  which: whichSales(
-    sales.map(({ game, paidAt }) => ({ game, day: noticeDay(paidAt), at: paidAt.getTime() })),
-  ),
-  count: sales.length,
-});
+/** Names sales as their streamer knows them. `back`: the money for one went back to its buyer. */
+export function nameSales(
+  sales: readonly { game: string; paidAt: Date; back?: boolean }[],
+): NamedSales {
+  const named = sales.map(({ game, paidAt, back = false }) => ({
+    ...{ game, day: noticeDay(paidAt), at: paidAt.getTime(), back },
+  }));
+  return { which: whichSales(named), count: named.length, pays: whatTheyPay(named) };
+}
 
 /** Sales that we had kept from them, and that count after all (8.4, 28.4). */
-export function salesCreditedNotice({ which, count }: NamedSales): Notice<'review'> {
+export function salesCreditedNotice({ which, count, pays }: NamedSales): Notice<'review'> {
   const one = count === 1;
   return notice(
     'review',
     one ? 'A sale counts for you after all' : `${count} sales count for you after all`,
     [
       `We had kept back your commission on ${which}. We looked again, and we were wrong. We’re sorry for the trouble.`,
-      `${one ? 'It counts' : 'They count'} for you now like any other sale. If the refund window is over, your commission has cleared already; otherwise it clears on the usual day. It goes out with your next payout after that.`,
+      pays,
     ],
   );
 }

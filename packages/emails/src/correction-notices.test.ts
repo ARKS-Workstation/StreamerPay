@@ -163,6 +163,27 @@ describe('notices about sales that count after all, or do not', () => {
     expect(() => nameSales([])).toThrow(RangeError);
   });
 
+  it('promise nothing for a sale whose money went back, and say which one it is', () => {
+    const says = (...sales: { game: string; paidAt: Date; back?: boolean }[]) =>
+      salesCreditedNotice(nameSales(sales)).body.split('\n\n').slice(1);
+    const USUAL = /like any other sale\. .* your commission has cleared already/;
+    const [one, ...rest] = says({ ...sale(4), back: true });
+    expect(one).toBe(
+      'The money for this sale went back to the buyer, so the sale pays you nothing. If the money comes to us again, you get your commission.',
+    );
+    expect(rest).toEqual([]);
+    const both = says({ ...sale(4), back: true }, { ...sale(5), back: true });
+    expect(both).toEqual([
+      expect.stringContaining('went back to the buyers, so they pay you nothing') as string,
+    ]);
+    const [counts, different] = says(sale(4), { ...sale(9, 'Hollow Creek'), back: true });
+    expect(counts).toMatch(USUAL);
+    expect(different).toMatch(
+      /^This is different for a sale of Hollow Creek from Mar 9, 2027\. .* pays you nothing\./,
+    );
+    expect(says(sale(4))).toEqual([expect.stringMatching(USUAL) as string]);
+  });
+
   it('say why, by which clause, and how to object to it (8.2, 8.6, 27.13, 28)', () => {
     expect(taken('stolen_card').subject).toBe('We took back the commission on a sale');
     expect(taken('stolen_card').body).toContain(
@@ -190,6 +211,8 @@ describe('notices about sales that count after all, or do not', () => {
       ...WHY.flatMap((why) => [taken(why), taken(why, [sale(4), sale(5)])]),
       salesCreditedNotice(nameSales([sale(4)])),
       salesCreditedNotice(nameSales([sale(4), sale(5)])),
+      salesCreditedNotice(nameSales([sale(4), { ...sale(5), back: true }])),
+      salesCreditedNotice(nameSales([{ ...sale(5), back: true }])),
     ]) {
       expect(copyProblems(`${subject}\n${body}`)).toEqual([]);
       expect(`${subject}\n${body}`).not.toMatch(/undefined|null|NaN|Invalid|\{\{|!|\n{3}|\s\s$/);

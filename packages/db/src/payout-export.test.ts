@@ -16,6 +16,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { balances } from './balances';
+import { decideQueueItem, openQueueItem } from './founder-queue';
 import { placeHold, releaseHold } from './holds';
 import type { TransactionalQueue } from './messages';
 import { approveBatch, draftPayouts, payoutBatch } from './payout-batches';
@@ -98,7 +99,7 @@ describe('handing a payout batch over (plan 7.2 step 3)', () => {
   const take = async (batchId: string, at = now) => {
     const file = await takeKnowing(batchId, (await seen(batchId)).fileTakenAt, at);
     if (file === 'none') return null;
-    if (file === 'changed' || 'onHold' in file) throw new Error(JSON.stringify(file));
+    if (file === 'changed' || !('content' in file)) throw new Error(JSON.stringify(file));
     return file;
   };
   const again = async (batchId: string, known?: Date | null) =>
@@ -672,6 +673,46 @@ describe('handing a payout batch over (plan 7.2 step 3)', () => {
       expect((await payoutOf(batchId, erik.creatorId)).leftAt).toEqual(now);
     });
 
+    // 16.5: "If there is a match, we hold the payout until it is cleared up."
+    it('counts a name on a sanctions list that they gave since, until a founder has decided', async () => {
+      const [maya, erik] = [await ready(), await ready()];
+      const batchId = await approved();
+      await handOver(batchId);
+      // They change their details, and the new name is like one on a list (`confirmPayoutDetails`).
+      const match = async (name: string) => {
+        const newer = await seedPayee(db.sql, keys, maya.creatorId, { name, checked: false });
+        return openQueueItem(app, {
+          ...{ kind: 'payee_check', subject: `payout_profile:${newer}`, now },
+          evidence: { listed: name },
+        });
+      };
+      now = minutes(5);
+      const { id } = await match('John Doe');
+      await hold({ creatorId: maya.creatorId }, 'bank_change');
+      const { handle, heldFor, openItems } = await payoutOf(batchId, maya.creatorId);
+      expect([heldFor, openItems]).toEqual(['sanctions_match', 1]);
+      expect(await takeKnowing(batchId, null)).toEqual({ onHold: [handle] });
+      await again(batchId);
+      await expect(handOver(batchId)).rejects.toThrow('is on hold by now');
+      expect(await payoutOf(batchId, erik.creatorId)).toMatchObject({
+        heldFor: null,
+        openItems: 0,
+      });
+
+      // It is somebody else of that name: the file pays them, by the details it was approved with.
+      const clear = { founderId, decision: 'clear', reason: 'Another birthday', now };
+      await decideQueueItem(app, id, clear);
+      expect((await payoutOf(batchId, maya.creatorId)).heldFor).toBeNull();
+      expect(await handOver(batchId)).toBe('again');
+      expect((await take(batchId))?.content).toContain('Maya Lind');
+      // One that comes after the transfer has left holds the next payout, and not this one.
+      await match('Jane Doe');
+      expect(await payoutOf(batchId, maya.creatorId)).toMatchObject({
+        heldFor: null,
+        openItems: 1,
+      });
+    });
+
     // 16.6 and 16.7: the hold is about the new account. The batch was approved with the old one.
     it('pays by the old bank details when there are new ones since the approval', async () => {
       const maya = await ready();
@@ -681,6 +722,48 @@ describe('handing a payout batch over (plan 7.2 step 3)', () => {
       expect(await handOver(batchId)).toBe('exported');
       expect((await take(batchId))?.content).toContain(IBAN);
     });
+  });
+
+  // 7.3: a transfer of the month before can come back days after the next batch was approved.
+  it('nobody is paid to bank details that did not work since the batch was approved', async () => {
+    const [maya, erik] = [await ready(undefined, 2000n), await ready()];
+    const march = await approved();
+    await handOver(march);
+    await take(march);
+    const { payouts } = await seen(march);
+    const cents = payouts.reduce((sum, { amountCents }) => sum + amountCents, 0n);
+    await markPayoutsPaid(app, context(), {
+      ...{ batchId: march, payoutId: null, reference: 'SP-3', seen: { transfers: 2, cents } },
+    });
+    for (let i = 0; i < 3; i += 1) {
+      for (const by of [maya, erik]) await book.sale(by, 14, { cents: 2000n });
+    }
+    now = new Date('2027-04-01T06:00:00Z');
+    const drafted = await draftPayouts(app, now);
+    const april = drafted?.batchId ?? '';
+    const { digest } = await seen(april);
+    const by = { batchId: april, digest, founderId, requestId: 'r', now };
+    expect(await approveBatch(app, queue, by)).toBe('approved');
+    await handOver(april);
+
+    expect(await fail(march, maya.creatorId, 'returned')).toBe('marked');
+    const { handle } = await payoutOf(april, maya.creatorId);
+    const flagged = async () => (await seen(april)).payouts.map((one) => one.failedDetails);
+    expect((await flagged()).filter(Boolean)).toHaveLength(1);
+    expect((await payoutOf(april, maya.creatorId)).failedDetails).toBe(true);
+    expect(await takeKnowing(april, null)).toEqual({ failedDetails: [handle] });
+    expect((await seen(april)).fileUntil).not.toBeNull();
+    await again(april);
+    await expect(handOver(april)).rejects.toThrow(PayoutExportError);
+    expect((await seen(april)).exportError).toBe(
+      `The bank details of ${handle} didn’t work before. Take them out of the batch: a later one pays them, once they have saved others.`,
+    );
+    // Without them, the others go.
+    expect(await fail(april, maya.creatorId, 'not_sent')).toBe('marked');
+    expect((await flagged()).filter(Boolean)).toEqual([]);
+    expect(await handOver(april)).toBe('again');
+    expect((await take(april))?.content.trimEnd().split('\r\n')).toHaveLength(2);
+    expect((await payoutOf(april, erik.creatorId)).leftAt).toEqual(now);
   });
 
   it('a file that is being downloaded and a transfer that is being marked wait for each other', async () => {

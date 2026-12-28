@@ -257,29 +257,45 @@ const CHECKS = {
   shares: {
     of: 'order',
     title: 'A share of a sale is not what its rate gives',
-    help: 'Each share is its part of N by the terms that the order was placed under, rounded half-up. The publisher gets what is left.',
+    help: 'Each share is its part of N by the terms that the order was placed under, rounded half-up. The publisher of the game gets what is left.',
     shows: {
       line: ['Line', 'text'],
       should: ['Should be', 'cents'],
       posted: ['In the ledger', 'cents'],
+      stranger: ['On the account of', 'text'],
     },
     wrong: (sql, { ids }) => sql`
-      SELECT o.id, e.line, by_rate.should, e.amount_cents AS posted
+      SELECT o.id, e.line, by_rate.should, e.amount_cents AS posted, whose.stranger
       FROM ledger_entry_groups g JOIN orders o ON o.id = g.order_id
       JOIN ledger_entries e ON e.entry_group_id = g.id AND e.reverses_entry_id IS NULL
+      CROSS JOIN LATERAL (
+        SELECT coalesce(bool_or(x.line = 'referral'), false) AS shared,
+          coalesce(sum(x.amount_cents) FILTER (WHERE x.reverses_entry_id IS NULL AND x.id <> e.id), 0) AS others,
+          -- A share that the inviter was paid before, and has already: the company gets back what it bore.
+          coalesce(sum(x.amount_cents) FILTER (WHERE x.line = 'referrer_absorbed' AND x.amount_cents > 0), 0) AS kept
+        FROM ledger_entries x WHERE x.entry_group_id = g.id
+      ) posting
       CROSS JOIN LATERAL (
         SELECT CASE e.line
           WHEN 'commission' THEN ${share(sql, rate(sql, 'creator_bps'))}
           WHEN 'boost' THEN ${share(sql, boostRate(sql))} - ${share(sql, rate(sql, 'creator_bps'))}
           WHEN 'referral' THEN ${share(sql, rate(sql, 'referral_bps'))}
           -- The inviter's share is the platform's (5.2 step 8).
-          WHEN 'platform_share' THEN CASE WHEN g.kind <> 'sale' THEN NULL WHEN EXISTS (
-            SELECT FROM ledger_entries r WHERE r.entry_group_id = g.id AND r.line = 'referral'
-          ) THEN 0 ELSE ${share(sql, rate(sql, 'platform_bps'))} END
+          WHEN 'platform_share' THEN CASE WHEN posting.shared OR posting.kept > 0 THEN 0
+            ELSE ${share(sql, rate(sql, 'platform_bps'))} END
+          -- That a sale or a boost adds up says 'posting_sum'; a correction takes back lines as well.
+          WHEN 'publisher_share' THEN CASE g.kind WHEN 'correction'
+            THEN o.n_cents - posting.others - posting.kept END
         END AS should
       ) by_rate
-      WHERE g.order_id = ${among(sql, ids)} AND g.kind IN ('sale', 'boost', 'correction')
-        AND o.n_cents > 0 AND e.amount_cents <> by_rate.should
+      CROSS JOIN LATERAL (
+        SELECT CASE WHEN e.line = 'publisher_share'
+            AND e.account_id IS DISTINCT FROM (SELECT publisher_id FROM games WHERE id = o.game_id)
+          THEN coalesce((SELECT name FROM publishers WHERE id = e.account_id), 'nobody we know') END AS stranger
+      ) whose
+      WHERE g.order_id = ${among(sql, ids)}
+        AND g.kind IN ('sale', 'boost', 'correction', 'reattribution') AND o.n_cents > 0
+        AND (whose.stranger IS NOT NULL OR (g.kind <> 'reattribution' AND e.amount_cents <> by_rate.should))
     `,
   },
 

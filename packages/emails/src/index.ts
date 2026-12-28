@@ -238,3 +238,4 @@ export {
   type DeclinedRefund,
   type RefundDeclinedEmailProps,
 } from './templates/refund-declined';
+export { payoutArrivedNotice, type PayoutArrived } from './notices';

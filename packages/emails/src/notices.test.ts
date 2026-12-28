@@ -6,6 +6,7 @@ import { checkDraft } from './draft-check';
 import {
   closingNotice,
   holdNotice,
+  payoutArrivedNotice,
   payoutFailedNotice,
   referralQuestion,
   suspensionNotice,
@@ -61,6 +62,9 @@ const everyNotice: Notice<string>[] = [
         ),
       ),
     ),
+  ),
+  ...[true, false].map((detailsWork) =>
+    payoutArrivedNotice({ period: '2027-02-01', reference: 'SP-0031', detailsWork, origin }),
   ),
   referralQuestion({ common: ['card'], since: march(3), until: march(17), origin }),
 ];
@@ -317,6 +321,20 @@ describe('notices about our terms and somebody’s account (Creator Terms 26 to 
     expect(closed).not.toContain('dashboard');
     expect(closed).toContain('Reply to this email, without any bank details in it');
     expect(about({ closed: true })).toContain('There’s nothing you need to do.');
+  });
+
+  it('a payout that did arrive, though we had said that it did not: where the money is (13.6, 15.1)', () => {
+    const arrived = { period: '2027-02-01', reference: 'SP-0031', origin } as const;
+    const { kind, subject, body } = payoutArrivedNotice({ ...arrived, detailsWork: true });
+    expect([kind, subject]).toEqual(['payout', 'Your February 2027 payout did arrive']);
+    expect(body).toContain('We were wrong: our bank made the transfer');
+    expect(body).toContain('ask your bank for the reference SP-0031');
+    expect(body).toContain('isn’t in your balance any more');
+    expect(body).toContain('you don’t have to save others');
+    expect(subject + body).not.toMatch(/[$€£]/);
+    // Nobody had asked them for any.
+    const plain = payoutArrivedNotice({ ...arrived, detailsWork: false });
+    expect(plain.body).not.toContain('payout details');
   });
 
   it('an inviter: what matches but not with whom, and until when they can explain it (36.24)', () => {

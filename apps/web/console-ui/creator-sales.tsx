@@ -1,7 +1,7 @@
 'use client';
 
 import type { SaleView } from '@sp/db';
-import { whichSales } from '@sp/emails/sale-names';
+import { whatTheyPay, whichSales } from '@sp/emails/sale-names';
 import {
   Button,
   Checkbox,
@@ -59,7 +59,7 @@ const ACTS: Readonly<Record<Act, ActWords>> = {
   credit: {
     path: 'credit-sales',
     button: 'Credit',
-    says: 'They get what they would have earned, and so does whoever invited them. No check takes it back again.',
+    says: 'They get what they would have earned, and so does whoever invited them. A sale whose money went back to the buyer pays nothing until it comes to us again. No check takes it back again.',
     done: (sales) => `Credited ${sales}.`,
   },
   take: {
@@ -94,7 +94,8 @@ function withSales({ one, several }: SaleNotice, sales: readonly SaleRow[]): Not
   const fill = (text: string) =>
     text
       .replaceAll('[[which]]', () => whichSales(sales))
-      .replaceAll('[[count]]', String(sales.length));
+      .replaceAll('[[count]]', String(sales.length))
+      .replaceAll('[[pays]]', () => whatTheyPay(sales));
   const { subject, body } = sales.length === 1 ? one : several;
   return { subject: fill(subject), body: fill(body) };
 }

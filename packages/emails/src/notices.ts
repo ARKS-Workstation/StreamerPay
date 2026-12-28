@@ -366,10 +366,12 @@ function paidAgain(payout: PayoutFailed): string | null {
     : `New details wait ${NOTICE_DAYS.bankChange} days before we use them. We prepare the next monthly batch on ${next}. If your details are ready by then, your payout goes out with it, and otherwise with the batch after that.${rest}`;
 }
 
+const payoutMonth = (period: string) => monthFormat.format(new Date(`${period}T00:00:00Z`));
+
 /** A payout that did not arrive, and when its money comes (15.9, 17.1, 17.2). It names no amount. */
 export function payoutFailedNotice(payout: PayoutFailed): Notice<'payout'> {
   const { failure, reason } = payout;
-  const month = monthFormat.format(new Date(`${payout.period}T00:00:00Z`));
+  const month = payoutMonth(payout.period);
   const returned = failure === 'returned';
   return notice(
     'payout',
@@ -383,6 +385,28 @@ export function payoutFailedNotice(payout: PayoutFailed): Notice<'payout'> {
       objection(payout.origin),
     ],
   );
+}
+
+export interface PayoutArrived {
+  /** The month of its batch, as its first day: '2027-02-01'. */
+  period: string;
+  /** The bank's, for the transfer. */
+  reference: string;
+  /** We had asked for other payout details, and theirs work after all. */
+  detailsWork: boolean;
+  origin: string;
+}
+
+/** We had told them that a payout did not arrive, and it did (13.6, 15.1 (d)). It names no amount. */
+export function payoutArrivedNotice(payout: PayoutArrived): Notice<'payout'> {
+  const { reference, detailsWork } = payout;
+  const month = payoutMonth(payout.period);
+  return notice('payout', `Your ${month} payout did arrive`, [
+    `We told you that your ${month} payout didn’t reach you. We were wrong: our bank made the transfer, and it didn’t come back. If you can’t find it, ask your bank for the reference ${reference}.`,
+    'So the money isn’t in your balance any more, and the next payout doesn’t pay it again. We’re sorry for the trouble.',
+    detailsWork ? 'Your payout details work, so you don’t have to save others.' : null,
+    objection(payout.origin),
+  ]);
 }
 
 export interface PolicyChange {

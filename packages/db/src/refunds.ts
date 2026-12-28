@@ -242,8 +242,11 @@ export interface SaleMoney {
 }
 
 /** Whether the money of an order's sale goes back to its buyer, how much of it, and if it is there. */
-export async function saleMoney(tx: postgres.TransactionSql, orderId: string): Promise<SaleMoney> {
-  const rows = await tx<
+export async function saleMoney(
+  sql: postgres.Sql | postgres.TransactionSql,
+  orderId: string,
+): Promise<SaleMoney> {
+  const rows = await sql<
     { by: MoneyOut['by']; id: string; cents: string; arrived: boolean; total: string }[]
   >`
     SELECT gone.by, gone.id, gone.cents, gone.arrived, o.total_cents AS total

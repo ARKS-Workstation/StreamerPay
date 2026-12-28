@@ -14,10 +14,11 @@ type Platform = 'twitch' | 'youtube';
 
 const DAY = 86_400_000;
 
-/** Of a flag `q`: it is about a streamer `c`, or a code of theirs. */
+/** Of a flag `q`: it is about a streamer `c`, or a code of theirs since it is theirs. */
 const aboutThem = (sql: Sql) => sql`
   q.kind = 'fraud_flag' AND (q.subject = 'creator:' || c.id::text OR q.subject IN (
-    SELECT 'code:' || code.id::text FROM creator_codes code WHERE code.creator_id = c.id
+    SELECT 'code:' || code.id::text FROM creator_codes code
+    WHERE code.creator_id = c.id AND (code.owned_since IS NULL OR q.created_at >= code.owned_since)
   ))
 `;
 

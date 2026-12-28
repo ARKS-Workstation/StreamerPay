@@ -21,6 +21,7 @@ import { withAudit, writeAudit } from './audit';
 import type { TransactionalQueue } from './messages';
 import {
   askForExport,
+  detailsFailed,
   fileToMake,
   fileToTake,
   lockBatch,
@@ -210,6 +211,15 @@ async function onHold(sql: Sql, batchId: string): Promise<string[]> {
   return rows.map(({ handle }) => handle);
 }
 
+/** Who in a batch would be paid to details that did not work since it was approved (`detailsFailed`). */
+async function withFailedDetails(sql: Sql, batchId: string): Promise<string[]> {
+  const rows = await sql<{ handle: string }[]>`
+    SELECT c.handle FROM payouts p JOIN creators c ON c.id = p.creator_id
+    WHERE p.batch_id = ${batchId} AND ${detailsFailed(sql)} ORDER BY c.handle
+  `;
+  return rows.map(({ handle }) => handle);
+}
+
 export interface PayoutExportDeps {
   sql: postgres.Sql;
   sealing: Keyring;
@@ -224,7 +234,8 @@ export interface PayoutExportDeps {
  * It does either only while a founder waits for it (`export_asked_at`), and leaves any other batch alone.
  *
  * Nobody goes to the bank whose money is on hold by now (Creator Terms 15.9, 27.9): the batch says who, and
- * a founder takes them out of it or ends the hold.
+ * a founder takes them out of it or ends the hold. Nor does anybody whose bank details did not work since,
+ * as when their payout of the month before came back (7.3).
  *
  * It opens bank details, hands them to the provider and keeps nothing of them. When it fails, the
  * batch says why (`export_error`): for good with a `PayoutExportError`, or until the next try.
@@ -258,6 +269,12 @@ export async function exportPayoutBatch(
     if (held.length > 0) {
       throw new PayoutExportError(
         `The money of ${named(held)} is on hold by now. Take them out of the batch, or end the hold and try again.`,
+      );
+    }
+    const failed = await withFailedDetails(sql, batchId);
+    if (failed.length > 0) {
+      throw new PayoutExportError(
+        `The bank details of ${named(failed)} didn’t work before. Take them out of the batch: a later one pays them, once they have saved others.`,
       );
     }
     const transfers = await instructions(sql, sealing, batchId, again ? 'exported' : 'included');
@@ -397,13 +414,16 @@ export interface TakenBankFile {
  * Gives a founder the bank file of a batch, once: it is deleted with that, and the batch remembers who
  * has it, and each payout that its transfer has left. `none` when no file waits (`exportAgain` makes
  * another), `changed` when another founder took one along that this one does not know of (`seen`), and
- * the names of whoever is on hold by now, whom the bank must not pay.
+ * the names of whoever is on hold by now, or whose bank details did not work since (`detailsFailed`): the
+ * bank must not pay them.
  */
 export async function takeBankFile(
   sql: postgres.Sql,
   sealing: Keyring,
   input: { batchId: string; founderId: string; seen: { fileTakenAt: Date | null }; now: Date },
-): Promise<TakenBankFile | 'none' | 'changed' | { onHold: string[] }> {
+): Promise<
+  TakenBankFile | 'none' | 'changed' | { onHold: string[] } | { failedDetails: string[] }
+> {
   const { batchId, founderId, seen, now } = input;
   return sql.begin(async (tx) => {
     // So that nobody is marked paid or failed while their transfer leaves in the file.
@@ -412,6 +432,8 @@ export async function takeBankFile(
     if (!sameMoment(batch.fileTakenAt, seen.fileTakenAt)) return 'changed';
     const held = await onHold(tx, batchId);
     if (held.length > 0) return { onHold: held };
+    const failed = await withFailedDetails(tx, batchId);
+    if (failed.length > 0) return { failedDetails: failed };
     const [file] = await tx<
       {
         ciphertext: Buffer;

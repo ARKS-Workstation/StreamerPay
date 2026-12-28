@@ -12,6 +12,7 @@ import {
 } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { ofItsOwner } from './codes';
 import { copyDetails, copyDetailSections } from './copy-details';
 import { DecisionRefused } from './decision-refused';
 import { keptEvidence } from './kept-accounts';
@@ -350,7 +351,7 @@ async function ownPurchaseSection(sql: Sql, userId: string): Promise<EvidenceSec
     JOIN creator_codes k ON k.id = o.creator_code_id
     JOIN creators c ON c.id = k.creator_id
     JOIN games g ON g.id = o.game_id
-    WHERE c.user_id = ${userId} AND o.attribution = 'self_purchase'
+    WHERE c.user_id = ${userId} AND o.attribution = 'self_purchase' AND ${ofItsOwner(sql)}
     ORDER BY o.paid_at DESC, o.id DESC LIMIT ${OWN_PURCHASES_SHOWN}
   `;
   const total = orders[0]?.total ?? 0;

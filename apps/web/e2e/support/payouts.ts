@@ -88,7 +88,7 @@ export async function takeFile(sql: Sql, batchId: string, now: Date): Promise<Pa
   const { fileTakenAt } = await batchOf(sql, batchId, now);
   const by = { batchId, founderId: e2eState().founderUserId, seen: { fileTakenAt }, now };
   const file = await takeBankFile(sql, sealing(), by);
-  if (typeof file === 'string' || 'onHold' in file) throw new Error(JSON.stringify(file));
+  if (typeof file === 'string' || !('content' in file)) throw new Error(JSON.stringify(file));
   return batchOf(sql, batchId, now);
 }
 

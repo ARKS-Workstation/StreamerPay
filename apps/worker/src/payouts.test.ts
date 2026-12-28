@@ -106,7 +106,7 @@ describe('the payout jobs (plan 7.2)', () => {
     const { fileTakenAt } = await latest();
     const input = { batchId, founderId, seen: { fileTakenAt }, now };
     const file = await takeBankFile(app, sealing, input);
-    if (typeof file === 'string' || 'onHold' in file) throw new Error(JSON.stringify(file));
+    if (typeof file === 'string' || !('content' in file)) throw new Error(JSON.stringify(file));
     return file.content;
   };
 

@@ -145,6 +145,15 @@ export async function creatorOf(
 }
 
 /**
+ * Of `orders o` and its code, in the row `code`: it is of whoever has the code now. A founder can give a
+ * code to the channel whose name it is (P13; Creator Terms 6.7), and what was fraud or its former owner's
+ * own purchase stays on it. One that is credited is always theirs: a code with such an order never moves.
+ */
+export const ofItsOwner = (sql: postgres.Sql | postgres.TransactionSql, code = 'k') => sql`(
+  o.attribution = 'credited' OR ${sql(code)}.owned_since IS NULL OR o.paid_at >= ${sql(code)}.owned_since
+)`;
+
+/**
  * SQL that is true for a streamer (a row of `creators`, under that name) who has a page of their
  * own (`/c/<handle>`, plan 9.9): not for one who has not agreed to the terms or is suspended, whose
  * code never applies either (6.2), not for a closed account, and not while a founder has taken the

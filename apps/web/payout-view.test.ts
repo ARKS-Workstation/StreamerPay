@@ -19,8 +19,8 @@ const payout = (
     country: 'SE',
   },
   ...{ amountCents, sales: 4, first: false, byHand: false, account: 'active' },
-  ...{ newDetails: false, olderDetails: false },
-  ...{ heldFor: null, openItems: 0, sentBeforeCents: 0n, status: 'included' },
+  ...{ newDetails: false, olderDetails: false, failedDetails: false },
+  ...{ heldFor: null, openItems: 0, sentBeforeCents: 0n, sentBackCents: 0n, status: 'included' },
   ...{ exportedAt: null, leftAt: null, paidAt: null },
   ...{ bankReference: null, failedAt: null, failure: null, failureReason: null },
   ...more,
@@ -96,6 +96,8 @@ describe('a payout batch on its page (plan 7.2, design 7.2)', () => {
         payout('suspended', 50000n, { account: 'suspended', openItems: 1 }),
         payout('held', 40000n, { heldFor: 'fraud_review' }),
         payout('twice', 35000n, { sentBeforeCents: 9000n }),
+        payout('refused', 33000n, { failedDetails: true }),
+        payout('came back', 32000n, { sentBackCents: 9000n }),
         payout('paused', 30000n, { account: 'paused' }),
       ]),
       dates,
@@ -106,13 +108,16 @@ describe('a payout batch on its page (plan 7.2, design 7.2)', () => {
       ['suspended', ['1 open item in the queue', 'Suspended']],
       ['held', ['On hold by now: a fraud review']],
       ['twice', ['$90.00 of it went to the bank before']],
+      ['refused', ['These bank details didn’t work before']],
       ['closed', ['Account closed, the last payout']],
       ['first', ['First payout', 'Let go by hand']],
+      // That is how it goes when an account was closed, and nothing to look into by itself.
+      ['came back', ['$90.00 was marked as sent back before']],
       ['largest', []],
       // Paused emails say nothing about their money.
       ['paused', []],
     ]);
-    expect(view.toLookAt).toBe(4);
+    expect(view.toLookAt).toBe(5);
   });
 
   it('says whom a transfer goes to, and never to which account', () => {
@@ -169,8 +174,10 @@ describe('a payout batch on its page (plan 7.2, design 7.2)', () => {
         what: 'Sent back',
         reason: 'Account closed.',
         when: 'Feb 1',
+        mark: { failedAt: at.toISOString(), reference: null },
       },
-      { handle: 'kim', amount: '$40.00', what: 'Taken out', reason: 'No IBAN.' },
+      // It never left us, so it cannot have arrived.
+      { handle: 'kim', amount: '$40.00', what: 'Taken out', reason: 'No IBAN.', mark: null },
     ]);
   });
 

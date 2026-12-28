@@ -2,7 +2,8 @@ import { isUuid } from '@sp/domain';
 import type postgres from 'postgres';
 
 import type { Attribution, AttributionReason } from './attribution';
-import type { FraudKind } from './sale-corrections';
+import { ofItsOwner } from './codes';
+import { moneyWentBack, type FraudKind } from './sale-corrections';
 
 /**
  * The sales with a streamer's code as a founder looks through them, to credit one that we took for the
@@ -30,6 +31,8 @@ export interface CreatorSale {
   held: boolean;
   refunded: boolean;
   disputed: boolean;
+  /** Of one that earns them nothing: it would not either if a founder credited it (`SaleNamed`). */
+  back: boolean;
   /** Stripe called it risky, or a card network said that the card was stolen. */
   risky: boolean;
   stolen: boolean;
@@ -58,6 +61,7 @@ const inView = (sql: Sql, view: SaleView): Fragment =>
 /** The paid orders with a streamer's code. */
 const theirs = (sql: Sql, creatorId: string): Fragment => sql`
   orders o JOIN creator_codes k ON k.id = o.creator_code_id AND k.creator_id = ${creatorId}
+    AND ${ofItsOwner(sql)}
 `;
 
 /** One view of them, the newest first, at most `limit` and older than the one with the ID `before`. */
@@ -67,7 +71,7 @@ export async function creatorSales(
   { view, before, limit }: { view: SaleView; before: string | null; limit: number },
 ): Promise<CreatorSale[]> {
   const past = before !== null && isUuid(before) ? before : null;
-  const rows = await sql<(Omit<CreatorSale, 'cents'> & { cents: string })[]>`
+  const rows = await sql<(Omit<CreatorSale, 'cents' | 'back'> & { cents: string })[]>`
     WITH alike AS (
       SELECT o.id,
         CASE WHEN o.card_fingerprint IS NULL THEN 0
@@ -95,7 +99,13 @@ export async function creatorSales(
       OR (o.paid_at, o.id) < (SELECT p.paid_at, p.id FROM orders p WHERE p.id = ${past}))
     ORDER BY o.paid_at DESC, o.id DESC LIMIT ${limit}
   `;
-  return rows.map(({ cents, ...row }) => ({ ...row, cents: BigInt(cents) }));
+  return Promise.all(
+    rows.map(async ({ cents, ...row }) => ({
+      ...row,
+      cents: BigInt(cents),
+      back: view === 'nobody' && (await moneyWentBack(sql, row.id)),
+    })),
+  );
 }
 
 /** How many there are in each view. */

@@ -11,7 +11,7 @@ import {
 } from '@sp/db';
 import { seedStreamer, type SeededStreamer } from '@sp/db/fixtures';
 import { seedSale, type SaleToSeed } from '@sp/db/money-fixtures';
-import { whichSales } from '@sp/emails/sale-names';
+import { whatTheyPay, whichSales } from '@sp/emails/sale-names';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -82,7 +82,10 @@ describe('the sales of a creator', () => {
   ) => {
     const { subject, body } = about.length === 1 ? one : several;
     const fill = (text: string) =>
-      text.replaceAll('[[which]]', whichSales(about)).replaceAll('[[count]]', String(about.length));
+      text
+        .replaceAll('[[which]]', whichSales(about))
+        .replaceAll('[[count]]', String(about.length))
+        .replaceAll('[[pays]]', whatTheyPay(about));
     return { subject: fill(subject), body: fill(body) };
   };
 
@@ -127,6 +130,20 @@ describe('the sales of a creator', () => {
     expect(await rows('nobody')).toEqual([]);
     // Somebody else was faster.
     expect(await change('credit-sales', picked([one]))).toEqual([409, 'changed']);
+  });
+
+  it('credit one whose money went back, and promise nothing for it, in the dialog as in the notice', async () => {
+    const [here, back] = [await own(30), await own(5, { game: 'cozy' })];
+    await db.sql`
+      INSERT INTO refunds (order_id, stripe_refund_id, amount_cents, path, status)
+      SELECT id, 're_own', total_cents, 'external', 'succeeded' FROM orders WHERE id = ${back.orderId}
+    `;
+    const before = await rows('nobody');
+    expect(before.map((row) => row.back)).toEqual([true, false]);
+    expect(await change('credit-sales', picked([here, back]))).toBe(200);
+    const [notice] = await told();
+    expect(notice).toMatchObject(shown(saleNotices(ORIGIN).credited, before));
+    expect(notice?.body).toContain('so the sale pays you nothing');
   });
 
   it.each(TAKEN_FOR.map(({ value }) => value))('take a sale back: %s', async (why) => {

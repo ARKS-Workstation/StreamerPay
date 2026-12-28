@@ -2,6 +2,7 @@ import {
   approveBatch,
   exportAgain,
   letFirstPayoutGo,
+  markPayoutArrived,
   markPayoutFailed,
   markPayoutsPaid,
   payoutBatch,
@@ -10,8 +11,14 @@ import {
   type Founder,
   type TransactionalQueue,
 } from '@sp/db';
-import { acceptRequestId, mentionsAccount, REQUEST_ID_HEADER, type Keyring } from '@sp/domain';
-import { payoutFailedNotice } from '@sp/emails';
+import {
+  acceptRequestId,
+  batchName,
+  mentionsAccount,
+  REQUEST_ID_HEADER,
+  type Keyring,
+} from '@sp/domain';
+import { payoutArrivedNotice, payoutFailedNotice } from '@sp/emails';
 import { z } from 'zod';
 
 import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from './console';
@@ -208,6 +215,11 @@ export function payoutRoutes(getDeps: () => PayoutDeps = webPayoutDeps) {
           const says = `The money of ${names} is on hold by now, and the file would pay it. Take them out of the batch, or end the hold.`;
           return errorResponse(request, 409, 'on_hold', says);
         }
+        if ('failedDetails' in file) {
+          const names = file.failedDetails.slice(0, 5).join(', ');
+          const says = `The bank details of ${names} didn’t work before, and the file would pay to them. Take them out of the batch.`;
+          return errorResponse(request, 409, 'failed_details', says);
+        }
         return done(file);
       },
     ),
@@ -269,6 +281,38 @@ export function payoutRoutes(getDeps: () => PayoutDeps = webPayoutDeps) {
         });
         if (result === 'marked') return done();
         return refuse(request, result === 'changed' ? 'changed_meanwhile' : result);
+      },
+    ),
+
+    /**
+     * POST `{ failedAt, reference, reason, passkey }` for one payout, by its own ID: it did arrive, though
+     * it was marked as failed at that moment.
+     */
+    arrived: action(
+      z.strictObject({
+        failedAt: z.string().datetime({ precision: 3 }),
+        reference: plainText(100),
+        reason: plainText(500),
+        passkey,
+      }),
+      async (asked) => {
+        const { request, id, deps, founder, now } = asked;
+        const { passkey: answer, ...input } = asked.body;
+        if (mentionsAccount(input.reason)) return refuse(request, 'names_account');
+        const change = { action: 'payout.arrived', input: { payout: id, ...input } };
+        const unconfirmed = await askPasskey(request, deps, founder, change, answer, now);
+        if (unconfirmed) return unconfirmed;
+        const result = await markPayoutArrived(deps.sql, await results(asked), {
+          ...{ payoutId: id, reference: input.reference, reason: input.reason },
+          failedAt: new Date(input.failedAt),
+          notice: (payout) => payoutArrivedNotice({ ...payout, origin: deps.origin }),
+        });
+        if (result === 'marked') return done();
+        if (typeof result === 'string') {
+          return refuse(request, result === 'changed' ? 'changed_meanwhile' : result);
+        }
+        const says = `Batch ${batchName(result.again)} pays this money again. Take them out of that one first. If its transfer has left too, they get the money twice: ask our bank to stop it.`;
+        return errorResponse(request, 409, 'paid_again', says);
       },
     ),
 

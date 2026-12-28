@@ -3,11 +3,12 @@ import { nextPayoutDay, type NoticeText, type PayoutStatus } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { writeAudit } from './audit';
-import { insertEntryGroup } from './ledger';
+import { insertEntryGroup, unusedKey } from './ledger';
 import { queueMessage, type TransactionalQueue } from './messages';
 import { tellCreator } from './notices';
-import { askForExport, lockBatch, sameMoment, standingHolds } from './payout-batches';
+import { askForExport, lockBatch, outOfDraft, sameMoment, standingHolds } from './payout-batches';
 import type { FindPayoutProvider } from './payout-export';
+import { bearPaidShare } from './reversals';
 
 /**
  * What became of each transfer of a batch (plan 7.2 step 5, 7.3; Creator Terms 15.1 (d) and 17). A
@@ -69,6 +70,7 @@ interface PayoutRow {
   profileId: string;
   status: 'included' | 'exported' | 'paid' | 'failed';
   leftAt: Date | null;
+  failedAt: Date | null;
   cents: string;
 }
 
@@ -76,7 +78,7 @@ interface PayoutRow {
 const payoutRows = (tx: postgres.TransactionSql, batchId: string, payoutId: string | null) =>
   tx<PayoutRow[]>`
     SELECT id, creator_id AS "creatorId", payout_profile_id AS "profileId", status,
-      left_at AS "leftAt", amount_cents::text AS cents
+      left_at AS "leftAt", failed_at AS "failedAt", amount_cents::text AS cents
     FROM payouts WHERE batch_id = ${batchId} AND id = coalesce(${payoutId}::uuid, id)
     ORDER BY creator_id FOR UPDATE
   `;
@@ -92,11 +94,7 @@ async function paid(
   await tx`
     UPDATE payouts SET status = 'paid', paid_at = ${now}, bank_reference = ${reference} WHERE id = ${id}
   `;
-  await tx`
-    INSERT INTO funnel_events (subject_id, event, occurred_at, source)
-    VALUES (${creatorId}, 'creator.first_payout_paid', ${now}, 'mark_paid')
-    ON CONFLICT DO NOTHING
-  `;
+  await reachedPayout(tx, creatorId, now);
   const [payee] = await tx<{ email: string | null }[]>`
     SELECT u.email FROM creators c JOIN users u ON u.id = c.user_id WHERE c.id = ${creatorId}
   `;
@@ -112,6 +110,13 @@ async function paid(
     now,
   });
 }
+
+/** The first payout that arrived is the end of the funnel (11.7), reached once. */
+const reachedPayout = (tx: postgres.TransactionSql, creatorId: string, now: Date) => tx`
+  INSERT INTO funnel_events (subject_id, event, occurred_at, source)
+  VALUES (${creatorId}, 'creator.first_payout_paid', ${now}, 'mark_paid')
+  ON CONFLICT DO NOTHING
+`;
 
 /** It did not arrive: its lines are Cleared again, and the streamer hears why, and what to do. */
 async function failed(
@@ -137,7 +142,7 @@ async function failed(
   }
   if (feeCents > 0n) {
     await insertEntryGroup(tx, {
-      key: `payout_return:${id}`,
+      key: await unusedKey(tx, `payout_return:${id}`),
       kind: 'cost',
       lines: [
         {
@@ -156,7 +161,7 @@ async function failed(
   await tellCreator(tx, queue, {
     creatorId,
     notice: notice({ period, failure, reason, next, ...(await waitsFor(tx, payout)) }),
-    key: `payout_failed:${id}`,
+    key: `payout_failed:${id}:${now.getTime()}`,
     requestId,
     now,
   });
@@ -318,6 +323,146 @@ export async function markPayoutFailed(
       now,
     );
     return 'marked';
+  });
+}
+
+/** What the streamer is told of a payout that did arrive, though we had said that it did not. */
+export type PayoutArrivedNotice = (payout: {
+  /** The month of its batch: '2027-02-01'. */
+  period: string;
+  /** The bank's, which they can ask their own bank with. */
+  reference: string;
+  /** We had asked them for other payout details for it, and theirs work after all. */
+  detailsWork: boolean;
+}) => NoticeText;
+
+/**
+ * It did arrive, though it is marked as failed: it is paid, with the lines that it had, as if it had never
+ * been marked. What went with the mark goes too, the bank's fee and the question for new details. The row
+ * says what is so; what it said before is in the audit log.
+ */
+async function arrived(
+  tx: postgres.TransactionSql,
+  { id, creatorId, profileId, failedAt }: PayoutRow,
+  typed: string,
+  now: Date,
+): Promise<{ reference: string; detailsWork: boolean; feeCents: bigint }> {
+  const [paidBy] = await tx<{ reference: string }[]>`
+    UPDATE payouts SET status = 'paid', paid_at = coalesce(paid_at, ${now}),
+      bank_reference = coalesce(bank_reference, ${typed}),
+      failed_at = NULL, failure = NULL, failure_reason = NULL
+    WHERE id = ${id} RETURNING bank_reference AS reference
+  `;
+  await tx`UPDATE payout_items SET released_at = NULL WHERE payout_id = ${id}`;
+  await reachedPayout(tx, creatorId, now);
+  // Unless a transfer to them came back that did.
+  const details = await tx`
+    UPDATE payout_profiles d SET needs_update_at = NULL
+    WHERE id = ${profileId} AND needs_update_at = ${failedAt} AND NOT EXISTS (
+      SELECT FROM payouts p WHERE p.payout_profile_id = d.id AND p.failure = 'returned'
+    )
+  `;
+  return {
+    reference: paidBy?.reference ?? typed,
+    detailsWork: details.count > 0,
+    feeCents: await feeTakenBack(tx, id, now),
+  };
+}
+
+/** Takes back what our bank was put down to have charged for the return of a payout. Gives what that was. */
+async function feeTakenBack(
+  tx: postgres.TransactionSql,
+  payoutId: string,
+  now: Date,
+): Promise<bigint> {
+  const key = `payout_return:${payoutId}`;
+  const [fee] = await tx<{ id: string; cents: string }[]>`
+    SELECT e.id, e.amount_cents::text AS cents
+    FROM ledger_entry_groups g JOIN ledger_entries e ON e.entry_group_id = g.id
+    WHERE g.order_id IS NULL AND starts_with(g.idempotency_key || ':', ${`${key}:`})
+      AND e.line = 'bank_return_fee' AND ledger_line_remaining(e.id) < 0
+  `;
+  if (!fee) return 0n;
+  const feeCents = -BigInt(fee.cents);
+  await insertEntryGroup(tx, {
+    key: await unusedKey(tx, `${key}:back`),
+    kind: 'cost',
+    lines: [
+      {
+        ...{ accountType: 'company_cost', line: 'bank_return_fee', amountCents: feeCents },
+        ...{ availableAt: now, reversesEntryId: fee.id },
+      },
+    ],
+  });
+  return feeCents;
+}
+
+/**
+ * A founder finds that a transfer did arrive which is marked as failed: the wrong one was marked, or it
+ * was not sent as far as we knew. Then no later batch pays that money again, and the streamer reads that
+ * we were wrong. `failedAt` is the mark that the founder looks at, and `reason` how they know better.
+ *
+ * Not for one that never left us (`not_left`), nor while a batch that a founder has approved pays the same
+ * money (`again`, its month): whoever is in that one is taken out of it first.
+ */
+export async function markPayoutArrived(
+  sql: postgres.Sql,
+  { actor, queue, requestId, now }: PayoutResultContext,
+  input: {
+    payoutId: string;
+    failedAt: Date;
+    reference: string;
+    reason: string;
+    notice: PayoutArrivedNotice;
+  },
+): Promise<'marked' | 'changed' | 'not_left' | { again: string }> {
+  const { payoutId, failedAt, reason, notice } = input;
+  return sql.begin(async (tx) => {
+    // The sales that it has a share of come before it, as for whoever takes one back (`reversals.ts`).
+    const shared = await tx<{ id: string }[]>`
+      SELECT id FROM orders WHERE id IN (
+        SELECT e.order_id FROM payout_items i JOIN ledger_entries e ON e.id = i.ledger_entry_id
+        WHERE i.payout_id = ${payoutId} AND e.line = 'referral'
+      ) ORDER BY id FOR NO KEY UPDATE
+    `;
+    const [of] = await tx<{ batchId: string; period: string; failure: string; was: string }[]>`
+      SELECT p.batch_id AS "batchId", b.period::text, p.failure, p.failure_reason AS was
+      FROM payouts p JOIN payout_batches b ON b.id = p.batch_id WHERE p.id = ${payoutId}
+    `;
+    if (!of || !(await lockBatch(tx, of.batchId))) return 'changed';
+    const { batchId, period, failure, was } = of;
+    const [payout] = await payoutRows(tx, batchId, payoutId);
+    if (payout?.status !== 'failed' || !sameMoment(payout.failedAt, failedAt)) return 'changed';
+    if (!payout.leftAt) return 'not_left';
+    const { creatorId } = payout;
+
+    return outOfDraft(tx, creatorId, async () => {
+      const [again] = await tx<{ period: string }[]>`
+        SELECT b.period::text FROM payout_items had
+        JOIN payout_items i ON i.ledger_entry_id = had.ledger_entry_id AND i.released_at IS NULL
+        JOIN payouts p ON p.id = i.payout_id JOIN payout_batches b ON b.id = p.batch_id
+        WHERE had.payout_id = ${payoutId} ORDER BY b.period LIMIT 1
+      `;
+      if (again) return { again: again.period };
+      const { reference, detailsWork, feeCents } = await arrived(tx, payout, input.reference, now);
+      for (const { id } of shared) await bearPaidShare(tx, id, now);
+      // The bank has the batch for sure: another file of it that still waits would pay the rest twice.
+      await settleBatch(tx, batchId, now);
+      await tellCreator(tx, queue, {
+        ...{ creatorId, notice: notice({ period, reference, detailsWork }), requestId, now },
+        key: `payout_arrived:${payoutId}:${now.getTime()}`,
+      });
+      await writeAudit(
+        tx,
+        {
+          ...{ actor, action: 'payout.arrived', entity: `payout:${payoutId}`, reason },
+          before: { status: 'failed', failure, reason: was, failedAt: failedAt.toISOString() },
+          after: { status: 'paid', reference, detailsWork, feeCents: feeCents.toString() },
+        },
+        now,
+      );
+      return 'marked';
+    });
   });
 }
 

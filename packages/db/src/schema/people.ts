@@ -195,6 +195,8 @@ export const creatorCodes = pgTable('creator_codes', {
     .references(() => creators.id),
   isPrimary: boolean('is_primary').notNull().default(false),
   createdAt: createdAt(),
+  /** When a founder gave it to who has it now; null for its first owner. */
+  ownedSince: timestamp('owned_since', { withTimezone: true }),
 });
 
 /** Typed views of the referral tables created by migrations/0005_referrals_audit.sql. */

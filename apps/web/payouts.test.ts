@@ -132,6 +132,14 @@ describe('the payout routes (plan 7.2, 7.3, 14.2)', () => {
       ...more,
     };
   };
+  /** What they say of one that did arrive, on a page that shows the mark. */
+  const arriving = async (batchId: string, payoutId: string, more: object = {}) => {
+    const payout = (await batchOf(batchId)).payouts.find(({ id }) => id === payoutId);
+    return {
+      ...{ failedAt: payout?.failedAt?.toISOString(), reference: 'SP-0031' },
+      ...{ reason: 'It is on our statement of March 3.', ...more },
+    };
+  };
   const audited = (action: string) =>
     db.sql`SELECT actor, entity, after, reason FROM audit_log WHERE action = ${action} ORDER BY id`;
 
@@ -175,6 +183,7 @@ describe('the payout routes (plan 7.2, 7.3, 14.2)', () => {
         ...{ status: 'exported', left: null, failure: 'returned', reason: 'Closed.' },
         ...{ newDetails: true, fee: '' },
       },
+      arrived: { failedAt: NOW.toISOString(), reference: 'SP', reason: 'On our statement.' },
       letGo: { reason: 'Real buyers.' },
     };
     const sessions = createSessionStore(app, { clock: () => now });
@@ -198,6 +207,7 @@ describe('the payout routes (plan 7.2, 7.3, 14.2)', () => {
     expect(await signed('file')).toBe('no_file');
     expect(await signed('paid')).toBe('marked_meanwhile');
     expect(await signed('failed')).toBe('changed_meanwhile');
+    expect(await signed('arrived')).toBe('changed_meanwhile');
     expect(await signed('letGo')).toBe('no_creator');
     expect(jobs).toEqual([]);
   });
@@ -220,6 +230,9 @@ describe('the payout routes (plan 7.2, 7.3, 14.2)', () => {
     await without('paid', batch.id, one);
     await without('failed', id, await failing(batch.id, id));
     expect((await batchOf(batch.id)).payouts).toMatchObject([{ status: 'exported' }]);
+    await confirmed('failed', id, await failing(batch.id, id));
+    await without('arrived', id, await arriving(batch.id, id));
+    expect((await batchOf(batch.id)).payouts).toMatchObject([{ status: 'failed' }]);
   });
 
   it('approve what the founder looked at, once their passkey has signed for it', async () => {
@@ -300,6 +313,19 @@ describe('the payout routes (plan 7.2, 7.3, 14.2)', () => {
     expect((file.json.error as { message?: string }).message).toContain(handle);
   });
 
+  it('nor give it while it would pay to bank details that did not work', async () => {
+    const { by } = await payee();
+    const { id } = await exported();
+    await db.sql`
+      UPDATE payout_profiles SET needs_update_at = ${now} WHERE creator_id = ${by.creatorId}
+    `;
+    const file = await takeFile(id);
+    expect([file.status, file.code]).toEqual([409, 'failed_details']);
+    const { handle } = (await batchOf(id)).payouts[0] ?? {};
+    expect((file.json.error as { message?: string }).message).toContain(handle);
+    expect((await batchOf(id)).fileUntil).not.toBeNull();
+  });
+
   it('mark the transfers that the founder saw, under the bank’s reference', async () => {
     await payee();
     await payee(2000n);
@@ -369,6 +395,48 @@ describe('the payout routes (plan 7.2, 7.3, 14.2)', () => {
     expect(notice?.body).toContain('Account closed.');
     expect(notice?.body).toContain(ORIGIN);
     expect(notice?.body).not.toContain('12.50');
+  });
+
+  it('mark one as paid that did arrive, though it was marked as failed', async () => {
+    const { by } = await payee();
+    const batch = await exported();
+    const { id = '' } = batch.payouts[0] ?? {};
+    await takeFile(batch.id);
+    await confirmed('failed', id, await failing(batch.id, id, { fee: '12.50' }));
+    const arrived = await arriving(batch.id, id);
+    expect((await post('arrived', id, { ...arrived, reference: ' ' })).status).toBe(400);
+    expect((await post('arrived', id, { ...arrived, reason: '' })).status).toBe(400);
+    const quoted = { ...arrived, reason: 'To SE45 5000 0000 0583 9825 7466, says our bank.' };
+    expect((await post('arrived', id, quoted)).code).toBe('names_account');
+
+    // The next batch has the same money, and is approved.
+    now = new Date(NOW.getTime() + 31 * DAY);
+    const sessions = createSessionStore(app, { clock: () => now });
+    cookie = `__Host-sp_session=${(await sessions.signIn({ userId: founderId, method: 'passkey' })).token}`;
+    await seedPayee(db.sql, { sealing, accounts }, by.creatorId);
+    const april = await drafted();
+    expect((await confirmed('approve', april.id, { digest: april.digest })).status).toBe(200);
+    const twice = await confirmed('arrived', id, arrived);
+    expect([twice.status, twice.code]).toEqual([409, 'paid_again']);
+    expect((twice.json.error as { message?: string }).message).toContain('Batch 2027-04 pays');
+    const out = await failing(april.id, april.payouts[0]?.id ?? '', { failure: 'not_sent' });
+    await confirmed('failed', april.payouts[0]?.id ?? '', { ...out, newDetails: false });
+
+    expect((await confirmed('arrived', id, arrived)).status).toBe(200);
+    expect((await batchOf(batch.id)).payouts).toMatchObject([
+      { status: 'paid', bankReference: 'SP-0031', failure: null },
+    ]);
+    expect(await audited('payout.arrived')).toMatchObject([
+      { actor: `founder:${founderId}`, entity: `payout:${id}`, reason: arrived.reason },
+    ]);
+    const [notice] = await db.sql<{ subject: string; body: string }[]>`
+      SELECT subject, body FROM account_notices WHERE creator_id = ${by.creatorId}
+      ORDER BY id DESC LIMIT 1
+    `;
+    expect(notice?.subject).toBe('Your March 2027 payout did arrive');
+    expect(notice?.body).toContain('SP-0031');
+    expect(notice?.body).not.toContain('statement');
+    expect((await confirmed('arrived', id, arrived)).code).toBe('changed_meanwhile');
   });
 
   it('let a first payout go that a founder has checked, with their reason', async () => {

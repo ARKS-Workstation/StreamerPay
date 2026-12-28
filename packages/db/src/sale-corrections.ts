@@ -3,11 +3,13 @@ import type postgres from 'postgres';
 
 import { AccountChangeError, founderActor, type AccountChange } from './account-change';
 import { writeAudit } from './audit';
+import { ofItsOwner } from './codes';
 import { refusable } from './corrections';
-import { openQueueItem } from './founder-queue';
+import { openQueueItem, settleQueueItems } from './founder-queue';
 import { placeHold, releaseHold } from './holds';
 import type { TransactionalQueue } from './messages';
 import { tellCreator } from './notices';
+import { saleMoney } from './refunds';
 import { shareAnew } from './reversals';
 import type { FRAUD_KINDS } from './schema/commerce';
 
@@ -31,6 +33,8 @@ export type NoSale = FraudKind | 'own_purchase';
 export interface SaleNamed {
   game: string;
   paidAt: Date;
+  /** Its money went back (`moneyWentBack`), so nobody earns anything on it now. */
+  back: boolean;
 }
 
 /** How many sales a founder changes at once. One notice tells of all of them. */
@@ -39,14 +43,20 @@ export const SALES_AT_ONCE = 100;
 /** Sales with a streamer's code that a founder chose. */
 type SalesChange = AccountChange & { reason: string; orderIds: readonly string[] };
 
-interface HeldSale extends SaleNamed {
+interface HeldSale extends Omit<SaleNamed, 'back'> {
   id: string;
   attribution: string | null;
 }
 
+/** Whether all the money of a sale is with its buyer again, or on its way there (plan 5.5). */
+export const moneyWentBack = async (
+  sql: postgres.Sql | postgres.TransactionSql,
+  orderId: string,
+): Promise<boolean> => ['back', 'leaving'].includes((await saleMoney(sql, orderId)).state);
+
 /**
- * Holds these orders until the transaction ends. Each has to have a code of this streamer's and to be
- * what the founder saw: somebody else may have decided about one meanwhile.
+ * Holds these orders until the transaction ends. Each has to have a code of this streamer's, paid while it
+ * was theirs, and to be what the founder saw: somebody else may have decided about one meanwhile.
  */
 async function holdSalesOf(
   tx: postgres.TransactionSql,
@@ -63,7 +73,7 @@ async function holdSalesOf(
     FROM orders o
     JOIN creator_codes k ON k.id = o.creator_code_id AND k.creator_id = ${creatorId}
     JOIN games g ON g.id = o.game_id
-    WHERE o.id = ANY (${ids}::uuid[]) AND o.paid_at IS NOT NULL
+    WHERE o.id = ANY (${ids}::uuid[]) AND o.paid_at IS NOT NULL AND ${ofItsOwner(tx)}
     ORDER BY o.id FOR NO KEY UPDATE OF o
   `;
   const right = ({ attribution }: HeldSale) => expected.includes(attribution ?? '');
@@ -82,6 +92,13 @@ function correct(
   const decided = { reason: 'fraud_review', actor: founderActor(founderId), now } as const;
   return sql.begin(async (tx) => {
     const sales = await holdSalesOf(tx, change, from);
+    // The flag about a stolen card asks a founder for just this (`settlement.ts`), so it is decided too:
+    // before the holds, as whoever decides about it in the queue takes them.
+    if (to === 'fraud') {
+      const subjects = sales.map(({ id }) => `order:${id}`);
+      const confirmed = { kind: 'fraud_flag', subjects, decision: 'confirm' } as const;
+      await settleQueueItems(tx, { ...confirmed, founderId, now });
+    }
     // Whoever decides about the streamer in the queue takes the holds first, and then the streamer.
     for (const { id } of sales) await releaseHold(tx, { orderId: id }, decided);
     await tx`SELECT FROM creators WHERE id = ${creatorId} FOR NO KEY UPDATE`;
@@ -92,7 +109,10 @@ function correct(
       `);
       await shareAnew(tx, id, now);
     }
-    const told = sales.map(({ game, paidAt }) => ({ game, paidAt }));
+    const told: SaleNamed[] = [];
+    for (const { id, game, paidAt } of sales) {
+      told.push({ game, paidAt, back: await moneyWentBack(tx, id) });
+    }
     await tellCreator(tx, queue, {
       ...{ creatorId, notice: notice(told), requestId, now },
       key: `sales:${sales[0]?.id ?? ''}:${now.getTime()}`,
@@ -103,7 +123,8 @@ function correct(
 /**
  * Credits sales that earned the streamer nothing, since we took them for their own purchase or for
  * fraud, and were wrong (8.4, 28.4). They get what they would have earned, and so does whoever invited
- * them; it counts from now on, or from when the sale would have cleared.
+ * them; it counts from now on, or from when the sale would have cleared. One whose money is with its
+ * buyer pays nothing until that comes back, and the notice says so.
  */
 export const creditSales = (
   sql: postgres.Sql,

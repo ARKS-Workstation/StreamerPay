@@ -11,6 +11,7 @@ import {
   type LineStates,
   type MoneyByState,
 } from './balances';
+import { ofItsOwner } from './codes';
 import { creditedSales, type LedgerGroupKind } from './ledger';
 
 /**
@@ -273,7 +274,7 @@ export async function ownPurchases(
     FROM orders o
     JOIN creator_codes k ON k.id = o.creator_code_id
     JOIN games g ON g.id = o.game_id
-    WHERE k.creator_id = ${creatorId} AND o.attribution = 'self_purchase'
+    WHERE k.creator_id = ${creatorId} AND o.attribution = 'self_purchase' AND ${ofItsOwner(sql)}
     ORDER BY o.paid_at DESC, o.id DESC
   `;
 }

@@ -73,6 +73,11 @@ export interface FailedRow {
   /** In the bank's words, or ours; the streamer reads them too. */
   reason: string;
   when: string;
+  /**
+   * What the mark that it did arrive says back to the server: when it was marked as failed, and the bank's
+   * reference if we have one. Null for a transfer that never left us.
+   */
+  mark: { failedAt: string; reference: string | null } | null;
 }
 
 /** How it stands with the bank file of a batch (7.2 step 3). */
@@ -144,9 +149,10 @@ const HELD_FOR: Readonly<Record<NonNullable<BatchPayout['heldFor']>, string>> = 
 };
 
 function flagsOf(payout: BatchPayout): PayoutFlag[] {
-  const { heldFor, openItems, account, sentBeforeCents, olderDetails } = payout;
+  const { heldFor, openItems, account, sentBeforeCents, sentBackCents, olderDetails } = payout;
   const flags: [says: string, serious: boolean, holds: boolean][] = [
     [`${formatMoney(sentBeforeCents)} of it went to the bank before`, true, sentBeforeCents !== 0n],
+    ['These bank details didn’t work before', true, payout.failedDetails],
     [heldFor ? `On hold by now: ${HELD_FOR[heldFor]}` : '', true, heldFor !== null],
     [
       openItems === 1 ? '1 open item in the queue' : `${openItems} open items in the queue`,
@@ -155,6 +161,7 @@ function flagsOf(payout: BatchPayout): PayoutFlag[] {
     ],
     ['Gave other bank details since: this goes to the earlier ones', true, olderDetails],
     ['Suspended', true, account === 'suspended'],
+    [`${formatMoney(sentBackCents)} was marked as sent back before`, false, sentBackCents !== 0n],
     ['Account closed, the last payout', false, account === 'closed'],
     ['First payout', false, payout.first],
     ['Let go by hand', false, payout.byHand],
@@ -317,6 +324,10 @@ export function batchView(batch: PayoutBatch, dates: DateContext, now: Date): Ba
                     : 'Taken out',
               reason: payout.failureReason ?? '',
               when: payout.failedAt ? formatDate(payout.failedAt, dates) : '',
+              mark:
+                payout.leftAt && payout.failedAt
+                  ? { failedAt: payout.failedAt.toISOString(), reference: payout.bankReference }
+                  : null,
             },
           ]
         : [],

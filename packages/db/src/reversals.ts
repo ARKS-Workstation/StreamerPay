@@ -304,6 +304,30 @@ export async function moveVoidedShare(
   return true;
 }
 
+/**
+ * An inviter was paid their share of a sale after all, though the books said that the payout with it had
+ * failed (`markPayoutArrived`). If the sale was refunded or disputed meanwhile, the share was taken from
+ * them. It is theirs to keep, and the company bears it (T23, P4): so the sale is put back and taken back
+ * once more, as it would have been. In the caller's transaction, which holds the order. False when there
+ * is nothing to do.
+ */
+export async function bearPaidShare(
+  tx: postgres.TransactionSql,
+  orderId: string,
+  now: Date,
+): Promise<boolean> {
+  const taken = await takenBack(tx, orderId);
+  if (!taken) return false;
+  const [share] = await tx<{ id: string }[]>`
+    SELECT reverses_entry_id AS id FROM ledger_entries
+    WHERE entry_group_id = ${taken.groupId} AND line = 'referral_reversal' AND amount_cents <> 0
+  `;
+  if (!share || !(await wasPaid(tx, share.id))) return false;
+  await putBack(tx, orderId, taken, now);
+  await followMoneyBack(tx, orderId, now);
+  return true;
+}
+
 /** What is left of an order's sale and all that was posted on top of it, in the order it came. */
 const standingLines = (tx: postgres.TransactionSql, orderId: string) => tx<Standing[]>`
   SELECT e.id, g.kind, e.line, e.account_type AS "accountType", e.account_id AS "accountId",

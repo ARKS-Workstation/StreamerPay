@@ -56,6 +56,13 @@ describe('payouts and game data (plan 4.1, 4.2, 7, 8)', () => {
     return row?.id ?? '';
   }
 
+  /** Runs `body` as the application, in a transaction that commits. */
+  const asAppCommitted = (body: (tx: postgres.TransactionSql) => Promise<unknown>) =>
+    db.sql.begin(async (tx) => {
+      await tx`SET LOCAL ROLE sp_app`;
+      await body(tx);
+    });
+
   async function founder(name: string): Promise<string> {
     const [row] = await db.sql<{ id: string }[]>`
       INSERT INTO users (email, email_normalized) VALUES (${`${name}@group.test`}, ${`${name}@group.test`})
@@ -217,6 +224,60 @@ describe('payouts and game data (plan 4.1, 4.2, 7, 8)', () => {
       await expect(
         db.sql`UPDATE payout_items SET released_at = now() WHERE payout_id = ${id}`,
       ).rejects.toThrow(/released only when its payout failed/);
+    });
+
+    it('takes a failed payout for paid after all, whole and with its lines, if its transfer had left', async () => {
+      const { f, lineId } = await commissionLine('pay_after_all');
+      const profileId = await profile(f.creatorId);
+      const august = await batch('2028-08-01');
+      const id = await payout(db.sql, august, f.creatorId, profileId, 762, [lineId]);
+      await settle(august, id, 'failed');
+      const paid = (sql: postgres.Sql | postgres.TransactionSql, of = id) => sql`
+        UPDATE payouts SET status = 'paid', paid_at = now(), bank_reference = 'REF2', failed_at = NULL,
+          failure = NULL, failure_reason = NULL
+        WHERE id = ${of}
+      `;
+      const again = (sql: postgres.Sql | postgres.TransactionSql) =>
+        sql`UPDATE payout_items SET released_at = NULL WHERE payout_id = ${id}`;
+      // Not one without the other, nor with something left of the mark.
+      await expect(again(db.sql)).rejects.toThrow(/only ever released, once/);
+      await expect(paid(db.sql)).rejects.toThrow(/released lines but did not fail/);
+      await expect(
+        db.sql`UPDATE payouts SET status = 'paid', paid_at = now(), bank_reference = 'X' WHERE id = ${id}`,
+      ).rejects.toThrow(/payouts_/);
+      await expect(
+        db.sql`UPDATE payouts SET failure_reason = 'something else' WHERE id = ${id}`,
+      ).rejects.toThrow(/written once/);
+      // Nor while another payout has its lines.
+      const september = await batch('2028-09-01');
+      const other = await payout(db.sql, september, f.creatorId, profileId, 762, [lineId]);
+      const both = () =>
+        asAppCommitted(async (tx) => {
+          await paid(tx);
+          await again(tx);
+        });
+      await expect(both()).rejects.toThrow(/payout_items_one_open_per_line/);
+      await db.sql`DELETE FROM payouts WHERE id = ${other}`;
+      await both();
+      const [row] = await db.sql`
+        SELECT status, bank_reference AS reference, (
+          SELECT count(*)::int FROM payout_items i WHERE i.payout_id = p.id AND i.released_at IS NULL
+        ) AS lines FROM payouts p WHERE id = ${id}
+      `;
+      expect(row).toEqual({ status: 'paid', reference: 'REF2', lines: 1 });
+
+      // Somebody who was taken out before the bank had the file cannot have been paid by it.
+      const out = await commissionLine('pay_never_left');
+      const october = await batch('2028-10-01');
+      const theirs = await profile(out.f.creatorId);
+      const never = await payout(db.sql, october, out.f.creatorId, theirs, 762, [out.lineId]);
+      const by = await founder('never_left');
+      await db.sql`UPDATE payout_batches SET status = 'approved', approved_by = ${by}, approved_at = now() WHERE id = ${october}`;
+      await db.sql.begin(async (tx) => {
+        await tx`UPDATE payouts SET status = 'failed', failure = 'not_sent', failed_at = now(), failure_reason = 'x' WHERE id = ${never}`;
+        await tx`UPDATE payout_items SET released_at = now() WHERE payout_id = ${never}`;
+      });
+      await expect(paid(db.sql, never)).rejects.toThrow(/payouts_/);
     });
 
     it('starts payouts and items in their first state, on current verified bank details', async () => {

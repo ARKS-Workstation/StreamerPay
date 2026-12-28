@@ -1,6 +1,8 @@
 import { DISPUTE_HOLD } from '@sp/config';
 import type postgres from 'postgres';
 
+import { ofItsOwner } from './codes';
+
 /** How many of a streamer's sales a bank has disputed (plan 13, P28, T55; Creator Terms 27.2). */
 
 type Sql = postgres.Sql | postgres.TransactionSql;
@@ -19,7 +21,7 @@ export interface DisputeRate {
  * was fraud, still counts: taking it back does not end the hold.
  */
 export const recentSale = (sql: Sql, now: Date): Fragment => sql`
-  o.attribution IN ('credited', 'fraud') AND o.paid_at <= ${now}
+  o.attribution IN ('credited', 'fraud') AND ${ofItsOwner(sql)} AND o.paid_at <= ${now}
   AND o.paid_at > ${new Date(now.getTime() - DISPUTE_HOLD.days * DAY_MS)}
 `;
 

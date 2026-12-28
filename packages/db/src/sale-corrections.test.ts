@@ -277,11 +277,13 @@ describe('corrections of whose sale an order is', () => {
       const [own, sold] = [await ownPurchase(), await sales.sale({ code: maya.code })];
       const refunds = [await sales.refund(own), await sales.refund(sold)];
       for (const order of [own, sold]) await sales.settle(order);
+      heard.length = 0;
       await credit(own);
       await take('software', sold);
       // With the money at the buyer there is nothing to share.
       expect((await sales.groups(own)).at(-1)?.kind).toBe('refund');
       expect((await sales.groups(sold)).at(-1)?.kind).toBe('refund');
+      expect(heard.map((all) => all.map(({ back }) => back))).toEqual([[true], [true]]);
       for (const refund of refunds) await sales.sentBack(refund);
       for (const order of [own, sold]) await sales.settle(order);
       expect(await sums(own)).toEqual(CREDITED);
@@ -289,6 +291,29 @@ describe('corrections of whose sale an order is', () => {
       expect((await sales.groups(own)).slice(-2).map(({ kind }) => kind)).toEqual([
         ...['refund_failed', 'correction'],
       ]);
+    });
+
+    it('the streamer reads which of the sales pay nothing, since their money went back', async () => {
+      const orders = [await ownPurchase(), await ownPurchase('cozy')];
+      const [theirs, back] = orders;
+      if (!theirs || !back) throw new Error('no order');
+      // It is decided, and Stripe has not said yet that it arrived.
+      await sales.refund(back, { status: 'pending' });
+      heard.length = 0;
+      await credit(...orders);
+      const [game] = await sales.sql<{ title: string }[]>`
+        SELECT title FROM games WHERE id = ${back.gameId}
+      `;
+      expect(heard[0]?.filter((sale) => sale.back).map((sale) => sale.game)).toEqual([game?.title]);
+      // A bank that took the money of a dispute is another way for it to go.
+      const lost = await sales.sale({ code: maya.code });
+      await take('software', lost);
+      await sales.dispute(lost, { status: 'lost' });
+      await sales.settle(lost);
+      heard.length = 0;
+      await credit(lost);
+      expect(heard[0]?.map((sale) => sale.back)).toEqual([true]);
+      expect((await sums(lost)).streamer).toBe(0);
     });
 
     /**
@@ -445,7 +470,7 @@ describe('corrections of whose sale an order is', () => {
         WHERE id = ANY (${mine.map(({ gameId }) => gameId)}::uuid[]) ORDER BY title
       `;
       expect(heard.map((all) => all.sort((a, b) => a.game.localeCompare(b.game)))).toEqual([
-        games.map(({ game }) => ({ game, paidAt: sales.now })),
+        games.map(({ game }) => ({ game, paidAt: sales.now, back: false })),
       ]);
       const notices = await creatorNotices(sales.app, maya.creatorId, sales.now);
       expect(notices.map(({ subject }) => subject)).toEqual(['About a sale']);
