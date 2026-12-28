@@ -646,6 +646,8 @@ export const PAGES: readonly PageState[] = [
     founder: true,
     press: 'Control+k',
     fills: { 'Search the console': 'zzzz' },
+    // The words that nothing was found, and no longer the dots.
+    ready: { selector: '[role="dialog"] [role="status"].t-body-sm', from: 0 },
     only: '[role="dialog"]',
   },
   {

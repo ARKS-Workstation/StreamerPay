@@ -32,6 +32,7 @@ const COLUMNS: readonly Column<UnmatchedRow>[] = [
   {
     key: 'what',
     header: 'What',
+    words: true,
     render: (row) => (
       <Link href={row.href} className="sp-tap">
         {row.what}

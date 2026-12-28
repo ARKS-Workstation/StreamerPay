@@ -289,7 +289,8 @@ async function answerTo(page: Page, { at, send, status = 200 }: Ask): Promise<st
   const { location } = answer.headers();
   // One that leads on leads to a page of theirs, which is asked as well.
   if (location) expect(new URL(location, page.url()).pathname, at).toMatch(/^\/dashboard(\/|$)/);
-  else expect(answer.status(), at).toBe(status);
+  // A form of a page may be done without anything to say (204).
+  else expect(status === 200 ? [200, 204] : [status], at).toContain(answer.status());
   return `${JSON.stringify(answer.headers())}\n${await answer.text()}`;
 }
 
