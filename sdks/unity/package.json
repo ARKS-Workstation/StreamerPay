@@ -1,0 +1,21 @@
+{
+  "name": "com.streamerpay.sdk",
+  "displayName": "StreamerPay",
+  "version": "0.9.0",
+  "unity": "2022.3",
+  "description": "Activates a game that is sold on StreamerPay, keeps its licence, counts playtime, offers updates, reports crashes if the player agrees, and shows the badge of a creator copy. For Windows and macOS.",
+  "author": {
+    "name": "StreamerPay"
+  },
+  "dependencies": {
+    "com.unity.modules.uielements": "1.0.0",
+    "com.unity.modules.unitywebrequest": "1.0.0"
+  },
+  "samples": [
+    {
+      "displayName": "Conformance",
+      "description": "Runs the SDK through the scenarios of the conformance suite, inside your engine and your build.",
+      "path": "Samples~/Conformance"
+    }
+  ]
+}

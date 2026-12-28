@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The core, compiled the way Unity does it: .NET Standard 2.1, or 2.0 for a game whose API level is
+    ".NET Framework". net8.0 is there for its analyzers. They refuse what an ahead-of-time compiler
+    such as IL2CPP cannot do, and what its linker would take away.
+  -->
+  <PropertyGroup>
+    <AssemblyName>StreamerPay.Core</AssemblyName>
+    <TargetFrameworks>netstandard2.1;netstandard2.0;net8.0</TargetFrameworks>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- The classes that Unity's linker sees are the ones that newer versions of .NET advise against. -->
+    <NoWarn>$(NoWarn);SYSLIB0021</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Runtime)Core/**/*.cs" />
+  </ItemGroup>
+</Project>

@@ -8,6 +8,9 @@ out/
 *.tsbuildinfo
 next-env.d.ts
 
+# what the check of the Unity SDK builds
+sdks/unity/Check~/artifacts/
+
 # tooling caches
 .turbo/
 coverage/

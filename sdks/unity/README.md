@@ -1,5 +1,6 @@
 # StreamerPay SDK for Unity
 
-UPM package (C#) with a sample scene. It implements the modules in plan section 8.6: activation, licence tokens, signed update manifests, playtime sessions and heartbeats, chapter events, crash logs and the creator badge. It must pass the shared suite in `sdks/conformance`.
+A UPM package for Unity 2022.3 LTS and Unity 6, on Windows and macOS.
 
-The package is built in milestone M3a or M3b, depending on which engine the first game uses (open item O5).
+- `Runtime/Core` is all that the SDK does, without a type of the engine: a port of the reference client in `sdks/conformance/reference`. It passes every scenario of the conformance suite from the command line.
+- The layer that connects it to the engine, the screens and the sample game come next.

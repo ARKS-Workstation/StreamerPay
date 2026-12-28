@@ -1,0 +1,19 @@
+<Project>
+  <!-- What every part of the check has in common. The limits are those that Unity 2022.3 sets. -->
+  <PropertyGroup>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <Deterministic>true</Deterministic>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>true</GenerateTargetFrameworkAttribute>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- One folder for everything that is built, so that nothing else has to be ignored. -->
+    <ArtifactsPath>$(MSBuildThisFileDirectory)artifacts</ArtifactsPath>
+    <Runtime>$(MSBuildThisFileDirectory)../Runtime/</Runtime>
+  </PropertyGroup>
+</Project>

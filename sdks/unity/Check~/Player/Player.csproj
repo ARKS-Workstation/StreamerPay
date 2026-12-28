@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The core against the conformance suite, with an ordinary HTTP client for the engine's. -->
+  <PropertyGroup>
+    <AssemblyName>StreamerPay.Conformance</AssemblyName>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../Samples~/Conformance/ControlPlayer.cs" />
+    <ProjectReference Include="../Core/Core.csproj" />
+  </ItemGroup>
+</Project>

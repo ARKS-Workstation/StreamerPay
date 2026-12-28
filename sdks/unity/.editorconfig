@@ -1,0 +1,4 @@
+# C# as Unity and .NET write it. The rest is in the .editorconfig of the repository.
+[*.cs]
+indent_size = 4
+max_line_length = 120
