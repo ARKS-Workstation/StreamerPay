@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Load tests against a production build (plan 15, Launch gate): pnpm load:overlays.",
+  "description": "Load tests against a production build (plan 15, Launch gate): pnpm load:checkouts, pnpm load:overlays.",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
@@ -14,6 +14,10 @@
     "@sp/integrations": "workspace:*",
     "@sp/overlay": "workspace:*",
     "@sp/testing": "workspace:*",
+    "autocannon": "9.0.0",
     "postgres": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/autocannon": "7.12.7"
   }
 }
