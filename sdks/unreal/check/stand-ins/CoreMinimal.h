@@ -30,6 +30,7 @@
 #ifndef UE_BUILD_SHIPPING
 #define UE_BUILD_SHIPPING 0
 #endif
+#define WITH_EDITOR !UE_BUILD_SHIPPING
 
 // The macros that other code stumbles over.
 #define check(Expression) ((void)(Expression))
@@ -295,6 +296,16 @@ public:
 	}
 	void Reset();
 };
+template <typename Type>
+class TWeakPtr
+{
+public:
+	TWeakPtr() = default;
+	TWeakPtr(const TSharedRef<Type>& Source);
+	TWeakPtr(const TSharedPtr<Type>& Source);
+	bool IsValid() const;
+	TSharedPtr<Type> Pin() const;
+};
 template <typename Type, ESPMode Mode = ESPMode::ThreadSafe, typename... Types>
 TSharedRef<Type, Mode> MakeShared(Types&&... Values)
 {
@@ -335,6 +346,8 @@ struct FMath
 	static Type Max(Type First, Type Second);
 	template <typename Type>
 	static Type Clamp(Type Value, Type Least, Type Most);
+	template <typename Type>
+	static Type Abs(Type Value);
 	template <typename Type, typename Part>
 	static Type Lerp(const Type& From, const Type& To, const Part& Along);
 };
@@ -385,6 +398,49 @@ void LogStandIn(const FLogCategoryStandIn&, ELogVerbosity::Type, const TCHAR (&)
 }
 #define UE_LOG(Category, Verbosity, ...) LogStandIn(Category, ELogVerbosity::Verbosity, __VA_ARGS__)
 
+struct FColor
+{
+	FColor() = default;
+	FColor(uint8 InR, uint8 InG, uint8 InB, uint8 InA = 255);
+};
+struct FLinearColor
+{
+	float R = 0;
+	float G = 0;
+	float B = 0;
+	float A = 0;
+	FLinearColor() = default;
+	constexpr FLinearColor(float InR, float InG, float InB, float InA = 1.0F);
+	static FLinearColor FromSRGBColor(const FColor& Color);
+	FLinearColor operator+(const FLinearColor& Other) const;
+	FLinearColor operator-(const FLinearColor& Other) const;
+	FLinearColor operator*(float Scalar) const;
+	static const FLinearColor White;
+	static const FLinearColor Transparent;
+};
+struct FVector2D
+{
+	double X = 0;
+	double Y = 0;
+	FVector2D() = default;
+	FVector2D(double InX, double InY);
+	bool IsNearlyZero() const;
+};
+struct FVector2f
+{
+	float X = 0;
+	float Y = 0;
+	bool IsNearlyZero() const;
+};
+
+template <typename Type>
+class TOptional
+{
+public:
+	TOptional() = default;
+	TOptional(const Type& Source);
+};
+
 class UObject;
 class UClass;
 
@@ -412,6 +468,13 @@ public:
 	{
 		static_assert(std::is_invocable_r_v<Result, Method, Type*, Types..., Bound...>,
 			"This does not fit the delegate.");
+		return {};
+	}
+	template <typename Functor, typename... Bound>
+	static TDelegate CreateWeakLambda(const UObject*, Functor&&, Bound...)
+	{
+		static_assert(
+			std::is_invocable_r_v<Result, Functor, Types..., Bound...>, "This does not fit the delegate.");
 		return {};
 	}
 	template <typename Type, typename Method, typename... Bound>
@@ -456,6 +519,7 @@ using FSimpleDelegate = TDelegate<void()>;
 using FSimpleMulticastDelegate = TMulticastDelegate<void()>;
 #define DECLARE_DELEGATE(Name) using Name = TDelegate<void()>
 #define DECLARE_DELEGATE_OneParam(Name, First) using Name = TDelegate<void(First)>
+#define DECLARE_DELEGATE_RetVal(Result, Name) using Name = TDelegate<Result()>
 #define DECLARE_DYNAMIC_DELEGATE(Name)                                                                       \
 	class Name                                                                                               \
 	{                                                                                                        \

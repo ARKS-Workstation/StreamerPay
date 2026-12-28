@@ -14,72 +14,68 @@ namespace
 std::string WithoutScheme(const std::string& Url)
 {
 	const size_t Scheme = Url.find("://");
-	std::string Out = Scheme == std::string::npos ? Url : Url.substr(Scheme + 3);
+	const std::string Out = Scheme == std::string::npos ? Url : Url.substr(Scheme + 3);
 	return Out.substr(0, Out.find_last_not_of('/') + 1);
 }
 
-ViewButton QuitButton()
+/** A screen with one sentence, for now. */
+View MakeView(std::string Name, std::string Heading, std::string Line)
 {
-	return {EPress::QuitGame, "Quit the game", false};
+	View Out;
+	Out.Name = std::move(Name);
+	Out.Heading = std::move(Heading);
+	Out.Blocks = {{EBlock::Line, std::move(Line)}};
+	return Out;
 }
 
 /** One that is good to know. The player closes it. */
 View Notice(std::string Name, std::string Heading, std::string Line)
 {
-	View Out;
-	Out.Name = std::move(Name);
-	Out.Heading = std::move(Heading);
-	Out.Lines = {std::move(Line)};
+	View Out = MakeView(std::move(Name), std::move(Heading), std::move(Line));
 	Out.Buttons = {{EPress::Close, "OK", true}};
 	return Out;
 }
 
-/** One that stands in the way of playing. */
-View Stop(std::string Name, std::string Heading, std::vector<std::string> Lines)
+/** One that stands in the way of playing. The way out is always there. */
+View Stop(std::string Name, std::string Heading, std::string Line, std::vector<ViewButton> Buttons = {})
 {
-	View Out;
-	Out.Name = std::move(Name);
-	Out.Heading = std::move(Heading);
-	Out.Lines = std::move(Lines);
-	Out.Buttons = {QuitButton()};
+	View Out = MakeView(std::move(Name), std::move(Heading), std::move(Line));
+	Out.Buttons = std::move(Buttons);
+	Out.Buttons.push_back({EPress::QuitGame, "Quit the game", false});
 	Out.bCovers = true;
 	return Out;
 }
 
 /** An activation that came to nothing. */
-View NoActivation(EActivation Why)
+View LookAtFailure(EActivation Why)
 {
-	View Out;
+	const std::vector<ViewButton> Again = {{EPress::GetNewCode, "Get a new code", false}};
 	switch (Why)
 	{
 	case EActivation::TurnedDown:
-		Out = Stop("turned-down", "The activation was turned down",
-			{"Somebody chose \"That's not me\" on the activation page. If you want to play here, get a new "
-			 "code."});
-		break;
+		return Stop("turned-down", "The activation was turned down",
+			"Somebody chose \"That's not me\" on the activation page. If you want to play here, get a new "
+			"code.",
+			Again);
 	case EActivation::WrongDate:
-		Out = Stop("wrong-date", "The date on this computer is wrong",
-			{"It is so far ahead that your license looks as if it had run out. Set the date and time right, "
-			 "then get "
-			 "a new code."});
-		break;
+		return Stop("wrong-date", "The date on this computer is wrong",
+			"It is so far ahead that your license looks as if it had run out. Set the date and time right, "
+			"then get a "
+			"new code.",
+			Again);
 	case EActivation::OnHold:
-		Out = Stop("on-hold", "This copy is on hold",
-			{"There is an open question about the payment for this copy. Once it is settled, you can "
-			 "activate the "
-			 "game."});
-		break;
+		return Stop("on-hold", "This copy is on hold",
+			"There is an open question about the payment for this copy. Once it is settled, you can activate "
+			"the game.",
+			Again);
 	case EActivation::CopyEnded:
-		Out = Stop("copy-ended", "This copy has ended",
-			{"It can't be activated any more. If you have another copy of the game, get a new code for that "
-			 "one."});
-		break;
+		return Stop("copy-ended", "This copy has ended",
+			"It can't be activated any more. If you have another copy of the game, get a new code for that "
+			"one.",
+			Again);
 	default:
-		Out = Stop("no-activation", "The activation didn't work", {"Get a new code and try again."});
-		break;
+		return Stop("no-activation", "The activation didn't work", "Get a new code and try again.", Again);
 	}
-	Out.Buttons.insert(Out.Buttons.begin(), {EPress::GetNewCode, "Get a new code", false});
-	return Out;
 }
 
 View LookAtEnding(EEnding Why)
@@ -100,12 +96,10 @@ View LookAtEnding(EEnding Why)
 
 View AskForLog()
 {
-	View Out;
-	Out.Name = "crash-log";
-	Out.Heading = "The game crashed last time";
-	Out.Lines = {
-		"May we have its log? It says what the game did before it crashed, and helps us fix it. The names "
-		"of your account and your computer are taken out first."};
+	View Out = MakeView("crash-log", "The game crashed last time",
+		"May we have its log? It says what the game did before it crashed, and helps us fix it. The names of "
+		"your "
+		"account and your computer are taken out first.");
 	Out.Buttons = {
 		{EPress::SendCrashLog, "Send the log", false}, {EPress::KeepCrashLog, "Don't send it", true}};
 	return Out;
@@ -116,7 +110,7 @@ View LookAtOnline(const Screen& Seen)
 	if (!Seen.bLicensed)
 	{
 		return Stop("go-online", "Go online once",
-			{"This computer has been offline for 30 days. Connect it to the internet to play on."});
+			"This computer has been offline for 30 days. Connect it to the internet to play on.");
 	}
 	const std::string Left = Seen.DaysLeft > 1	  ? "in the next " + std::to_string(Seen.DaysLeft) + " days"
 							 : Seen.DaysLeft == 1 ? "by tomorrow"
@@ -126,6 +120,42 @@ View LookAtOnline(const Screen& Seen)
 			". After that you can play offline for another 30 days.");
 }
 
+/** Neither a code nor a licence is there yet. */
+View LookAtWaiting(const Screen& Seen)
+{
+	const bool bRenews = Seen.Activation == EActivation::Renews;
+	if (!Seen.bHasNetwork)
+	{
+		return bRenews ? Stop("offline", "Go online once",
+							 "Connect this computer to the internet, so we can check your copy.")
+					   : Stop("offline", "Activate the game",
+							 "This computer is offline. Connect it to the internet, and your code shows up "
+							 "here.");
+	}
+	if (Seen.RetrySeconds == 0)
+	{
+		return bRenews ? Stop("waits", "One moment", "We're checking your copy.")
+					   : Stop("waits", "Activate the game", "We're getting your code.");
+	}
+	return Stop("retries", "Can't reach StreamerPay",
+		"We'll retry in " + std::to_string(Seen.RetrySeconds) +
+			(Seen.RetrySeconds == 1 ? " second." : " seconds."),
+		{{EPress::RetryNow, "Retry now", false}});
+}
+
+}
+
+bool View::HasPlacesOf(const View& Other) const
+{
+	bool bSame = Name == Other.Name && bCovers == Other.bCovers && Blocks.size() == Other.Blocks.size() &&
+				 Buttons.size() == Other.Buttons.size();
+	for (size_t At = 0; bSame && At < Blocks.size(); ++At)
+	{
+		// A long text is laid out once, so another one is another place.
+		bSame = Blocks[At].Kind == Other.Blocks[At].Kind &&
+				(Blocks[At].Kind != EBlock::Document || Blocks[At].Text == Other.Blocks[At].Text);
+	}
+	return bSame;
 }
 
 EInput GamepadNamed(std::string_view Hardware)
@@ -157,6 +187,11 @@ std::string KeyHint(const ViewButton& Button, bool bHasFocus, EInput Input)
 	default:
 		return bHasFocus ? "Enter" : "Esc";
 	}
+}
+
+std::string ScrollHint(EInput Input)
+{
+	return Input == EInput::Keyboard ? "Scroll with Page Up and Page Down." : "Scroll with the right stick.";
 }
 
 Front::Front(GameClient& InClient, Engine& InDevice, FrontOptions InOptions)
@@ -197,63 +232,40 @@ View Front::LookAtActivation(const Screen& Seen)
 	{
 		return LookAtOnline(Seen);
 	}
-	switch (Seen.Activation)
+	if (Seen.EulaToAccept)
 	{
-	case EActivation::None:
-	case EActivation::Renews:
-	case EActivation::GetsCode:
+		return LookAtEula(*Seen.EulaToAccept);
+	}
+	if (Seen.Code)
 	{
-		const bool bRenews = Seen.Activation == EActivation::Renews;
-		if (!Seen.bHasNetwork)
-		{
-			return bRenews ? Stop("offline", "Go online once",
-								 {"Connect this computer to the internet, so we can check your copy."})
-						   : Stop("offline", "Activate the game",
-								 {"This computer is offline. Connect it to the internet, and your code shows "
-								  "up here."});
-		}
-		if (Seen.RetrySeconds == 0)
-		{
-			return bRenews ? Stop("waits", "One moment", {"We're checking your copy."})
-						   : Stop("waits", "Activate the game", {"We're getting your code."});
-		}
-		View Out = Stop("retries", "Can't reach StreamerPay",
-			{"We'll retry in " + std::to_string(Seen.RetrySeconds) +
-				(Seen.RetrySeconds == 1 ? " second." : " seconds.")});
-		Out.Buttons.insert(Out.Buttons.begin(), {EPress::RetryNow, "Retry now", false});
+		View Out = Stop("code", "Activate the game", "Sign in on your phone or computer and type this code.",
+			{{EPress::OpenActivationPage, "Open the page on this computer", false}});
+		Out.Blocks.insert(Out.Blocks.begin(),
+			{{EBlock::Code, Seen.Code->Code}, {EBlock::Address, WithoutScheme(Seen.Code->Address)}});
 		return Out;
 	}
-	case EActivation::ShowsEula:
+	const bool bWaits = Seen.Activation == EActivation::None || Seen.Activation == EActivation::Renews ||
+						Seen.Activation == EActivation::GetsCode;
+	return bWaits ? LookAtWaiting(Seen) : LookAtFailure(Seen.Activation);
+}
+
+View Front::LookAtEula(const Eula& Shown)
+{
+	if (EulaVersion != Shown.Version)
 	{
-		const Eula& Shown = *Seen.EulaToAccept;
-		if (EulaVersion != Shown.Version)
-		{
-			EulaVersion = Shown.Version;
-			EulaText = Options.EulaText ? Options.EulaText(Shown.Version) : std::string();
-		}
-		View Out = Stop("eula", "Game Licence", {});
-		Out.Document = EulaText;
-		Out.Lines = {EulaText.empty()
-						 ? "Read the Game Licence, and accept it to play. It is at this address:"
-						 : "Read the Game Licence, and accept it to play. It is also at this address:"};
-		Out.Address = WithoutScheme(Shown.Url);
-		Out.Buttons = {{EPress::AcceptEula, "Accept", false},
-			{EPress::ReadEula, "Read it in your browser", false}, QuitButton()};
-		return Out;
+		EulaVersion = Shown.Version;
+		EulaText = Options.EulaText ? Options.EulaText(Shown.Version) : std::string();
 	}
-	case EActivation::ShowsCode:
+	View Out = Stop("eula", "Game Licence",
+		EulaText.empty() ? "Read the Game Licence, and accept it to play. It is at this address:"
+						 : "Read the Game Licence, and accept it to play. It is also at this address:",
+		{{EPress::AcceptEula, "Accept", false}, {EPress::ReadEula, "Read it in your browser", false}});
+	Out.Blocks.push_back({EBlock::Address, WithoutScheme(Shown.Url)});
+	if (!EulaText.empty())
 	{
-		View Out =
-			Stop("code", "Activate the game", {"Sign in on your phone or computer and type this code."});
-		Out.Code = Seen.Code->Code;
-		Out.Address = WithoutScheme(Seen.Code->Address);
-		Out.Buttons.insert(
-			Out.Buttons.begin(), {EPress::OpenActivationPage, "Open the page on this computer", false});
-		return Out;
+		Out.Blocks.push_back({EBlock::Document, EulaText});
 	}
-	default:
-		return NoActivation(Seen.Activation);
-	}
+	return Out;
 }
 
 View Front::LookAtUpdate(const Screen& Seen) const
@@ -262,59 +274,55 @@ View Front::LookAtUpdate(const Screen& Seen) const
 	View Out;
 	Out.Name = "update " + Offer.Version;
 	Out.Heading = "Update ready: v" + Offer.Version;
-	Out.Document = Offer.Notes;
 	Out.bCovers = Offer.bRequired;
 	if (Offer.bRequired)
 	{
-		Out.Lines = {"This version is no longer supported. Download v" + Offer.Version + " to keep playing."};
+		Out.Blocks.push_back({EBlock::Line,
+			"This version is no longer supported. Download v" + Offer.Version + " to keep playing."});
 	}
-	switch (Seen.Download)
+	if (!Offer.Notes.empty())
 	{
-	case EDownload::Asks:
-		Out.Lines.emplace_back("Starting the download in your browser.");
-		break;
-	case EDownload::Opened:
-		Out.Lines.emplace_back("Your browser has the download. Quit the game before you install it.");
-		break;
-	case EDownload::Failed:
-		Out.Lines.emplace_back(
-			Options.LibraryAddress.empty()
-				? "The download didn't start. Try again in a minute."
-				: "The download didn't start. Try again in a minute, or get it from your library.");
-		break;
-	default:
-		break;
+		Out.Blocks.push_back({EBlock::Document, Offer.Notes});
+	}
+	const bool bLibrary = !Options.LibraryAddress.empty();
+	if (Seen.Download != EDownload::None)
+	{
+		Out.Blocks.push_back({EBlock::Line,
+			Seen.Download == EDownload::Asks ? "Starting the download in your browser."
+			: Seen.Download == EDownload::Opened
+				? "Your browser has the download. Quit the game before you install it."
+			: bLibrary ? "The download didn't start. Try again in a minute, or get it from your library."
+					   : "The download didn't start. Try again in a minute."});
 	}
 	Out.Buttons = {{EPress::Download, "Download", false}};
-	if (Seen.Download == EDownload::Failed && !Options.LibraryAddress.empty())
+	if (Seen.Download == EDownload::Failed && bLibrary)
 	{
 		Out.Buttons.push_back({EPress::OpenLibrary, "Open your library", false});
 	}
-	Out.Buttons.push_back(Offer.bRequired ? QuitButton() : ViewButton{EPress::Close, "Later", true});
+	Out.Buttons.push_back(Offer.bRequired ? ViewButton{EPress::QuitGame, "Quit the game", false}
+										  : ViewButton{EPress::Close, "Later", true});
 	return Out;
 }
 
 View Front::LookAtBadge(const Screen& Seen) const
 {
-	View Out;
-	Out.Name = "badge";
-	Out.Heading = "Your badge";
+	const ViewButton Back = {EPress::Close, "Back", true};
 	if (Seen.LicenceKind != "creator")
 	{
-		Out.Lines = {"Only a creator copy of the game shows a badge."};
-		Out.Buttons = {{EPress::Close, "Back", true}};
+		View Out = MakeView("badge", "Your badge", "Only a creator copy of the game shows a badge.");
+		Out.Buttons = {Back};
 		return Out;
 	}
 	const bool bHidden = Client.IsBadgeHidden();
-	Out.Lines = {bHidden ? "It is hidden until you show it again, or start the game anew."
-						 : "Your viewers see your code in a corner of the screen while you play."};
+	View Out = MakeView("badge", "Your badge",
+		bHidden ? "It is hidden until you show it again, or start the game anew."
+				: "Your viewers see your code in a corner of the screen while you play.");
 	if (!Options.BadgeKey.empty())
 	{
-		Out.Lines.push_back(Options.BadgeKey + " hides it and shows it at any time.");
+		Out.Blocks.push_back({EBlock::Line, Options.BadgeKey + " hides it and shows it at any time."});
 	}
-	Out.Lines.emplace_back("You choose its corner and its size in your dashboard.");
-	Out.Buttons = {{EPress::ToggleBadge, bHidden ? "Show the badge" : "Hide the badge", false},
-		{EPress::Close, "Back", true}};
+	Out.Blocks.push_back({EBlock::Line, "You choose its corner and its size in your dashboard."});
+	Out.Buttons = {{EPress::ToggleBadge, bHidden ? "Show the badge" : "Hide the badge", false}, Back};
 	return Out;
 }
 
@@ -398,7 +406,7 @@ void Front::OpenBadgeSettings()
 
 View Front::DescribeProblem(const std::string& Problem)
 {
-	return Stop("problem", "StreamerPay isn't set up in this build", {Problem});
+	return Stop("problem", "StreamerPay isn't set up in this build", Problem);
 }
 
 }

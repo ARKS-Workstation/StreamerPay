@@ -70,16 +70,16 @@ public:
 	virtual void Deinitialize() override;
 
 private:
-	/** Everything that is there while the game runs. */
-	static struct FStreamerPayRun* GetRun();
+	/** What a call of the game is for. Null while the settings are wrong, and once the game quits. */
+	static struct FStreamerPayGame* GetGame();
 	bool Tick(float Seconds);
-	/** Lets those go on who wait until the player may play, once they may. */
-	void LetPlay();
+	/** Draws what there is to see now, and then lets those go on who wait until the player may play. */
+	void Refresh();
 	/** The system ends the game, such as when the player signs out. */
 	void OnTerminate();
 	/** The player has quit. Sends what there is to say about that, and stops. */
 	void End();
 
-	/** Null while the settings are wrong, and once the game quits. */
+	/** Everything that is there while the game runs. */
 	TPimplPtr<struct FStreamerPayRun> Run;
 };

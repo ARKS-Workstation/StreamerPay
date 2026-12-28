@@ -50,6 +50,13 @@ struct BadgeLook
 	std::string Size;
 	/** Of the panel, in percent. The words are always solid. */
 	int Opacity = 0;
+
+	bool operator==(const BadgeLook& Other) const
+	{
+		return Text == Other.Text && Label == Other.Label && Code == Other.Code && Site == Other.Site &&
+			   Tag == Other.Tag && Position == Other.Position && Size == Other.Size &&
+			   Opacity == Other.Opacity;
+	}
 };
 
 /** Where an activation stands. */

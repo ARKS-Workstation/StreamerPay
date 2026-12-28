@@ -38,19 +38,31 @@ struct ViewButton
 	bool bBack = false;
 };
 
-/** One screen of the SDK in words, from the top to the bottom. Whatever is empty is not there. */
+enum class EBlock : uint8_t
+{
+	/** A sentence or two. */
+	Line,
+	/** What the player types elsewhere: large, and in the font for codes. */
+	Code,
+	/** Where they type or read it, without `https://`, and in that font, too. */
+	Address,
+	/** A longer text, in a box of its own that can be scrolled. */
+	Document
+};
+
+struct ViewBlock
+{
+	EBlock Kind = EBlock::Line;
+	std::string Text;
+};
+
+/** One screen of the SDK in words, from the top to the bottom. */
 struct View
 {
-	/** Another name is another screen: the focus starts at the first button again. */
+	/** Another name is another screen: the focus starts at the first button again. Empty for none. */
 	std::string Name;
 	std::string Heading;
-	std::vector<std::string> Lines;
-	/** What the player types elsewhere, large and in the font for codes. */
-	std::string Code;
-	/** Where they type or read it, without `https://`. */
-	std::string Address;
-	/** A longer text, in a box of its own that can be scrolled. */
-	std::string Document;
+	std::vector<ViewBlock> Blocks;
 	/** One below the other. The first one is what most people want, and has the focus at first. */
 	std::vector<ViewButton> Buttons;
 	/** Whether the game stands still behind it. If not, the screen stands before a menu of the game. */
@@ -60,6 +72,8 @@ struct View
 	{
 		return Name.empty();
 	}
+	/** Whether only words have changed since then, and everything is still in its place. */
+	STREAMERPAYCORE_API bool HasPlacesOf(const View& Other) const;
 };
 
 /** What the player has in their hands. */
@@ -74,6 +88,8 @@ enum class EInput : uint8_t
 STREAMERPAYCORE_API EInput GamepadNamed(std::string_view Hardware);
 /** What stands in the label of a button, such as `Enter` or `B`: the key that presses it now, if one does. */
 STREAMERPAYCORE_API std::string KeyHint(const ViewButton& Button, bool bHasFocus, EInput Input);
+/** How to scroll a document that is longer than its box. */
+STREAMERPAYCORE_API std::string ScrollHint(EInput Input);
 
 /** What a game can tell the screens of the SDK about itself. */
 struct FrontOptions
@@ -118,6 +134,7 @@ public:
 
 private:
 	View LookAtActivation(const Screen& Seen);
+	View LookAtEula(const Eula& Shown);
 	View LookAtUpdate(const Screen& Seen) const;
 	View LookAtBadge(const Screen& Seen) const;
 

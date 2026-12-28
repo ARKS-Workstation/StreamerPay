@@ -38,7 +38,6 @@ constexpr float HeadingSize = 40;
 /** The least size of any text on a screen: it is read from a couch. */
 constexpr float TextSize = 28;
 constexpr float CodeSize = 64;
-constexpr float HintSize = 24;
 
 /** The least height of whatever can have the focus. */
 constexpr float FocusHeight = 64;
@@ -49,7 +48,7 @@ constexpr float FocusSeconds = 0.12F;
 
 /** One column, as wide as a line that is easy to read. */
 constexpr float ColumnWidth = 880;
-constexpr float DocumentHeight = 400;
+constexpr float DocumentHeight = 320;
 
 constexpr float Space8 = 8;
 constexpr float Space12 = 12;

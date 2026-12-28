@@ -1,6 +1,7 @@
 #include "Fake.h"
 #include "Tests.h"
 
+#include "StreamerPayCore/Design.h"
 #include "StreamerPayCore/Front.h"
 #include "Text.h"
 
@@ -82,11 +83,24 @@ struct Shown
 	}
 };
 
+/** The first block of this kind; empty if there is none. */
+std::string Part(const View& Seen, EBlock Kind)
+{
+	for (const ViewBlock& Block : Seen.Blocks)
+	{
+		if (Block.Kind == Kind)
+		{
+			return Block.Text;
+		}
+	}
+	return "";
+}
+
 bool Says(const View& Seen, const std::string& Words)
 {
-	for (const std::string& Line : Seen.Lines)
+	for (const ViewBlock& Block : Seen.Blocks)
 	{
-		if (Line.find(Words) != std::string::npos)
+		if (Block.Kind == EBlock::Line && Block.Text.find(Words) != std::string::npos)
 		{
 			return true;
 		}
@@ -94,9 +108,35 @@ bool Says(const View& Seen, const std::string& Words)
 	return Seen.Heading.find(Words) != std::string::npos;
 }
 
+/** About how high a text is in the column. A letter is a little over half as wide as it is high. */
+float HeightOf(const std::string& Text, float Size)
+{
+	const float Letters = Design::ColumnWidth / (Size * 0.55F);
+	return Size * 1.2F * static_cast<float>(static_cast<int>(static_cast<float>(Text.size()) / Letters) + 1);
+}
+
+/** About how high a screen is, in pixels of the design. */
+float HeightOf(const View& Seen)
+{
+	float Height = HeightOf(Seen.Heading, Design::HeadingSize) + Design::Space32;
+	for (const ViewBlock& Block : Seen.Blocks)
+	{
+		Height += Design::Space24;
+		Height +=
+			Block.Kind == EBlock::Document
+				? Design::DocumentHeight + 2 * Design::Space24 + Design::Space12 +
+					  HeightOf("Scroll", Design::TextSize)
+				: HeightOf(Block.Text, Block.Kind == EBlock::Code ? Design::CodeSize : Design::TextSize);
+	}
+	const float Button = Design::FocusHeight + 2 * (Design::FocusWidth + Design::FocusGap);
+	return Height + static_cast<float>(Seen.Buttons.size()) * (Button + Design::Space8);
+}
+
 /** What holds for every screen, whatever it says. */
 View Check(const View& Seen)
 {
+	Testing::Check(HeightOf(Seen) < 1000, "it fits on the screen", __FILE__, __LINE__,
+		Seen.Name + " is " + std::to_string(HeightOf(Seen)) + " high");
 	int Backs = 0;
 	for (const ViewButton& Button : Seen.Buttons)
 	{
@@ -105,9 +145,11 @@ View Check(const View& Seen)
 	}
 	EXPECT(Backs <= 1 && !Seen.Name.empty() && !Seen.Heading.empty() && !Seen.Buttons.empty());
 	// Sentence case, and nobody shouts.
-	for (const std::string& Line : Seen.Lines)
+	for (const ViewBlock& Block : Seen.Blocks)
 	{
-		EXPECT(Line.find('!') == std::string::npos && (Line.back() == '.' || Line.back() == ':'));
+		EXPECT(!Block.Text.empty());
+		EXPECT(Block.Kind != EBlock::Line || (Block.Text.find('!') == std::string::npos &&
+												 (Block.Text.back() == '.' || Block.Text.back() == ':')));
 	}
 	return Seen;
 }
@@ -122,15 +164,16 @@ void TestWayIn()
 	Game.Tick();
 	Seen = Check(Game.Look());
 	EXPECT_SAME(Seen.Heading, "Game Licence");
-	EXPECT_SAME(Seen.Address, "streamerpay.example/terms/game-licence");
-	EXPECT(Seen.Code.empty() && Seen.Document.empty() && Seen.Buttons.front().Label == "Accept");
+	EXPECT_SAME(Part(Seen, EBlock::Address), "streamerpay.example/terms/game-licence");
+	EXPECT(Part(Seen, EBlock::Code).empty() && Part(Seen, EBlock::Document).empty() &&
+		   Seen.Buttons.front().Label == "Accept");
 	Game.Press("Read it in your browser");
 	EXPECT(Game.Opened() == "https://streamerpay.example/terms/game-licence");
 	Game.Press("Accept");
 	Seen = Check(Game.Look());
-	EXPECT_SAME(Seen.Code, "WDJB-MJHT");
-	EXPECT_SAME(Seen.Address, "streamerpay.example/activate");
-	EXPECT_SAME(Seen.Lines.front(), "Sign in on your phone or computer and type this code.");
+	EXPECT_SAME(Part(Seen, EBlock::Code), "WDJB-MJHT");
+	EXPECT_SAME(Part(Seen, EBlock::Address), "streamerpay.example/activate");
+	EXPECT_SAME(Part(Seen, EBlock::Line), "Sign in on your phone or computer and type this code.");
 	Game.Press("Open the page on this computer");
 	EXPECT(Game.Opened() == "https://streamerpay.example/activate");
 	EXPECT(Game.Press("Quit the game"));
@@ -148,7 +191,7 @@ void TestWayIn()
 	Shown Built(Options);
 	Built.Device.Answer("/device-codes", 200, FakeServer::Codes());
 	Built.Tick();
-	EXPECT_SAME(Built.Look().Document, "## 1. The short version");
+	EXPECT_SAME(Part(Built.Look(), EBlock::Document), "## 1. The short version");
 	EXPECT(Says(Check(Built.Look()), "also at this address"));
 }
 
@@ -280,8 +323,8 @@ void TestPrompts()
 	Game.Tick();
 	View Seen = Check(Game.Look());
 	EXPECT_SAME(Seen.Heading, "Update ready: v1.3.0");
-	EXPECT_SAME(Seen.Document, "Chapter 3 is here.");
-	EXPECT(Seen.Lines.empty() && !Seen.bCovers && Game.Screens->Start());
+	EXPECT_SAME(Part(Seen, EBlock::Document), "Chapter 3 is here.");
+	EXPECT(Part(Seen, EBlock::Line).empty() && !Seen.bCovers && Game.Screens->Start());
 	Game.Screens->SetInMenu(false);
 	EXPECT(Game.Look().IsEmpty());
 	Game.Screens->SetInMenu(true);
@@ -304,7 +347,8 @@ void TestPrompts()
 	Game.Device.Answer("/manifest", 200, FakeServer::Manifest(3, "1.5.0", true));
 	Game.Tick();
 	Seen = Check(Game.Look());
-	EXPECT_SAME(Seen.Lines.front(), "This version is no longer supported. Download v1.5.0 to keep playing.");
+	EXPECT_SAME(
+		Part(Seen, EBlock::Line), "This version is no longer supported. Download v1.5.0 to keep playing.");
 	EXPECT(Seen.bCovers && Seen.Buttons.back().Does == EPress::QuitGame && !Game.Screens->Start());
 
 	Testing::Begin("Screens: the question about the log comes first");
@@ -342,7 +386,20 @@ void TestPrompts()
 	Creator.Press("Back");
 	EXPECT(Creator.Look().IsEmpty());
 
+	Testing::Begin("Screens: the same places as long as only words change");
+	View First = Front::DescribeProblem("One.");
+	View Second = Front::DescribeProblem("Two.");
+	EXPECT(First.HasPlacesOf(Second));
+	Second.Buttons.push_back({});
+	EXPECT(!First.HasPlacesOf(Second));
+	First.Blocks[0].Kind = EBlock::Document;
+	Second = First;
+	EXPECT(First.HasPlacesOf(Second));
+	Second.Blocks[0].Text = "Two.";
+	EXPECT(!First.HasPlacesOf(Second) && !First.HasPlacesOf({}));
+
 	Testing::Begin("Screens: the keys in the labels");
+	EXPECT(ScrollHint(EInput::Keyboard) != ScrollHint(EInput::Xbox));
 	const ViewButton Next = {EPress::Download, "Download", false};
 	const ViewButton Back = {EPress::Close, "Later", true};
 	EXPECT_SAME(KeyHint(Next, true, EInput::Keyboard), "Enter");

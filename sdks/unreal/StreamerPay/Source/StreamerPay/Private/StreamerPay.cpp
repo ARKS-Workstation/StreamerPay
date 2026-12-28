@@ -3,13 +3,17 @@
 #include "StreamerPayDevice.h"
 #include "StreamerPayLog.h"
 #include "StreamerPaySettings.h"
+#include "StreamerPayWindow.h"
 
 #include "Async/Async.h"
 #include "Containers/Ticker.h"
+#include "Engine/GameInstance.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "HttpManager.h"
 #include "HttpModule.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -99,10 +103,25 @@ static StreamerPay::FrontOptions ReadOptions()
 	return Options;
 }
 
-/** From the start of the game to its end. */
-struct FStreamerPayRun
+static FString ReadCorner()
 {
-	explicit FStreamerPayRun(const StreamerPay::GameConfig& Config)
+	switch (GetDefault<UStreamerPaySettings>()->BadgeCorner)
+	{
+	case EStreamerPayCorner::TopRight:
+		return TEXT("top_right");
+	case EStreamerPayCorner::BottomLeft:
+		return TEXT("bottom_left");
+	case EStreamerPayCorner::BottomRight:
+		return TEXT("bottom_right");
+	default:
+		return TEXT("top_left");
+	}
+}
+
+/** The client of a game whose settings are right. */
+struct FStreamerPayGame
+{
+	explicit FStreamerPayGame(const StreamerPay::GameConfig& Config)
 		: Device(FPaths::ProjectSavedDir() / TEXT("StreamerPay"),
 			  FString::Printf(TEXT("StreamerPay %s"), UTF8_TO_TCHAR(Config.Game.c_str())))
 		, Client(Config, Device)
@@ -115,9 +134,19 @@ struct FStreamerPayRun
 	FStreamerPayDevice Device;
 	StreamerPay::GameClient Client;
 	StreamerPay::Front Screens;
-	FTSTicker::FDelegateHandle Ticker;
 	/** Those who wait until the player may play. */
 	TArray<FStreamerPayEvent> Waiting;
+};
+
+/** From the start of the game to its end. */
+struct FStreamerPayRun
+{
+	/** What is wrong with the settings. Empty if there is a `Game`. */
+	std::string Problem;
+	TUniquePtr<FStreamerPayGame> Game;
+	/** There is none in a process that shows nothing. */
+	TUniquePtr<FStreamerPayWindow> Window;
+	FTSTicker::FDelegateHandle Ticker;
 };
 
 /** Whether this process has a player who could need StreamerPay. */
@@ -136,20 +165,48 @@ void UStreamerPay::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	Current = this;
+	Run = MakePimpl<FStreamerPayRun>();
 	const StreamerPay::GameConfig Config = ReadConfig();
-	const std::string Problem = StreamerPay::FindProblem(Config, UE_BUILD_SHIPPING != 0);
-	if (!Problem.empty())
+	Run->Problem = StreamerPay::FindProblem(Config, UE_BUILD_SHIPPING != 0);
+	if (Run->Problem.empty())
+	{
+		Run->Game = MakeUnique<FStreamerPayGame>(Config);
+		UE_LOG(LogStreamerPay, Log, TEXT("StreamerPay runs for %s, version %s."),
+			UTF8_TO_TCHAR(Config.Game.c_str()), UTF8_TO_TCHAR(Config.Version.c_str()));
+	}
+	else
 	{
 		UE_LOG(LogStreamerPay, Error, TEXT("StreamerPay isn't set up in this build. %s"),
-			UTF8_TO_TCHAR(Problem.c_str()));
-		return;
+			UTF8_TO_TCHAR(Run->Problem.c_str()));
 	}
-	Run = MakePimpl<FStreamerPayRun>(Config);
+	if (FSlateApplication::IsInitialized())
+	{
+		const auto OnPress = [this](StreamerPay::EPress Which)
+		{
+			if (Run->Game ? Run->Game->Screens.Press(Which) : Which == StreamerPay::EPress::QuitGame)
+			{
+				UKismetSystemLibrary::QuitGame(GetGameInstance(), nullptr, EQuitPreference::Quit, false);
+				return;
+			}
+			Refresh();
+		};
+		const auto OnBadgeKey = [this]
+		{
+			const bool bOurs = Run->Game && Run->Game->Client.ToggleBadge();
+			if (bOurs)
+			{
+				Refresh();
+			}
+			return bOurs;
+		};
+		Run->Window =
+			MakeUnique<FStreamerPayWindow>(ReadCorner(), GetDefault<UStreamerPaySettings>()->BadgeKey,
+				FStreamerPayOnPress::CreateWeakLambda(this, OnPress),
+				FStreamerPayOnBadgeKey::CreateWeakLambda(this, OnBadgeKey));
+	}
 	Run->Ticker = FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateUObject(this, &UStreamerPay::Tick), TickSeconds);
 	GetTerminateDelegate<FCoreDelegates>(0).AddUObject(this, &UStreamerPay::OnTerminate);
-	UE_LOG(LogStreamerPay, Log, TEXT("StreamerPay runs for %s, version %s."),
-		UTF8_TO_TCHAR(Config.Game.c_str()), UTF8_TO_TCHAR(Config.Version.c_str()));
 }
 
 void UStreamerPay::Deinitialize()
@@ -162,22 +219,36 @@ void UStreamerPay::Deinitialize()
 
 bool UStreamerPay::Tick(float)
 {
-	Run->Device.Tick();
-	Run->Client.Update();
-	Run->Screens.Update();
-	LetPlay();
+	if (const TUniquePtr<FStreamerPayGame>& Game = Run->Game)
+	{
+		Game->Device.Tick();
+		Game->Client.Update();
+		Game->Screens.Update();
+		if (Game->Client.TakeFlash() && Run->Window)
+		{
+			Run->Window->Flash();
+		}
+	}
+	Refresh();
 	return true;
 }
 
-void UStreamerPay::LetPlay()
+void UStreamerPay::Refresh()
 {
-	if (Run->Waiting.Num() == 0 || !Run->Screens.Start())
+	FStreamerPayGame* const Game = Run->Game.Get();
+	if (Run->Window)
+	{
+		Run->Window->Show(GetGameInstance()->GetGameViewportClient(),
+			Game ? Game->Screens.Look() : StreamerPay::Front::DescribeProblem(Run->Problem),
+			Game ? Game->Client.See().Badge : std::nullopt);
+	}
+	if (!Game || Game->Waiting.Num() == 0 || !Game->Screens.Start())
 	{
 		return;
 	}
 	// The game may do anything in its event, and quit, too. So nothing of ours is touched after it.
-	const TArray<FStreamerPayEvent> Ready = MoveTemp(Run->Waiting);
-	Run->Waiting.Reset();
+	const TArray<FStreamerPayEvent> Ready = MoveTemp(Game->Waiting);
+	Game->Waiting.Reset();
 	for (const FStreamerPayEvent& Event : Ready)
 	{
 		Event.ExecuteIfBound();
@@ -208,30 +279,35 @@ void UStreamerPay::End()
 		return;
 	}
 	FTSTicker::GetCoreTicker().RemoveTicker(Run->Ticker);
-	Run->Client.Quit();
-	Run->Device.Flush();
-	// The end of the session goes out while the game closes. If it does not get there, it waits on the disk.
-	const double Until = FPlatformTime::Seconds() + GoodbyeSeconds;
-	while (Run->Client.IsBusy() && Run->Device.HasNetwork() && FPlatformTime::Seconds() < Until)
+	Run->Window.Reset();
+	if (const TUniquePtr<FStreamerPayGame>& Game = Run->Game)
 	{
-		FHttpModule::Get().GetHttpManager().Tick(0.01F);
-		Run->Client.Deliver();
-		FPlatformProcess::Sleep(0.01F);
+		Game->Client.Quit();
+		Game->Device.Flush();
+		// The end of the session goes out while the game closes. If it does not get there, it waits on the
+		// disk.
+		const double Until = FPlatformTime::Seconds() + GoodbyeSeconds;
+		while (Game->Client.IsBusy() && Game->Device.HasNetwork() && FPlatformTime::Seconds() < Until)
+		{
+			FHttpModule::Get().GetHttpManager().Tick(0.01F);
+			Game->Client.Deliver();
+			FPlatformProcess::Sleep(0.01F);
+		}
 	}
 	Run.Reset();
 }
 
-FStreamerPayRun* UStreamerPay::GetRun()
+FStreamerPayGame* UStreamerPay::GetGame()
 {
-	return Current.IsValid() ? Current->Run.Get() : nullptr;
+	return Current.IsValid() && Current->Run ? Current->Run->Game.Get() : nullptr;
 }
 
 void UStreamerPay::WhenMayPlay(FStreamerPayEvent Event)
 {
-	if (FStreamerPayRun* const Now = GetRun())
+	if (FStreamerPayGame* const Game = GetGame())
 	{
-		Now->Waiting.Add(Event);
-		Current->LetPlay();
+		Game->Waiting.Add(Event);
+		Current->Refresh();
 	}
 	else if (!IsWanted())
 	{
@@ -241,22 +317,22 @@ void UStreamerPay::WhenMayPlay(FStreamerPayEvent Event)
 
 bool UStreamerPay::MayPlay()
 {
-	const FStreamerPayRun* const Now = GetRun();
-	return Now ? Now->Client.MayPlay() : !IsWanted();
+	const FStreamerPayGame* const Game = GetGame();
+	return Game ? Game->Client.MayPlay() : !IsWanted();
 }
 
 void UStreamerPay::SetInMenu(bool bInMenu)
 {
-	if (FStreamerPayRun* const Now = GetRun())
+	if (FStreamerPayGame* const Game = GetGame())
 	{
-		Now->Screens.SetInMenu(bInMenu);
+		Game->Screens.SetInMenu(bInMenu);
 	}
 }
 
 void UStreamerPay::Chapter(const FString& ChapterId)
 {
-	FStreamerPayRun* const Now = GetRun();
-	if (Now && !Now->Client.Chapter(ToText(ChapterId)))
+	FStreamerPayGame* const Game = GetGame();
+	if (Game && !Game->Client.Chapter(ToText(ChapterId)))
 	{
 		UE_LOG(LogStreamerPay, Warning,
 			TEXT("\"%s\" is no ID of a chapter. It has up to 64 letters, digits, '.', '_' or '-'."),
@@ -266,30 +342,37 @@ void UStreamerPay::Chapter(const FString& ChapterId)
 
 void UStreamerPay::SetBadgeVisible(bool bVisible)
 {
-	if (FStreamerPayRun* const Now = GetRun())
+	if (FStreamerPayGame* const Game = GetGame())
 	{
-		Now->Client.ShowBadge(bVisible);
+		// A cutscene can begin in this very frame.
+		Game->Client.ShowBadge(bVisible);
+		Current->Refresh();
 	}
 }
 
 void UStreamerPay::SetReduceMotion(bool bReduce)
 {
-	if (FStreamerPayRun* const Now = GetRun())
+	if (FStreamerPayGame* const Game = GetGame())
 	{
-		Now->Client.ReduceFlashing(bReduce);
+		Game->Client.ReduceFlashing(bReduce);
+	}
+	if (Current.IsValid() && Current->Run && Current->Run->Window)
+	{
+		Current->Run->Window->SetReduceMotion(bReduce);
 	}
 }
 
 void UStreamerPay::OpenBadgeSettings()
 {
-	if (FStreamerPayRun* const Now = GetRun())
+	if (FStreamerPayGame* const Game = GetGame())
 	{
-		Now->Screens.OpenBadgeSettings();
+		Game->Screens.OpenBadgeSettings();
+		Current->Refresh();
 	}
 }
 
 bool UStreamerPay::IsCreatorCopy()
 {
-	const FStreamerPayRun* const Now = GetRun();
-	return Now && Now->Client.See().LicenceKind == "creator";
+	const FStreamerPayGame* const Game = GetGame();
+	return Game && Game->Client.See().LicenceKind == "creator";
 }
