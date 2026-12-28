@@ -23,10 +23,7 @@ export class Chapters {
     this.#outbox = new Outbox({
       ...{ id: 'sendEvents', engine, background, licence },
       next: () => {
-        const oldest = engine.now.getTime() - KEPT_MS;
-        const events = store.queue.events
-          .filter(({ occurred_at }) => Date.parse(occurred_at) >= oldest)
-          .slice(0, EVENTS_AT_ONCE);
+        const events = store.queue.events.slice(0, EVENTS_AT_ONCE);
         return events.length > 0 ? { body: { events } } : null;
       },
       settle: ({ body }, code) => {
@@ -48,7 +45,18 @@ export class Chapters {
     this.#store.save();
   }
 
+  /** A chapter waits for 30 days, with a connection or without one (Privacy Policy 9.3). */
+  #forgetOld(): void {
+    const { queue } = this.#store;
+    const oldest = this.#engine.now.getTime() - KEPT_MS;
+    const left = queue.events.filter(({ occurred_at }) => Date.parse(occurred_at) >= oldest);
+    if (left.length === queue.events.length) return;
+    queue.events = left;
+    this.#store.save();
+  }
+
   update(): void {
+    this.#forgetOld();
     this.#outbox.update();
   }
 }

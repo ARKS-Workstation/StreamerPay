@@ -199,6 +199,11 @@ export class Licence {
 
   update(): void {
     if (this.#over && !this.#playing()) this.#forget();
+    // A renewal can bring back a licence that had ended. Then nobody has to type a code any more.
+    if (this.holds) {
+      this.#wanted = null;
+      this.#activation = null;
+    }
     if (this.#activation && this.#engine.uptime >= this.#activation.expiresAt) this.#startAgain();
     if (this.#wanted !== null) this.#getCodes(this.#wanted);
     if (this.#activation && !this.eula) this.#pollFor(this.#activation);

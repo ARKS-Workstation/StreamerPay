@@ -19,12 +19,10 @@ namespace StreamerPaySdk.Tests
         public void Clear() => _pc.Dispose();
 
         /// <summary>
-        /// The player asks for a code while the game still tries to renew a licence that had ended, and the
-        /// refund has failed in the meantime. In the reference client the code would stay and be renewed
-        /// for as long as the game runs.
+        /// The licence had ended, and the refund did not get through. The first renewals get no answer, so
+        /// the player asks for a code.
         /// </summary>
-        [Test]
-        public void ALicenceThatComesBackEndsTheActivationThatIsUnderWay()
+        private void AsksForACodeWhileTheRenewalIsUnanswered()
         {
             _pc.HasLicence();
             var file = _pc.Device.Vault.ReadLicence();
@@ -35,14 +33,50 @@ namespace StreamerPaySdk.Tests
             _pc.Client.Licence.Activate();
             _pc.Client.Update();
             Assert.That(_pc.Client.Licence.Codes?.UserCode, Is.EqualTo("WDJB-MJHT"));
+        }
+
+        /// <summary>
+        /// The player types the code in the same moment in which a renewal gets through. With the exchange,
+        /// the server ends every token from before, so the ones that come with it are those that count.
+        /// </summary>
+        [Test]
+        public void TheTokensOfAnActivationAreTakenHoweverLateTheyCome()
+        {
+            AsksForACodeWhileTheRenewalIsUnanswered();
+            _pc.Server.Holds(Computer.Token);
+            _pc.Wait(6);
+            Assert.That(_pc.Server.Times(Computer.Token), Is.EqualTo(1), "the poll is under way");
             _pc.Server.Says(Computer.Refresh, body => _pc.Tokens(body));
-            _pc.Wait(5);
-            Assert.That(_pc.Client.MayPlay, Is.True);
+            _pc.Wait(10);
+            var renewed = _pc.Client.Licence.Claims?.Id;
+            Assert.That(renewed, Is.Not.Null);
             Assert.That(_pc.Client.Licence.Activating, Is.False);
+
+            JsonObject? given = null;
+            _pc.Server.Says(Computer.Token, body => given = _pc.Tokens(body));
+            _pc.Server.LetGo();
+            _pc.Wait(2);
+            Assert.That(_pc.Client.Licence.Claims?.Id, Is.Not.Null.And.Not.EqualTo(renewed));
+            Assert.That(_pc.Device.Vault.ReadLicence().LicenceToken, Is.EqualTo(given!.Text("licence_token")));
+            Assert.That(_pc.Device.Vault.ReadLicence().RefreshToken, Is.EqualTo(given.Text("refresh_token")));
+        }
+
+        /// <summary>A code that the server gives just then is not shown, and nobody polls for it.</summary>
+        [Test]
+        public void ACodeThatComesTooLateIsNotShown()
+        {
+            AsksForACodeWhileTheRenewalIsUnanswered();
+            _pc.Server.Refuses(Computer.Token, "expired_token").Holds(Computer.Codes);
+            _pc.Wait(6);
+            Assert.That(_pc.Server.Times(Computer.Codes), Is.EqualTo(2), "the next code is under way");
+            _pc.Server.Says(Computer.Refresh, body => _pc.Tokens(body));
+            _pc.Wait(10);
             var polls = _pc.Server.Times(Computer.Token);
-            _pc.Wait(1000);
+            _pc.Server.LetGo();
+            _pc.Wait(60);
+            Assert.That(_pc.Client.Licence.Activating, Is.False);
             Assert.That(_pc.Server.Times(Computer.Token), Is.EqualTo(polls));
-            Assert.That(_pc.Server.Times(Computer.Codes), Is.EqualTo(1));
+            Assert.That(_pc.Server.Times(Computer.Codes), Is.EqualTo(2));
         }
 
         /// <summary>A refresh token works once. Another window of the game may have used it.</summary>
@@ -108,6 +142,20 @@ namespace StreamerPaySdk.Tests
             _pc.Wait(310);
             Assert.That(sent, Is.EqualTo(new[] { "ch2" }));
             Assert.That(_pc.Device.Vault.ReadQueue().Events, Is.Empty);
+        }
+
+        /// <summary>In every frame while they wait, so without garbage.</summary>
+        [Test]
+        public void ChaptersThatWaitCostNothing()
+        {
+            _pc.HasLicence("creator");
+            _pc.Wait(2);
+            _pc.Client.Chapters.Reach("ch1");
+            _pc.Device.Network = false;
+            _pc.Wait(2);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 1000; i += 1) _pc.Front.Update();
+            Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
         }
 
         [Test]

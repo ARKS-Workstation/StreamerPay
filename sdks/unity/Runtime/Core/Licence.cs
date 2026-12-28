@@ -192,6 +192,13 @@ namespace StreamerPaySdk.Core
         public void Update()
         {
             if (Over && !_playing()) Forget();
+            // A renewal can bring back a licence that had ended. Then nobody has to type a code any more.
+            if (Holds)
+            {
+                _wanted = null;
+                _activation = null;
+            }
+
             if (_activation != null && _device.Uptime >= _activation.ExpiresAt) StartAgain();
             if (_wanted != null && _ask.Ready) _ask.Attempt(GetCodes);
             if (_activation != null && _poll.Ready && Eula == null) _poll.Attempt(Poll);
@@ -249,10 +256,7 @@ namespace StreamerPaySdk.Core
                 ["platform"] = _config.Platform,
                 ["device_name"] = DeviceName(),
             };
-            var key = _wanted;
-            var answer = await _server.Call(GameApi.CreateDeviceCode, new Request(body: body, key: key));
-            // A renewal may have brought a licence in the meantime.
-            if (_wanted != key) return Answer.Done;
+            var answer = await _server.Call(GameApi.CreateDeviceCode, new Request(body: body, key: _wanted));
             if (answer.Body is { } codes)
             {
                 _activation = new Activation(codes, _device.Uptime + codes.ExpiresIn);
@@ -285,7 +289,6 @@ namespace StreamerPaySdk.Core
             };
             var request = new Request(body: body, key: activation.Key);
             var answer = await _server.Call(GameApi.ExchangeDeviceCode, request);
-            if (_activation != activation) return Answer.Done;
             var wait = 0.0;
             if (answer.Body is { } tokens)
             {
@@ -396,9 +399,6 @@ namespace StreamerPaySdk.Core
             _exchanged = null;
             _doubt = null;
             Over = false;
-            // The player needs no activation any more, whichever way the licence came.
-            _wanted = null;
-            _activation = null;
             Trouble = Trouble.None;
             return true;
         }

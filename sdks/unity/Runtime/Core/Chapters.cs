@@ -45,13 +45,30 @@ namespace StreamerPaySdk.Core
             return true;
         }
 
-        public void Update() => _outbox.Update();
+        public void Update()
+        {
+            ForgetOld();
+            _outbox.Update();
+        }
+
+        /// <summary>A chapter waits for 30 days, with a connection or without one (Privacy Policy 9.3).</summary>
+        private void ForgetOld()
+        {
+            var events = _store.Queue.Events;
+            if (events.Count == 0) return;
+            var oldest = _device.Now - Store.Kept;
+            var before = events.Count;
+            for (var i = before - 1; i >= 0; i -= 1)
+            {
+                if (events[i].At < oldest) events.RemoveAt(i);
+            }
+
+            if (events.Count < before) _store.Save();
+        }
 
         private Parcel<List<StoredEvent>>? Next()
         {
             var events = _store.Queue.Events;
-            if (events.Count == 0) return null;
-            ForgetOld(events, _device.Now - Store.Kept);
             if (events.Count == 0) return null;
             var sent = events.GetRange(0, System.Math.Min(EventsAtOnce, events.Count));
             var list = new List<object?>();
@@ -68,9 +85,5 @@ namespace StreamerPaySdk.Core
 
             return new Parcel<List<StoredEvent>>(new Request(body: new JsonObject { ["events"] = list }), sent);
         }
-
-        // On its own for the same reason as in `Playtime`.
-        private static void ForgetOld(List<StoredEvent> events, long oldest) =>
-            events.RemoveAll(one => one.At < oldest);
     }
 }

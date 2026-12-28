@@ -57,6 +57,36 @@ export const creatorCopies: Scenario[] = [
     },
   },
   {
+    id: 'chapters-old',
+    title: 'A chapter waits for 30 days to be sent, and no longer',
+    async run(scene) {
+      const reach = (chapter_id: string) => scene.do('chapter', { chapter_id });
+      await scene.begin('creator');
+      await scene.activate();
+      await scene.play();
+      await scene.disconnect();
+      await reach('ch1');
+      await scene.away(2 * DAY);
+      await scene.launch();
+      await scene.play();
+      await reach('ch2');
+
+      // There is still no connection. `ch1` is 31 days old now, and `ch2` 29.
+      await scene.away(29 * DAY);
+      await scene.launch();
+      // By a clock that is two days behind, `ch1` could wait for one day more. But it is gone.
+      await scene.launch({ ahead: -2 * DAY });
+      await scene.connect();
+      await scene.catchUp();
+      await heard(scene, ['ch2']);
+      check(
+        !(await scene.world.chapters()).includes('ch1'),
+        'It still has a chapter that the player reached more than 30 days ago. Delete it on the ' +
+          'device when it is that old, also without a connection (Privacy Policy 9.3).',
+      );
+    },
+  },
+  {
     id: 'badge',
     title: 'A creator copy shows the badge, and flashes when a sale comes in',
     async run(scene) {

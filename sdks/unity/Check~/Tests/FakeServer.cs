@@ -17,6 +17,10 @@ namespace StreamerPaySdk.Tests
         private readonly Dictionary<string, Func<JsonObject, HttpAnswer?>> _answers =
             new Dictionary<string, Func<JsonObject, HttpAnswer?>>();
 
+        /// <summary>The requests that have to wait for their answer.</summary>
+        private readonly List<Action> _held = new List<Action>();
+        private string? _holds;
+
         /// <summary>The requests that came, such as <c>token</c> or <c>horror/manifest</c>.</summary>
         public List<string> Asked { get; } = new List<string>();
 
@@ -39,6 +43,17 @@ namespace StreamerPaySdk.Tests
             return this;
         }
 
+        /// <summary>From now on, an answer to this comes only with <see cref="LetGo"/>.</summary>
+        public void Holds(string path) => _holds = path;
+
+        /// <summary>Gives the answers that are due by now.</summary>
+        public void LetGo()
+        {
+            _holds = null;
+            foreach (var answer in _held) answer();
+            _held.Clear();
+        }
+
         public int Times(string path) => Asked.Count(one => one == path);
 
         public Task<HttpAnswer?> Send(HttpRequest request)
@@ -46,8 +61,11 @@ namespace StreamerPaySdk.Tests
             var path = new Uri(request.Url).AbsolutePath.Replace("/v1/game/", "");
             Asked.Add(path);
             var body = request.Body != null && Json.TryRead(request.Body, out var value) ? (JsonObject)value! : new JsonObject();
-            var answer = _answers.TryGetValue(path, out var say) ? say(body) : null;
-            return Task.FromResult(answer);
+            HttpAnswer? Answer() => _answers.TryGetValue(path, out var say) ? say(body) : null;
+            if (path != _holds) return Task.FromResult(Answer());
+            var settled = new TaskCompletionSource<HttpAnswer?>();
+            _held.Add(() => settled.SetResult(Answer()));
+            return settled.Task;
         }
     }
 

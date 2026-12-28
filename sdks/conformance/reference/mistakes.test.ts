@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readTestKeys } from '../src/cli';
-import type { GameConfig } from '../src/control';
+import type { GameConfig, Screen } from '../src/control';
 import { MockWorld } from '../src/mock-world';
 import { runInProcess } from '../src/runner';
 import { SCENARIOS } from '../src/scenarios';
@@ -273,6 +273,19 @@ const MISTAKES: Mistake[] = [
     })),
   },
   {
+    scenario: 'licence-returns',
+    sdk: 'still wants its code typed when a renewal has brought the licence back',
+    broken: 'It still shows a user code when its licence is back.',
+    Client: class extends GameClient {
+      #shown: Screen['activation'] = null;
+      override screen() {
+        const { activation, ...rest } = super.screen();
+        this.#shown = activation ?? this.#shown;
+        return { ...rest, activation: this.#shown };
+      }
+    },
+  },
+  {
     scenario: 'licence-stays',
     sdk: 'takes any no for the end of its licence',
     broken: 'It stops the player when the account was deleted',
@@ -480,6 +493,17 @@ const MISTAKES: Mistake[] = [
         headers: newKey(),
       });
     },
+  },
+  {
+    scenario: 'chapters-old',
+    sdk: 'keeps a chapter until it can send it, however long that takes',
+    broken: 'It still has a chapter that the player reached more than 30 days ago.',
+    Client: inside((real) => ({
+      load: (name) =>
+        real
+          .load(name)
+          ?.replace(/"occurred_at":"[^"]*"/g, `"occurred_at":"${real.now.toISOString()}"`) ?? null,
+    })),
   },
   {
     scenario: 'badge',

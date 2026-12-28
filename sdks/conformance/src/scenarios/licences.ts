@@ -237,6 +237,36 @@ export const licences: Scenario[] = [
     },
   },
   {
+    id: 'licence-returns',
+    title: 'A licence that comes back by itself ends the activation that was to replace it',
+    async run(scene) {
+      await scene.begin();
+      await scene.activate();
+      await scene.world.endLicence();
+      await scene.away(25 * HOUR);
+      await scene.launch();
+
+      // The refund did not get through, so the copy is back. The first renewals get no answer, and
+      // the player does not wait for the next.
+      await scene.world.restoreLicence();
+      const mend = scene.wire.break({ kind: 'unreachable' }, { on: 'refreshLicence' });
+      await scene.launch();
+      const { expires_in } = await scene.showCode();
+      mend();
+      await scene.catchUp();
+      check(scene.screen.may_play, 'It does not try to renew its licence while it shows a code.');
+      check(!scene.screen.activation, 'It still shows a user code when its licence is back.');
+      const requests = () =>
+        scene.sent('createDeviceCode').length + scene.sent('exchangeDeviceCode').length;
+      const before = requests();
+      await scene.pass(expires_in + MINUTE);
+      check(
+        requests() === before,
+        'It goes on with an activation when its licence is back. It would do so until it quits.',
+      );
+    },
+  },
+  {
     id: 'licence-stays',
     title: 'Nothing but the end of a licence takes it away before its token runs out',
     async run(scene) {
