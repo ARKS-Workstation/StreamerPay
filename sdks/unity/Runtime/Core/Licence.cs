@@ -38,6 +38,9 @@ namespace StreamerPaySdk.Core
         /// <summary>From here on, a player without a connection is asked to go online once.</summary>
         private const double NearTheEnd = 3 * Day;
 
+        /// <summary>Seconds between two tries to read what could not be read at the start.</summary>
+        private const double ReadAgainEvery = 5;
+
         /// <summary>The longest wait between two polls when nobody answers them.</summary>
         private const double LongestPollWait = 60;
 
@@ -68,6 +71,7 @@ namespace StreamerPaySdk.Core
         /// <summary>Why the server did not take the licence token, though it holds.</summary>
         private string? _doubt;
         private bool _serversDown;
+        private double _readAgainAt;
 
         public Licence(GameConfig config, IDevice device, Background background, Server server, Func<bool> playing)
         {
@@ -79,9 +83,29 @@ namespace StreamerPaySdk.Core
             _poll = new Errand(device, background);
             _renew = new Errand(device, background);
             _file = device.Vault.ReadLicence();
+            Open();
+        }
+
+        /// <summary>Goes by what the file says.</summary>
+        private void Open()
+        {
             _token = _file.LicenceToken;
             Claims = _token == null ? null : Read(_token, 0);
             _renewable = _file.RefreshToken != null;
+        }
+
+        /// <summary>
+        /// Another window of the game may have changed the file. Or it could not be read before, and can be
+        /// now: then this is the install that the game really is.
+        /// </summary>
+        private void ReadAgain()
+        {
+            _readAgainAt = _device.Uptime + ReadAgainEvery;
+            var stoodIn = _device.Vault.StandsIn;
+            _file = _device.Vault.ReadLicence();
+            if (!stoodIn || _device.Vault.StandsIn) return;
+            Open();
+            if (_activation != null) StartAgain();
         }
 
         public string InstallId => _file.InstallId;
@@ -148,8 +172,7 @@ namespace StreamerPaySdk.Core
 
         private void Change(Action<LicenceFile> change)
         {
-            // Another window of the game may have changed it.
-            _file = _device.Vault.ReadLicence();
+            ReadAgain();
             change(_file);
             _device.Vault.WriteLicence(_file);
         }
@@ -191,6 +214,7 @@ namespace StreamerPaySdk.Core
 
         public void Update()
         {
+            if (_device.Vault.StandsIn && _device.Uptime >= _readAgainAt) ReadAgain();
             if (Over && !_playing()) Forget();
             // A renewal can bring back a licence that had ended. Then nobody has to type a code any more.
             if (Holds)
@@ -239,7 +263,7 @@ namespace StreamerPaySdk.Core
         private async Task<Answer> GetCodes()
         {
             // Another computer goes on with a copy of this install, so this one becomes a device of its own.
-            _file = _device.Vault.ReadLicence();
+            ReadAgain();
             if (_file.Copied)
             {
                 Change(file =>
@@ -326,7 +350,9 @@ namespace StreamerPaySdk.Core
 
         private async Task<Answer> Renew()
         {
-            _file = _device.Vault.ReadLicence();
+            ReadAgain();
+            // The one that this run knows may be used up. An old one ends the licence of the whole device.
+            if (_device.Vault.CannotRead) return Answer.Nobody;
             var refreshToken = _file.RefreshToken;
             if (refreshToken == null)
             {
@@ -388,8 +414,11 @@ namespace StreamerPaySdk.Core
         {
             var claims = Read(tokens.Licence, _device.Now);
             if (claims == null) return false;
+            var installId = InstallId;
             Change(file =>
             {
+                // The one that these are for, whatever can be read by now.
+                file.InstallId = installId;
                 file.LicenceToken = tokens.Licence;
                 file.RefreshToken = tokens.Refresh;
             });

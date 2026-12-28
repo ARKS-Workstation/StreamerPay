@@ -83,10 +83,13 @@ namespace StreamerPaySdk.Tests
 
         private readonly string _path = Path.Combine(Path.GetTempPath(), "streamerpay-tests", Path.GetRandomFileName());
 
-        public Computer(string version = "1.2.0")
+        private readonly ISafe? _safe;
+
+        public Computer(string version = "1.2.0", ISafe? safe = null)
         {
             Version = version;
-            Device = new TestDevice(Server, new Vault(new Folder(_path), null), () => { }) { Now = Start };
+            _safe = safe;
+            Device = new TestDevice(Server, new Vault(new Folder(_path), safe), () => { }) { Now = Start };
             Client = null!;
             Front = null!;
             Launch();
@@ -130,6 +133,7 @@ namespace StreamerPaySdk.Tests
                 Keys("licence"),
                 Keys("release"),
                 development: true);
+            Device.Vault = new Vault(new Folder(_path), _safe);
             Client = new GameClient(config, Device);
             Front = new Front(Client, Device, "F8");
         }

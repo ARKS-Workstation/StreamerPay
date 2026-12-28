@@ -39,6 +39,8 @@ echo "== Conformance"
 cd "$root"
 [ -x node_modules/.bin/tsx ] || pnpm install --frozen-lockfile
 log="$here/artifacts/conformance.log"
+# The one of the last run would say that this runner is ready.
+rm -f "$log"
 pnpm --silent conformance run --port "$port" ${only:+--only "$only"} > "$log" 2>&1 &
 runner=$!
 trap 'kill "$runner" 2> /dev/null || true' EXIT

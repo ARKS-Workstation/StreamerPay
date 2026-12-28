@@ -44,7 +44,12 @@ namespace StreamerPaySdk
             _folder = folder;
         }
 
-        public byte[]? Take() => _folder.Read(Name) is { } hidden ? Carry(hidden, protect: false) : null;
+        public byte[]? Take()
+        {
+            if (!(_folder.Read(Name) is { } hidden)) return null;
+            // Windows gives it out to this user of this computer only.
+            return Carry(hidden, protect: false) ?? throw new UnreadableException();
+        }
 
         public bool Put(byte[] secret)
         {
@@ -127,6 +132,9 @@ namespace StreamerPaySdk
     {
         private const string Security = "/System/Library/Frameworks/Security.framework/Security";
         private const string CoreFoundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
+
+        /// <summary><c>errSecItemNotFound</c>. Every other status means that the entry may be there.</summary>
+        private const int NotThere = -25300;
         private static readonly byte[] Account = Encoding.UTF8.GetBytes("licence");
 
         private readonly byte[] _service;
@@ -140,15 +148,18 @@ namespace StreamerPaySdk
         public byte[]? Take()
         {
             byte[]? secret = null;
-            WithoutQuestions(() =>
+            var status = WithoutQuestions(() =>
             {
-                if (Find(out var length, out var data, out var item) != 0) return false;
+                var found = Find(out var length, out var data, out var item);
+                if (found != 0) return found;
                 secret = new byte[length];
                 Marshal.Copy(data, secret, 0, secret.Length);
                 SecKeychainItemFreeContent(IntPtr.Zero, data);
                 CFRelease(item);
-                return true;
+                return found;
             });
+            // Locked, or it refuses an update of a game that is not signed.
+            if (status != 0 && status != NotThere) throw new UnreadableException();
             return secret;
         }
 
@@ -156,7 +167,8 @@ namespace StreamerPaySdk
             WithoutQuestions(() =>
             {
                 var size = (uint)secret.Length;
-                if (Find(out _, out var data, out var item) != 0)
+                var found = Find(out _, out var data, out var item);
+                if (found == NotThere)
                 {
                     return SecKeychainAddGenericPassword(
                         IntPtr.Zero,
@@ -166,14 +178,15 @@ namespace StreamerPaySdk
                         Account,
                         size,
                         secret,
-                        IntPtr.Zero) == 0;
+                        IntPtr.Zero);
                 }
 
+                if (found != 0) return found;
                 SecKeychainItemFreeContent(IntPtr.Zero, data);
-                var changed = SecKeychainItemModifyAttributesAndData(item, IntPtr.Zero, size, secret) == 0;
+                var changed = SecKeychainItemModifyAttributesAndData(item, IntPtr.Zero, size, secret);
                 CFRelease(item);
                 return changed;
-            });
+            }) == 0;
 
         private int Find(out uint length, out IntPtr data, out IntPtr item) =>
             SecKeychainFindGenericPassword(
@@ -186,7 +199,8 @@ namespace StreamerPaySdk
                 out data,
                 out item);
 
-        private static bool WithoutQuestions(Func<bool> work)
+        /// <summary>The status of the system. Where it has no Keychain, there is nothing in it.</summary>
+        private static int WithoutQuestions(Func<int> work)
         {
             try
             {
@@ -204,7 +218,7 @@ namespace StreamerPaySdk
             }
             catch (Exception fault) when (fault is DllNotFoundException || fault is EntryPointNotFoundException)
             {
-                return false;
+                return NotThere;
             }
         }
 

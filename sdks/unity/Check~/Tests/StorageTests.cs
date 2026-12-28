@@ -308,19 +308,46 @@ namespace StreamerPaySdk.Tests
             return file;
         }
 
-        private sealed class Safe : ISafe
+        /// <summary>A virus scanner has the file open for a moment, or for longer.</summary>
+        [Test]
+        public void AFileThatIsInUseIsNotADamagedOne()
         {
-            private byte[]? _secret;
-
-            public bool Works { get; set; } = true;
-
-            public byte[]? Take() => Works ? _secret : null;
-
-            public bool Put(byte[] secret)
+            Files.Write("licence", "the used token".Utf8());
+            Files.Write("licence", "the token".Utf8());
+            var refusals = 0;
+            var files = new Folder(_path, path =>
             {
-                if (Works) _secret = secret;
-                return Works;
+                if (refusals == 0 || path.EndsWith(".old", StringComparison.Ordinal)) return File.ReadAllBytes(path);
+                refusals -= 1;
+                throw new IOException("in use");
+            });
+            refusals = 3;
+            Assert.That(files.Read("licence"), Is.EqualTo("the token".Utf8()));
+            refusals = 1000;
+            Assert.That(() => files.Read("licence"), Throws.InstanceOf<UnreadableException>());
+            Assert.That(files.ReadAny("licence"), Is.EqualTo("the used token".Utf8()), "where that is better than nothing");
+            using (new FileStream(At("licence"), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.That(() => Files.Read("licence"), Throws.InstanceOf<UnreadableException>());
             }
+
+            Assert.That(Files.Read("licence"), Is.EqualTo("the token".Utf8()));
+        }
+    }
+
+    internal sealed class Safe : ISafe
+    {
+        private byte[]? _secret;
+
+        /// <summary>False: it is locked, or refuses this build of the game.</summary>
+        public bool Works { get; set; } = true;
+
+        public byte[]? Take() => Works || _secret == null ? _secret : throw new UnreadableException();
+
+        public bool Put(byte[] secret)
+        {
+            if (Works) _secret = secret;
+            return Works;
         }
     }
 

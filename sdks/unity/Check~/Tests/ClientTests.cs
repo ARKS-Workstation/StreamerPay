@@ -99,6 +99,61 @@ namespace StreamerPaySdk.Tests
             Assert.That(sent, Is.EqualTo("refresh.of.the.other.window"));
         }
 
+        /// <summary>The Keychain is locked when the game starts, and opens again a little later.</summary>
+        [Test]
+        public void ALicenceThatCannotBeReadForAMomentIsNotLost()
+        {
+            var safe = new Safe();
+            _pc.Dispose();
+            _pc = new Computer(safe: safe).HasLicence().ServerGivesCodes();
+            var installId = _pc.Client.Licence.InstallId;
+            safe.Works = false;
+            _pc.Restart();
+            _pc.Client.Licence.Activate();
+            _pc.Wait(3);
+            _pc.Client.Licence.AcceptEula();
+            _pc.Wait(3);
+            Assert.That(_pc.Client.Licence.Codes, Is.Not.Null, "the player can activate the game anew");
+            safe.Works = true;
+            _pc.Wait(10);
+            Assert.That(_pc.Client.MayPlay, Is.True);
+            Assert.That(_pc.Client.Licence.Activating, Is.False);
+            Assert.That(_pc.Client.Licence.InstallId, Is.EqualTo(installId));
+
+            // Locked again while the game runs: no renewal goes out with a token that may be used up.
+            safe.Works = false;
+            _pc.Server.Says(Computer.Refresh, body => _pc.Tokens(body));
+            _pc.Device.Now += 2 * Moment.Day;
+            _pc.Wait(20);
+            Assert.That(_pc.Server.Times(Computer.Refresh), Is.Zero);
+            Assert.That(_pc.Client.MayPlay, Is.True);
+            safe.Works = true;
+            _pc.Restart().Wait(20);
+            Assert.That(_pc.Server.Times(Computer.Refresh), Is.EqualTo(1));
+            Assert.That(_pc.Client.Licence.InstallId, Is.EqualTo(installId));
+        }
+
+        /// <summary>macOS refuses an update of a game that is not signed, for good.</summary>
+        [Test]
+        public void AfterANewActivationTheFileTakesOverFromASafeThatRefuses()
+        {
+            var safe = new Safe();
+            _pc.Dispose();
+            _pc = new Computer(safe: safe).HasLicence().ServerGivesCodes();
+            safe.Works = false;
+            _pc.Restart();
+            _pc.Client.Licence.Activate();
+            _pc.Wait(3);
+            _pc.Client.Licence.AcceptEula();
+            _pc.Server.Says(Computer.Token, body => _pc.Tokens(body));
+            _pc.Wait(10);
+            var held = _pc.Client.Licence.Claims?.Id;
+            Assert.That(held, Is.Not.Null);
+            _pc.Restart().Front.Update();
+            Assert.That(_pc.Client.Licence.Claims?.Id, Is.EqualTo(held), "each start after that");
+            Assert.That(_pc.Front.Ready, Is.True);
+        }
+
         [TestCase("Anna's PC", "Anna's PC")]
         [TestCase("", "Windows PC")]
         [TestCase("   ", "Windows PC")]

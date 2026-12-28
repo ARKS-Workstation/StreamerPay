@@ -40,7 +40,7 @@ namespace StreamerPaySdk.Conformance
 
         public IHttp Http { get; }
 
-        public Vault Vault { get; }
+        public Vault Vault { get; set; }
 
         /// <summary>The addresses it opened since the last command.</summary>
         public List<object?> Opened { get; } = new List<object?>();

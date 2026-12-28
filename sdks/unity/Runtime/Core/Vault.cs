@@ -11,7 +11,10 @@ namespace StreamerPaySdk.Core
     /// </summary>
     internal interface ISafe
     {
-        /// <summary>What was put there last. Null: nothing, or it cannot be had.</summary>
+        /// <summary>What was put there last. Null: nothing.</summary>
+        /// <exception cref="UnreadableException">
+        /// Something is there, and the system does not give it out: not now, or never again.
+        /// </exception>
         byte[]? Take();
 
         /// <summary>False if the system does not take it.</summary>
@@ -34,6 +37,12 @@ namespace StreamerPaySdk.Core
         private readonly Folder _folder;
         private readonly ISafe? _safe;
 
+        /// <summary>As it was last read or written in this run.</summary>
+        private LicenceFile? _last;
+
+        /// <summary>The install that the encrypted file is for. Null while the safe holds the licence.</summary>
+        private string? _sealedFor;
+
         public Vault(Folder folder, ISafe? safe)
         {
             _folder = folder;
@@ -41,43 +50,73 @@ namespace StreamerPaySdk.Core
         }
 
         /// <summary>
+        /// Whether the licence in this run only stands in for the one that is stored, because that could
+        /// not be read: a Keychain can be locked, and somebody can have the file open. It is there all the
+        /// same, so nothing takes its place but another licence.
+        /// </summary>
+        public bool StandsIn { get; private set; }
+
+        /// <summary>Whether the last try to read the licence failed.</summary>
+        public bool CannotRead { get; private set; }
+
+        /// <summary>
         /// Read anew each time: another window of the game may have renewed the licence. The first
-        /// time, it makes an install ID.
+        /// time, it makes an install ID. If what is stored cannot be read, it gives what this run knows.
         /// </summary>
         public LicenceFile ReadLicence()
         {
-            // The file is only there if the safe has failed once. From then on it counts.
-            var installId = Ascii(_folder.Read(InstallName));
-            if (Shape.IsUuid(installId))
+            try
             {
-                var opened = Sealed.Open(_folder.Read(LicenceName), installId!);
-                // Damaged, or from another install. This one stays the same device all the same.
-                return LicenceFile.Read(opened) ?? new LicenceFile(installId!);
+                var file = Stored();
+                (CannotRead, StandsIn, _last) = (false, false, file);
+                if (file != null) return file;
+            }
+            catch (UnreadableException)
+            {
+                CannotRead = true;
+                if (_last != null) return _last;
+                StandsIn = true;
+                return _last = new LicenceFile(Request.NewId());
             }
 
-            var file = LicenceFile.Read(_safe?.Take());
-            if (file != null) return file;
-            file = new LicenceFile(Request.NewId());
-            WriteLicence(file);
-            return file;
+            var first = new LicenceFile(Request.NewId());
+            WriteLicence(first);
+            return first;
         }
 
+        private LicenceFile? Stored()
+        {
+            // The file is only there if the safe has failed once. From then on it counts.
+            _sealedFor = Ascii(_folder.Read(InstallName));
+            if (!Shape.IsUuid(_sealedFor)) _sealedFor = null;
+            if (_sealedFor == null) return LicenceFile.Read(_safe?.Take());
+            // Damaged, or from another install. This one stays the same device all the same.
+            return LicenceFile.Read(Sealed.Open(_folder.Read(LicenceName), _sealedFor)) ?? new LicenceFile(_sealedFor);
+        }
+
+        /// <summary>
+        /// Stores what <see cref="ReadLicence"/> gave, with something changed in it. What only stands in is
+        /// not stored before it has a licence of its own, from a new activation.
+        /// </summary>
         public void WriteLicence(LicenceFile file)
         {
+            _last = file;
+            if (StandsIn && file.LicenceToken == null) return;
+            StandsIn = false;
             var content = Json.Bytes(file.Write());
-            var installId = Ascii(_folder.Read(InstallName));
-            if (installId == null && _safe != null && _safe.Put(content)) return;
+            if (_sealedFor == null && _safe != null && _safe.Put(content)) return;
             _folder.Write(LicenceName, Sealed.Close(content, file.InstallId), durable: true);
-            if (installId == file.InstallId) return;
+            if (_sealedFor == file.InstallId) return;
             _folder.Write(InstallName, Encoding.ASCII.GetBytes(file.InstallId), durable: true);
+            _sealedFor = file.InstallId;
         }
 
         /// <summary>What waits to be sent, and what the game has to remember.</summary>
-        public Queue ReadQueue() => Queue.Read(_folder.Read(QueueName));
+        public Queue ReadQueue() => Queue.Read(_folder.ReadAny(QueueName));
 
         public void WriteQueue(Queue queue) => _folder.Write(QueueName, Json.Bytes(queue.Write()));
 
-        public byte[] ReadCrashLog() => _folder.Read(CrashLogName) ?? Array.Empty<byte>();
+        public byte[] ReadCrashLog() => _folder.ReadAny(CrashLogName) ?? Array.Empty<byte>();
 
         /// <summary>Null deletes it.</summary>
         public void WriteCrashLog(byte[]? log) => _folder.Write(CrashLogName, log);
