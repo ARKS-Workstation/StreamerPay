@@ -1,13 +1,28 @@
 // Stand-ins for the two packages that a game may have: `com.unity.inputsystem` and `com.unity.ugui`.
 // Only what the SDK uses of them, and nothing behind it.
 #pragma warning disable CS1591, CS0649, CS8618, CA1822
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace UnityEngine.EventSystems
 {
+    /// <summary>As in uGUI: one that is switched off is not the current one, and forgets its selection.</summary>
     public class EventSystem : MonoBehaviour
     {
-        public static EventSystem? current { get; set; }
+        private static readonly List<EventSystem> All = new List<EventSystem>();
+
+        public static EventSystem? current => All.Count > 0 ? All[0] : null;
+
+        public GameObject? currentSelectedGameObject { get; private set; }
+
+        public void SetSelectedGameObject(GameObject? selected) => currentSelectedGameObject = selected;
+
+        protected override void Switched(bool on)
+        {
+            if (on) All.Add(this);
+            else All.Remove(this);
+            if (!on) currentSelectedGameObject = null;
+        }
     }
 }
 

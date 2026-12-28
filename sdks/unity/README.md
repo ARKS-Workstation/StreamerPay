@@ -127,7 +127,7 @@ Make every call from the main thread. Before `Start`, all of them do nothing.
 | Call | When |
 | --- | --- |
 | `StreamerPay.InMenu = true;` | A menu of yours opens. Only then does the SDK say that there is an update, that the player should go online once, or that this copy has ended. Set it to `false` when play goes on. |
-| `if (StreamerPay.ScreenOpen) return;` | Before your menus react to input. Menus with an `EventSystem` are switched off by the SDK itself. |
+| `if (StreamerPay.ScreenOpen) return;` | Before your menus react to input. It stays true until the end of the frame in which a screen closes, so the press that has closed it does not reach them. Menus with an `EventSystem` are switched off by the SDK itself, and get back what was selected. Until then, `EventSystem.current` is null. |
 | `StreamerPay.Chapter("ch3");` | The player reaches a chapter. Do it in every copy: only a creator copy sends it. An ID has up to 64 letters, digits, `.`, `_` or `-`, and never changes. |
 | `StreamerPay.SetBadgeVisible(false);` | A cutscene begins. Call it with `true` when it ends or is skipped. |
 | `StreamerPay.ReduceMotion = on;` | At the start, and whenever the player changes your option for less motion. |
@@ -181,6 +181,7 @@ Everything the SDK decides is tested without Unity. What follows only Unity can 
 | **The import** | Add the package to an empty project | No error and no warning in the console. `Runtime/Unity/Resources/StreamerPay/Panel` shows "Panel Settings" in the Inspector, with the theme `Theme`. |
 | **The screens** | Open the scene of the sample game, paste the TEST keys, press Play | The licence agreement, then a code in large letters. Both in our fonts, dark, with a yellow ring around one button |
 | **The sizes** | The same at 1280×720, 1920×1080, 3840×2160 and 21:9 | Nothing is cut off. The panel grows with the height. |
+| **Your own menu after a screen** | With uGUI and a controller: select a button of your menu from code, open the badge settings from it, close them with B | The same button is selected again, and the press has done nothing in your menu. |
 | **Each input** | Go through the screens with the mouse alone, the keyboard alone, an Xbox and a PlayStation controller, with "Active Input Handling" on old, on new and on both | One step for each push of the stick. The buttons say `Enter`, `A` or `✕`. The menu behind does not react. With the older input system, a controller's directional buttons do nothing: the stick does. |
 | **A Windows build** | IL2CPP, "Managed Stripping Level" on High. Activate, quit, start again | It is ready at once. `licence.protected` is there. If the screens are missing in the build only, its shaders are: say so. If no code is ever accepted, the linker took the crypto classes. |
 | **A Mac build** | The same on macOS | It is ready at once, and no window asks for a password. "Keychain Access" has the entry. |

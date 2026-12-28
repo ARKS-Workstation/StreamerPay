@@ -33,7 +33,16 @@ namespace StreamerPaySdk
         private bool _hasQuit;
         private bool _reported;
 
-        public bool ScreenOpen => _front.Page != null;
+        /// <summary>The frame in which a screen closed last.</summary>
+        private int _closedIn = -1;
+
+        /// <summary>
+        /// Until the end of the frame in which a screen closes. Unity runs the scripts of a game in any
+        /// order, and the press that has closed it must not reach those that come after this one.
+        /// </summary>
+        public bool ScreenOpen => HasPage || _closedIn == Time.frameCount;
+
+        private bool HasPage => _front.Page != null;
 
         public bool HasBadge => _client.Badge.Exists;
 
@@ -127,9 +136,10 @@ namespace StreamerPaySdk
             _client.Badge.Visible = StreamerPay.BadgeVisible;
             _client.Badge.Calm = StreamerPay.ReduceMotion || StreamerPay.ReduceFlashing;
             _front.InMenu = StreamerPay.InMenu;
-            var did = _input.Read(ScreenOpen);
+            var open = HasPage;
+            var did = _input.Read(open);
             if (did.BadgeKey) _client.Badge.HiddenByPlayer = !_client.Badge.HiddenByPlayer;
-            if (ScreenOpen)
+            if (open)
             {
                 _front.Move(did.Move);
                 var pointedAt = did.Pointed || did.Clicked ? _panel.ButtonAt(_input.Pointer) : -1;
@@ -140,6 +150,7 @@ namespace StreamerPaySdk
             }
 
             _front.Update();
+            if (open && !HasPage) _closedIn = Time.frameCount;
             _panel.Show(_front.Page, _front.Focus, _input.Controls, StreamerPay.ReduceMotion);
             _panel.ShowBadge(_client.ShownBadge, _client.Badge.TakeFlash());
             if (!_front.WantsToQuit || _askedToQuit) return;

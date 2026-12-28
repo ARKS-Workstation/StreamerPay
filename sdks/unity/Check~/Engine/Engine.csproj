@@ -15,7 +15,9 @@
     <TargetFramework>netstandard2.1</TargetFramework>
     <INPUT Condition="'$(INPUT)' == ''">old</INPUT>
     <DefineConstants Condition="'$(INPUT)' == 'old' or '$(INPUT)' == 'both'">$(DefineConstants);ENABLE_LEGACY_INPUT_MANAGER</DefineConstants>
-    <DefineConstants Condition="'$(INPUT)' == 'new' or '$(INPUT)' == 'both'">$(DefineConstants);ENABLE_INPUT_SYSTEM;STREAMERPAY_INPUT_SYSTEM;STREAMERPAY_UGUI</DefineConstants>
+    <DefineConstants Condition="'$(INPUT)' == 'new' or '$(INPUT)' == 'both'">$(DefineConstants);ENABLE_INPUT_SYSTEM;STREAMERPAY_INPUT_SYSTEM</DefineConstants>
+    <!-- A project can do without uGUI, though hardly any does. -->
+    <DefineConstants Condition="'$(INPUT)' == 'old' or '$(INPUT)' == 'both'">$(DefineConstants);STREAMERPAY_UGUI</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(Runtime)Unity/**/*.cs" />

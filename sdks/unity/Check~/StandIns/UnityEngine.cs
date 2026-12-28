@@ -52,6 +52,7 @@ namespace UnityEngine
             }
 
             Down.Clear();
+            Time.frameCount += 1;
         }
 
         /// <summary>A new process: nothing of the last one is left.</summary>
@@ -169,7 +170,23 @@ namespace UnityEngine
 
     public class Behaviour : Component
     {
-        public bool enabled { get; set; }
+        private bool _enabled;
+
+        public bool enabled
+        {
+            get => _enabled;
+            set
+            {
+                if (_enabled == value) return;
+                _enabled = value;
+                Switched(value);
+            }
+        }
+
+        /// <summary>What Unity calls <c>OnEnable</c> and <c>OnDisable</c>.</summary>
+        protected virtual void Switched(bool on)
+        {
+        }
     }
 
     public class MonoBehaviour : Behaviour
@@ -226,6 +243,7 @@ namespace UnityEngine
         {
             var component = Activator.CreateInstance<T>();
             component.Holder = this;
+            if (component is Behaviour behaviour) behaviour.enabled = true;
             Pretend.Add(component);
             return component;
         }
@@ -283,6 +301,8 @@ namespace UnityEngine
     public static class Time
     {
         public static float unscaledDeltaTime => 0;
+
+        public static int frameCount { get; internal set; }
 
         public static float realtimeSinceStartup => (float)DateTime.UtcNow.TimeOfDay.TotalSeconds;
     }

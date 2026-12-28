@@ -162,11 +162,15 @@ namespace StreamerPaySdk
 #endif
 
 #if STREAMERPAY_UGUI
-        private readonly List<EventSystem> _held = new List<EventSystem>();
+        private readonly List<KeyValuePair<EventSystem, GameObject?>> _held = new List<KeyValuePair<EventSystem, GameObject?>>();
 
         /// <summary>
         /// While a screen of the SDK is open, the game's own menus do not react, as far as an
         /// <c>EventSystem</c> drives them. A game with input of its own asks <c>StreamerPay.ScreenOpen</c>.
+        /// <para>
+        /// An <c>EventSystem</c> that is switched off forgets what was selected. A player with a controller
+        /// could not go on then, so it is selected again, unless the game has chosen something else.
+        /// </para>
         /// </summary>
         private void HoldGame(bool hold)
         {
@@ -174,15 +178,18 @@ namespace StreamerPaySdk
             {
                 var current = EventSystem.current;
                 if (current == null || !current.enabled) return;
+                var selected = current.currentSelectedGameObject;
                 current.enabled = false;
-                _held.Add(current);
+                _held.Add(new KeyValuePair<EventSystem, GameObject?>(current, selected));
                 return;
             }
 
             foreach (var one in _held)
             {
-                // Unity's own comparison: the object may have gone with its scene.
-                if (one != null) one.enabled = true;
+                // Unity's own comparison: the objects may have gone with their scene.
+                if (one.Key == null) continue;
+                one.Key.enabled = true;
+                if (one.Value != null && one.Key.currentSelectedGameObject == null) one.Key.SetSelectedGameObject(one.Value);
             }
 
             _held.Clear();

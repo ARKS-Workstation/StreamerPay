@@ -7,6 +7,7 @@ using System.Threading;
 using NUnit.Framework;
 using StreamerPaySdk.Core;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.Networking;
 using UnityEngine.UIElements;
 
@@ -243,6 +244,79 @@ namespace StreamerPaySdk.Tests
             Assert.That(Pretend.Logged, Is.Empty);
             StreamerPay.Chapter("Chapter 3!");
             Assert.That(Pretend.Logged.Single(), Does.Contain("no chapter ID"));
+        }
+
+        /// <summary>A script of the game that Unity runs after the SDK, as the README asks for it.</summary>
+        private sealed class GameMenu : MonoBehaviour
+        {
+            public List<KeyCode> Heard { get; } = new List<KeyCode>();
+
+            private void Update()
+            {
+                if (StreamerPay.ScreenOpen) return;
+                foreach (var key in new[] { KeyCode.Return, KeyCode.Escape })
+                {
+                    if (Input.GetKeyDown(key)) Heard.Add(key);
+                }
+            }
+        }
+
+        [Test]
+        public void ThePressThatClosesAScreenDoesNotReachTheGame()
+        {
+            _kind = "creator";
+            StreamerPay.Start(Settings());
+            Activate();
+            Until(() => StreamerPay.HasBadge, "the badge");
+            var menu = new GameObject("Menu").AddComponent<GameMenu>();
+            foreach (var key in new[] { KeyCode.Escape, KeyCode.Return })
+            {
+                StreamerPay.OpenBadgeSettings();
+                Pretend.Frame();
+                Assert.That(StreamerPay.ScreenOpen, Is.True);
+                // With Return, the second button: "Done".
+                Pretend.Frame();
+                Pretend.Stick = key == KeyCode.Return ? -1 : 0;
+                Pretend.Frame();
+                Pretend.Frame();
+                Pretend.Stick = 0;
+                Press(key);
+                Assert.That(StreamerPay.ScreenOpen, Is.False, "in the next frame");
+                Assert.That(menu.Heard, Is.Empty);
+            }
+
+            Press(KeyCode.Escape);
+            Assert.That(menu.Heard, Is.EqualTo(new[] { KeyCode.Escape }));
+        }
+
+        [Test]
+        public void TheGamesMenuHasTheSameButtonSelectedAfterAScreen()
+        {
+            _kind = "creator";
+            StreamerPay.Start(Settings());
+            Activate();
+            Until(() => StreamerPay.HasBadge, "the badge");
+            var events = new GameObject("EventSystem").AddComponent<EventSystem>();
+            var (play, options) = (new GameObject("Play"), new GameObject("Options"));
+            void OpenAndClose(Action meanwhile)
+            {
+                StreamerPay.OpenBadgeSettings();
+                Pretend.Frame();
+                Pretend.Frame();
+                Assert.That(events.enabled, Is.False, "the menu does not react");
+                Assert.That(EventSystem.current, Is.Null);
+                meanwhile();
+                Press(KeyCode.Escape);
+                Pretend.Frame();
+                Assert.That(events.enabled, Is.True);
+            }
+
+            events.SetSelectedGameObject(play);
+            OpenAndClose(() => { });
+            Assert.That(events.currentSelectedGameObject, Is.SameAs(play));
+            OpenAndClose(() => events.SetSelectedGameObject(options));
+            Assert.That(events.currentSelectedGameObject, Is.SameAs(options), "the game knows better");
+            events.enabled = false;
         }
 
         [Test]
