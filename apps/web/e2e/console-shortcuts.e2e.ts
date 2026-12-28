@@ -5,6 +5,7 @@ import { newCreator } from './support/creator';
 import { withAdmin } from './support/db';
 import { founderTest as test } from './support/fixtures';
 import { press } from './support/press';
+import { TURNS_OFF } from './support/tags';
 
 /**
  * The console's command palette and its keys (design 7.2, 8.2; WCAG 2.1.4): what they open, where
@@ -131,44 +132,46 @@ test('/ goes to the search of a list, j and k through its rows, and Enter opens 
   await expect(page).toHaveURL(new RegExp(`/console/creators/${creator.creatorId}$`));
 });
 
-test('? lists the keys, and a founder switches the single ones off for themself', async ({
-  page,
-}) => {
-  await page.setViewportSize(DESKTOP);
-  await visit(page, '/console/creators');
-  const hints = page.locator('main [data-shortcut-hint]');
-  await expect(hints).toHaveText(['/']);
-  await page.keyboard.press('?');
-  const sheet = page.getByRole('dialog', { name: 'Controls' });
-  await expect(sheet.getByRole('heading', { level: 3 })).toHaveText([
-    ...['Go to', 'In a list', 'Anywhere'],
-  ]);
-  await expectNoAxeViolations(page);
-  await sheet.getByRole('link', { name: 'Turn them off in your account' }).click();
-  await expect(page).toHaveURL(/\/console\/account#shortcuts$/);
-  await expect(sheet).toHaveCount(0);
-  const single = page.getByRole('switch', { name: 'Single-key shortcuts' });
-  try {
-    await single.click();
-    await expect(sidebar(page).locator('[data-shortcut-hint]')).toHaveCount(0);
-    await expect(single).toHaveAttribute('aria-checked', 'false');
+test(
+  '? lists the keys, and a founder switches the single ones off for themself',
+  { tag: TURNS_OFF },
+  async ({ page }) => {
+    await page.setViewportSize(DESKTOP);
+    await visit(page, '/console/creators');
+    const hints = page.locator('main [data-shortcut-hint]');
+    await expect(hints).toHaveText(['/']);
     await page.keyboard.press('?');
-    await page.keyboard.press('g');
-    await page.keyboard.press('l');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(page).toHaveURL(/\/console\/account/);
-    // The palette is no single key.
-    await page.keyboard.press('Control+k');
-    await expect(field(page)).toBeFocused();
-    await page.keyboard.press('Escape');
-    await page.reload();
-    await expect(single).toHaveAttribute('aria-checked', 'false');
-    await press(single);
-    await expect(sidebar(page).locator('[data-shortcut-hint]')).toHaveCount(9);
-  } finally {
-    await withAdmin((sql) => sql`UPDATE founders SET shortcuts = true`);
-  }
-});
+    const sheet = page.getByRole('dialog', { name: 'Controls' });
+    await expect(sheet.getByRole('heading', { level: 3 })).toHaveText([
+      ...['Go to', 'In a list', 'Anywhere'],
+    ]);
+    await expectNoAxeViolations(page);
+    await sheet.getByRole('link', { name: 'Turn them off in your account' }).click();
+    await expect(page).toHaveURL(/\/console\/account#shortcuts$/);
+    await expect(sheet).toHaveCount(0);
+    const single = page.getByRole('switch', { name: 'Single-key shortcuts' });
+    try {
+      await single.click();
+      await expect(sidebar(page).locator('[data-shortcut-hint]')).toHaveCount(0);
+      await expect(single).toHaveAttribute('aria-checked', 'false');
+      await page.keyboard.press('?');
+      await page.keyboard.press('g');
+      await page.keyboard.press('l');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page).toHaveURL(/\/console\/account/);
+      // The palette is no single key.
+      await page.keyboard.press('Control+k');
+      await expect(field(page)).toBeFocused();
+      await page.keyboard.press('Escape');
+      await page.reload();
+      await expect(single).toHaveAttribute('aria-checked', 'false');
+      await press(single);
+      await expect(sidebar(page).locator('[data-shortcut-hint]')).toHaveCount(9);
+    } finally {
+      await withAdmin((sql) => sql`UPDATE founders SET shortcuts = true`);
+    }
+  },
+);
 
 test('no key changes anything: no dialog to change it with, and nothing sent', async ({ page }) => {
   // Five pages, each compiled for the first time, and over forty keys on every one.
