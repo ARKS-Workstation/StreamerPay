@@ -1,0 +1,28 @@
+# Unreal's own coding standard: tabs, and braces on lines of their own.
+BasedOnStyle: LLVM
+UseTab: Always
+IndentWidth: 4
+TabWidth: 4
+ContinuationIndentWidth: 4
+AccessModifierOffset: -4
+BreakBeforeBraces: Allman
+ColumnLimit: 110
+PointerAlignment: Left
+AlignAfterOpenBracket: DontAlign
+AllowShortFunctionsOnASingleLine: None
+AllowShortLambdasOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+BreakConstructorInitializers: BeforeComma
+ConstructorInitializerIndentWidth: 4
+PackConstructorInitializers: Never
+AlwaysBreakTemplateDeclarations: Yes
+NamespaceIndentation: None
+FixNamespaceComments: false
+SortIncludes: Never
+IndentPPDirectives: None
+KeepEmptyLinesAtTheStartOfBlocks: false
+BinPackArguments: true
+BinPackParameters: true
+SpaceAfterTemplateKeyword: true
+StatementMacros: ['GENERATED_BODY', 'SLATE_BEGIN_ARGS', 'SLATE_END_ARGS']

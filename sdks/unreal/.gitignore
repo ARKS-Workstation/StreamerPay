@@ -1,0 +1,10 @@
+# What Unreal and the check make
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+.vs/
+*.sln
+*.xcodeproj/
+*.xcworkspace/
+check/build/

@@ -1,0 +1,4 @@
+# Unreal's own coding standard, for the files that Unreal's tools read.
+[*.{h,cpp,cs,uplugin,uproject}]
+indent_style = tab
+indent_size = 4
