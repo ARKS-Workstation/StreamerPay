@@ -16,6 +16,17 @@ constexpr size_t IntervalsAtOnce = 500;
 /** Far more than anybody starts in a month. */
 constexpr size_t MostSessions = 2000;
 
+/** Whether there was something that began before this. */
+bool DropOld(StoredSession& Session, Millis Oldest)
+{
+	std::vector<PlayedInterval>& Played = Session.Played;
+	const auto Left = std::remove_if(
+		Played.begin(), Played.end(), [Oldest](const PlayedInterval& One) { return One.From < Oldest; });
+	const bool bSome = Left != Played.end();
+	Played.erase(Left, Played.end());
+	return bSome;
+}
+
 std::string TextOf(const Json& From, std::string_view Name)
 {
 	const Json* Found = From.Find(Name);
@@ -191,6 +202,7 @@ void Playtime::Update()
 		}
 	}
 	LastSeen = Uptime;
+	ForgetOld();
 	// Less than a minute, and the server never heard of it.
 	Drop([](const StoredSession& One)
 		{ return !One.bRunning && One.Played.empty() && !(One.bKnown && One.EndedAt); });
@@ -254,16 +266,33 @@ void Playtime::WriteDown(const std::string& Id, double End)
 	Files.SaveQueue();
 }
 
+void Playtime::ForgetOld()
+{
+	// The device's clock can be far ahead. Where the server can say what time it is, it has a moment to do
+	// so.
+	if (!Api.Ahead() && Device.HasNetwork())
+	{
+		return;
+	}
+	bool bSome = false;
+	for (StoredSession& Session : Files.Waiting.Sessions)
+	{
+		bSome = DropOld(Session, Api.Now() - KeptMs) || bSome;
+	}
+	if (bSome)
+	{
+		Files.SaveQueue();
+	}
+}
+
 std::optional<ApiRequest> Playtime::NextBatch()
 {
 	const Millis Oldest = Api.Now() - KeptMs;
 	Json Sessions = Json::List();
 	for (StoredSession& Session : Files.Waiting.Sessions)
 	{
-		std::vector<PlayedInterval>& Played = Session.Played;
-		Played.erase(std::remove_if(Played.begin(), Played.end(),
-						 [Oldest](const PlayedInterval& One) { return One.From < Oldest; }),
-			Played.end());
+		const std::vector<PlayedInterval>& Played = Session.Played;
+		DropOld(Session, Oldest);
 		if (Played.empty() || Session.bGuessed || Sessions.Items().size() >= SessionsAtOnce)
 		{
 			continue;

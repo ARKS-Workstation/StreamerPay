@@ -53,13 +53,28 @@ bool Chapters::Reach(std::string_view ChapterId)
 	return true;
 }
 
-std::optional<ApiRequest> Chapters::NextEvents()
+void Chapters::ForgetOld()
 {
 	std::vector<StoredEvent>& Events = Files.Waiting.Events;
 	const Millis Oldest = Device.DeviceTime() - KeptMs;
-	Events.erase(std::remove_if(Events.begin(), Events.end(),
-					 [Oldest](const StoredEvent& One) { return One.OccurredAt < Oldest; }),
-		Events.end());
+	const auto Left = std::remove_if(
+		Events.begin(), Events.end(), [Oldest](const StoredEvent& One) { return One.OccurredAt < Oldest; });
+	if (Left != Events.end())
+	{
+		Events.erase(Left, Events.end());
+		Files.SaveQueue();
+	}
+}
+
+void Chapters::Update()
+{
+	ForgetOld();
+	Sending.Update();
+}
+
+std::optional<ApiRequest> Chapters::NextEvents()
+{
+	const std::vector<StoredEvent>& Events = Files.Waiting.Events;
 	if (Events.empty())
 	{
 		return std::nullopt;

@@ -185,6 +185,48 @@ void TestLicences()
 		EXPECT(Horror.Client->MayPlay());
 	}
 
+	Testing::Begin("Licence: one that comes back by itself ends the activation that was to replace it");
+	for (const bool bApproved : {false, true})
+	{
+		Game Horror;
+		Horror.Activate();
+		Horror.Device.Pass(static_cast<double>(DaySeconds) + 1);
+		Horror.Update();
+		Horror.Device.Answer("/token/refresh", 400, FakeServer::Error("licence_ended"));
+		Horror.Update();
+		Horror.Client->Quit();
+		Horror.Device.Waiting.clear();
+		Horror.Launch();
+		EXPECT(!Horror.Client->MayPlay() && Horror.Client->See().Activation == EActivation::Renews);
+		// The first try gets no answer, so the player asks for a code. The second one brings the licence
+		// back.
+		Horror.Device.Drop();
+		Horror.Update();
+		Horror.ShowCode();
+		EXPECT(Horror.Client->See().Code && Horror.Device.Waits("/v1/game/token"));
+		Horror.Device.Answer(
+			"/token/refresh", 200, FakeServer::Tokens(Horror.Device.Clock, Horror.InstallId()));
+		const std::string Back = FakeServer::LastTokenId();
+		Horror.Update();
+		EXPECT(Horror.Client->MayPlay() && !Horror.Client->See().Code);
+		EXPECT(Horror.Client->See().Activation == EActivation::None);
+		EXPECT_SAME(Horror.Client->See().LicenceId, Back);
+		if (bApproved)
+		{
+			// Somebody approved it in the moment in which the licence came back. The server has ended the
+			// older tokens with that, so these are the ones to keep.
+			Horror.Device.Answer(
+				"/v1/game/token", 200, FakeServer::Tokens(Horror.Device.Clock, Horror.InstallId()));
+			Horror.Update();
+			EXPECT(FakeServer::LastTokenId() != Back);
+			EXPECT_SAME(Horror.Client->See().LicenceId, FakeServer::LastTokenId());
+			EXPECT(Horror.Client->MayPlay() && Horror.Client->See().Activation == EActivation::None);
+		}
+		const size_t Asked = Horror.Device.Count("/device-codes") + Horror.Device.Count("/v1/game/token");
+		Horror.Pass(1000);
+		EXPECT(Horror.Device.Count("/device-codes") + Horror.Device.Count("/v1/game/token") == Asked);
+	}
+
 	Testing::Begin("Licence: how many days it still holds");
 	{
 		Game Horror;
@@ -276,6 +318,50 @@ void TestPlay()
 	EXPECT(Testing::At(Horror.Device.Body("/events"), "events").Items().size() == 1);
 	EXPECT_SAME(
 		Testing::Text(Testing::At(Horror.Device.Body("/events"), "events").Items()[0], "chapter_id"), "ch9");
+
+	Testing::Begin("Chapters and play: after 30 days they are gone, also without a connection");
+	Game Away;
+	Away.Activate("creator");
+	Away.Device.bNetwork = false;
+	Away.Client->Play();
+	Away.Client->Chapter("ch1");
+	Away.Pass(130);
+	Away.Client->Quit();
+	const auto Kept = [&Away](const char* What)
+	{ return Away.Device.Files[EStored::Queue].find(What) != std::string::npos; };
+	EXPECT(Kept("ch1") && Kept("\"played\":[1"));
+	Away.Device.Pass(30 * static_cast<double>(DaySeconds) - 200);
+	Away.Launch();
+	EXPECT(Kept("ch1") && Kept("\"played\":[1"));
+	Away.Device.Pass(300);
+	Away.Update();
+	EXPECT(!Kept("ch1") && !Kept("\"played\":[1"));
+	// A clock that is set back brings nothing back.
+	Away.Client->Quit();
+	Away.Device.Clock -= 2 * DayMs;
+	Away.Device.bNetwork = true;
+	Away.Launch();
+	Away.Device.Answer(
+		"/token/refresh", 200, FakeServer::Tokens(Away.Device.Clock, Away.InstallId(), "creator"));
+	Away.Pass(20);
+	EXPECT(Away.Device.Count("/events") == 0 && Away.Device.Count("/sessions/batch") == 0);
+
+	Testing::Begin(
+		"Play: a clock that is far ahead does not make it old, if the server can say what time it is");
+	Game Ahead;
+	Ahead.Activate();
+	Ahead.Device.bNetwork = false;
+	Ahead.Client->Play();
+	Ahead.Pass(130);
+	Ahead.Client->Quit();
+	Ahead.Device.Clock += 60 * DayMs;
+	Ahead.Device.Ahead = -60 * DaySeconds;
+	Ahead.Device.bNetwork = true;
+	Ahead.Launch();
+	EXPECT(Ahead.Device.Files[EStored::Queue].find("\"played\":[1") != std::string::npos);
+	Ahead.Device.Answer("/token/refresh", 429, FakeServer::Error("rate_limited"));
+	Ahead.Update();
+	EXPECT(Ahead.Device.Files[EStored::Queue].find("\"played\":[1") != std::string::npos);
 
 	Testing::Begin("Play: a session that has another's ID goes on under a new one");
 	Game Cozy;

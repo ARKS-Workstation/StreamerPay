@@ -41,6 +41,8 @@ private:
 	/** The minute that ended at this uptime, and was a minute long by the same clock. */
 	void EndMinute(double End);
 	void WriteDown(const std::string& Id, double End);
+	/** Play waits for 30 days, with a connection or without one (Privacy Policy 9.3). */
+	void ForgetOld();
 	/** What was written down, as the server takes it. */
 	std::optional<ApiRequest> NextBatch();
 	std::optional<ApiRequest> NextEnd();

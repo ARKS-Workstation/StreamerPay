@@ -168,6 +168,14 @@ void Licence::Update()
 	{
 		ForgetToken();
 	}
+	// A renewal can bring back a licence that had ended. Then nobody has to type a code any more. If that
+	// activation was approved in this very moment, its tokens still come, and `HearPoll` takes them.
+	if (IsHeld())
+	{
+		Wanted.clear();
+		Current.reset();
+		LastEnd = EActivation::None;
+	}
 	if (Current && Device.Uptime() >= Current->ExpiresAt)
 	{
 		StartAgain();

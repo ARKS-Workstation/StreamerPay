@@ -190,7 +190,7 @@ constexpr std::string_view FolderEnds = "/\\\r\n\"";
 bool IsUserFolder(std::string_view Source, size_t At)
 {
 	if (At == 0 || (Source[At - 1] != '/' && Source[At - 1] != '\\') ||
-		FolderEnds.find(Source[At]) != std::string_view::npos)
+		FolderEnds.find(Source[At]) != std::string_view::npos || IsBlank(Source[At]))
 	{
 		return false;
 	}
