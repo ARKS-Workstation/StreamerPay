@@ -171,6 +171,8 @@ test('? lists the keys, and a founder switches the single ones off for themself'
 });
 
 test('no key changes anything: no dialog to change it with, and nothing sent', async ({ page }) => {
+  // Five pages, each compiled for the first time, and over forty keys on every one.
+  test.slow();
   const creator = await newCreator();
   await page.setViewportSize(DESKTOP);
   const sent: string[] = [];

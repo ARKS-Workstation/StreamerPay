@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { expectNoAxeViolations } from './support/axe';
 import { asFounder, e2eState, signedIn } from './support/db';
 import { founderTest } from './support/fixtures';
+import { taken } from './support/press';
 
 /**
  * UI checks for the layouts (design 5.2, 7.3) on their development previews: keyboard-only
@@ -307,6 +308,7 @@ founderTest.describe('console layout', () => {
       'button:Sign out',
       'button:Sections',
     ]);
+    await taken(page.getByRole('button', { name: 'Sections' }));
     await page.keyboard.press('Enter');
     await expect(page.getByRole('navigation', { name: 'Sections' })).toBeVisible();
     await page.keyboard.press('Tab');

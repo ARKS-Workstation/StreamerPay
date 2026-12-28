@@ -7,6 +7,7 @@ import { withAdmin } from './support/db';
 import { founderTest as test } from './support/fixtures';
 import { press } from './support/press';
 import { sideways } from './support/sideways';
+import { NEEDS_QUEUE } from './support/tags';
 
 /**
  * What a founder does about single sales of a creator (Creator Terms 8.4, 8.6, 27.2, 28.4): takes one
@@ -92,35 +93,39 @@ test('takes a sale back, and credits it when that was wrong; the creator reads b
   await dashboard.context().close();
 });
 
-test('holds sales to look into them, and lets them go, on a phone', async ({ page }) => {
-  const maya = await withSales();
-  await page.setViewportSize(PHONE);
-  await page.goto(`/console/creators/${maya.creatorId}/sales`);
-  await expect(rows(page)).toHaveCount(3);
-  for (const index of [0, 1]) await rows(page).nth(index).getByRole('checkbox').check();
-  await press(button(page, 'Put on hold'));
-  const dialog = dialogOf(page);
-  await expect(dialog).toHaveAccessibleName('Put on hold: 2 sales');
-  await expect(preview(page)).toHaveCount(0);
-  await dialog.getByLabel('Reason').fill('Two in one minute');
-  await expectNoAxeViolations(page);
-  await dialog.getByRole('button', { name: 'Put on hold' }).click();
-  await expect(page.getByText(/^Put 2 sales: .* on hold\.$/)).toBeVisible();
-  await expect(rows(page).first()).toContainText('On hold');
-  expect(await sideways(page)).toEqual([]);
+test(
+  'holds sales to look into them, and lets them go, on a phone',
+  { tag: NEEDS_QUEUE },
+  async ({ page }) => {
+    const maya = await withSales();
+    await page.setViewportSize(PHONE);
+    await page.goto(`/console/creators/${maya.creatorId}/sales`);
+    await expect(rows(page)).toHaveCount(3);
+    for (const index of [0, 1]) await rows(page).nth(index).getByRole('checkbox').check();
+    await press(button(page, 'Put on hold'));
+    const dialog = dialogOf(page);
+    await expect(dialog).toHaveAccessibleName('Put on hold: 2 sales');
+    await expect(preview(page)).toHaveCount(0);
+    await dialog.getByLabel('Reason').fill('Two in one minute');
+    await expectNoAxeViolations(page);
+    await dialog.getByRole('button', { name: 'Put on hold' }).click();
+    await expect(page.getByText(/^Put 2 sales: .* on hold\.$/)).toBeVisible();
+    await expect(rows(page).first()).toContainText('On hold');
+    expect(await sideways(page)).toEqual([]);
 
-  // The founders find it in the queue, and cannot call it fraud before they have decided about these.
-  await page.goto('/console/queue');
-  await expect(
-    page.getByText('A founder holds sales of this streamer to look into them').first(),
-  ).toBeVisible();
+    // The founders find it in the queue, and cannot call it fraud before they have decided about these.
+    await page.goto('/console/queue');
+    await expect(
+      page.getByText('A founder holds sales of this streamer to look into them').first(),
+    ).toBeVisible();
 
-  await page.goto(`/console/creators/${maya.creatorId}/sales?view=held`);
-  await expect(rows(page)).toHaveCount(2);
-  for (const index of [0, 1]) await rows(page).nth(index).getByRole('checkbox').check();
-  await button(page, 'Release').click();
-  await dialog.getByLabel('Reason').fill('A raid');
-  await dialog.getByRole('button', { name: 'Release' }).click();
-  await expect(rows(page)).toHaveCount(0);
-  await expect(page.getByText('None here.')).toBeVisible();
-});
+    await page.goto(`/console/creators/${maya.creatorId}/sales?view=held`);
+    await expect(rows(page)).toHaveCount(2);
+    for (const index of [0, 1]) await rows(page).nth(index).getByRole('checkbox').check();
+    await button(page, 'Release').click();
+    await dialog.getByLabel('Reason').fill('A raid');
+    await dialog.getByRole('button', { name: 'Release' }).click();
+    await expect(rows(page)).toHaveCount(0);
+    await expect(page.getByText('None here.')).toBeVisible();
+  },
+);

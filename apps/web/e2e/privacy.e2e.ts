@@ -278,34 +278,19 @@ async function plant(creator: E2eCreator): Promise<{ secrets: Secret[]; own: Sec
 
 /** Everything an answer says: what a browser reads, and where it leads. */
 async function answerTo(page: Page, { at, send, status = 200 }: Ask): Promise<string> {
-  if (!send) {
-    const answer = await page.request.get(at, { maxRedirects: 0 });
-    const { location } = answer.headers();
-    // A page that is not for them now leads to another one of theirs, which is asked as well.
-    if (location) expect(new URL(location, page.url()).pathname, at).toMatch(/^\/dashboard(\/|$)/);
-    else expect(answer.status(), at).toBe(status);
-    return `${JSON.stringify(answer.headers())}\n${await answer.text()}`;
-  }
-  // From a page of ours, as its own script would.
-  const answer = await page
-    .evaluate(
-      async ([to, what]) => {
-        const json = 'json' in what;
-        const response = await fetch(to, {
-          method: 'POST',
-          headers: {
-            accept: 'application/json',
-            ...(json ? { 'content-type': 'application/json' } : {}),
-          },
-          body: json ? JSON.stringify(what.json) : new URLSearchParams(what.form),
-        });
-        return { status: response.status, text: await response.text() };
-      },
-      [at, send] as const,
-    )
-    .catch((error: unknown) => ({ status: 0, text: String(error) }));
-  expect(answer.status, `${at}: ${answer.text}`).toBe(status);
-  return answer.text;
+  // What is sent comes from a page of ours, as the browser says of a form or a script there.
+  const from = { origin: new URL(page.url()).origin, 'sec-fetch-site': 'same-origin' };
+  const answer = send
+    ? await page.request.post(at, {
+        ...{ maxRedirects: 0, headers: { ...from, accept: 'application/json' } },
+        ...('json' in send ? { data: send.json } : { form: send.form }),
+      })
+    : await page.request.get(at, { maxRedirects: 0 });
+  const { location } = answer.headers();
+  // One that leads on leads to a page of theirs, which is asked as well.
+  if (location) expect(new URL(location, page.url()).pathname, at).toMatch(/^\/dashboard(\/|$)/);
+  else expect(answer.status(), at).toBe(status);
+  return `${JSON.stringify(answer.headers())}\n${await answer.text()}`;
 }
 
 test('AT-23, AT-36, AT-39: nothing the site tells a streamer is about a buyer, one recruit or who waits for a launch', async ({
