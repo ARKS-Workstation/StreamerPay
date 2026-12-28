@@ -441,12 +441,14 @@ bool Front::Press(EPress Which)
 
 bool Front::Start()
 {
+	// Whoever waits for their main menu is not in play, whatever the game has said last. Otherwise a required
+	// update that came during play would leave them with no menu, and with no screen that says why.
+	bInMenu = true;
 	if (!Client.MayPlay() || Client.See().bAsksForCrashLog)
 	{
 		return false;
 	}
 	Client.Play();
-	bInMenu = true;
 	return true;
 }
 

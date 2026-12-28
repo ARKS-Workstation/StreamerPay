@@ -1,6 +1,7 @@
 #include "Fake.h"
 #include "Tests.h"
 
+#include "StreamerPayCore/BuildSettings.h"
 #include "StreamerPayCore/Net.h"
 #include "Text.h"
 
@@ -63,6 +64,49 @@ void TestConfig()
 	{
 		const std::string Said = After(Change, false);
 		Testing::Check(Said.find(Expected) != std::string::npos, Expected, __FILE__, __LINE__, Said);
+	}
+
+	Testing::Begin(
+		"Settings: a build for players reads them from the packaged file, as the editor writes it");
+	const GameConfig Test = FakeServer::Config();
+	const auto Keys = [](const std::vector<PublicKey>& From)
+	{
+		std::string Out;
+		for (const PublicKey& Key : From)
+		{
+			Out += std::string(Out.empty() ? "((" : ",(") + "Id=\"" + Key.Kid + "\",Modulus=\"" + Key.N +
+				   "\",Exponent=\"AQAB\")";
+		}
+		return Out + ")";
+	};
+	const std::string Own =
+		"\xEF\xBB\xBF; a "
+		"comment\r\n[/Script/EngineSettings.GeneralProjectSettings]\r\nProjectVersion=1.4.0\r\n\r\n"
+		"[/Script/Other.Settings]\r\nbEnabled=False\r\n[/Script/"
+		"StreamerPay.StreamerPaySettings]\r\nbEnabled=True\r\n"
+		"Channel=Playtest\r\nRelease=(ApiAddress=\"https://"
+		"api.streamerpay.example\",GameId=\"horror\",Issuer="
+		"\"streamerpay-staging\",LicenceKeys=" +
+		Keys(Test.LicenceKeys) + ",ReleaseKeys=" + Keys(Test.ReleaseKeys) +
+		")\r\nLibraryAddress=\"https://x.example\"\r\n";
+	BuildSettings Read = ReadBuildSettings(Own);
+	EXPECT(Read.bEnabled && Read.Config.LicenceKeys.size() == 2 && Read.Config.ReleaseKeys.size() == 2);
+	EXPECT_SAME(Read.Config.Api, "https://api.streamerpay.example");
+	EXPECT_SAME(Read.Config.Game, "horror");
+	EXPECT_SAME(Read.Config.Issuer, "streamerpay-staging");
+	EXPECT_SAME(Read.Config.Channel, "playtest");
+	EXPECT_SAME(Read.Config.Version, "1.4.0");
+	EXPECT_SAME(Read.Config.ReleaseKeys[1].N, Test.ReleaseKeys[1].N);
+	Read.Config.Platform = "windows";
+	EXPECT_SAME(FindProblem(Read.Config, false), "");
+	EXPECT_SAME(ReadBuildSettings(Own + "Version=\"1.3.0\"").Config.Version, "1.3.0");
+	EXPECT(!ReadBuildSettings(Own + "bEnabled=False\n").bEnabled);
+	// Without its section, or with one that is cut short, the SDK stays on, and says what is missing.
+	for (const std::string& Broken :
+		{std::string(), Own.substr(0, 60), Own.substr(0, Own.size() / 2), Own + "Release=((((((((((\"\\"})
+	{
+		const BuildSettings Little = ReadBuildSettings(Broken);
+		EXPECT(Little.bEnabled && !FindProblem(Little.Config, true).empty());
 	}
 
 	Testing::Begin("Network: an address that somebody gave it, and not one of its own");

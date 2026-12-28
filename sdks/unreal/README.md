@@ -48,6 +48,8 @@ Release=(ApiAddress="https://API-ADDRESS",GameId="GAME-ID",Issuer="streamerpay",
 LibraryAddress="https://LIBRARY-ADDRESS"
 ```
 
+**They have to be in `Config/DefaultGame.ini`,** which is where the editor saves them. A Shipping build reads what decides about the licence from that packaged file alone: whether the SDK is on, the addresses, the keys, the game, the channel and the version. It does not go by Unreal's other config files, such as `WindowsGame.ini` or `Config/Custom`, because the last of those files is one that a player can write. Package the text files (leave "Make Binary Config" off), or the SDK finds no settings.
+
 If something is wrong with them, the game stands still behind a screen that says what, and the log says it too. A Shipping build also refuses the TEST keys.
 
 ### 3. Open your main menu when the player may play
@@ -108,7 +110,7 @@ The fonts of the plugin go along by themselves. Name them in your credits: Famil
 
 Switch `bEnabled` off in that build. The SDK then asks for nothing, sends nothing, stores nothing and shows nothing. `WhenMayPlay` runs its event at once, `MayPlay` is always true, and the other calls do nothing, so your code stays the same.
 
-Unreal can keep this apart from your other builds: put `bEnabled=False` under the same heading into `Config/Custom/OtherStore/DefaultGame.ini`, and set `CustomConfig = "OtherStore";` in the `*.Target.cs` of that build. Then have a second person check that the finished build shows no screen of the SDK.
+There are two ways to do it. Either set `bEnabled=False` in the `Config/DefaultGame.ini` that this build is made from, or leave the settings alone and add `ProjectDefinitions.Add("STREAMERPAY_OFF=1");` to the `*.Target.cs` of that build. Then have a second person check that the finished build shows no screen of the SDK.
 
 ## What it keeps on the device
 
@@ -166,6 +168,7 @@ Do it at 1280×720, 1920×1080 and 3840×2160. Nothing is cut off, and everythin
 
 Here the plugin relies on what the documentation of the engine says. Look at each of these:
 
+- **A player's own settings:** in a packaged Shipping build, write a `Game.ini` into `Saved/Config/Windows` with `[/Script/StreamerPay.StreamerPaySettings]` and `bEnabled=False`. The game still asks for the activation.
 - **Fonts:** headings are in Familjen Grotesk and codes in JetBrains Mono, in a packaged build too. If not, the files are not where `FStreamerPayStyle` looks for them.
 - **Mouse:** in a game that has caught the mouse ("Game Only"), the cursor is there and the buttons can be clicked.
 - **Other plugins:** in a game with Common UI, a controller reaches the buttons of the SDK and not those of the game.

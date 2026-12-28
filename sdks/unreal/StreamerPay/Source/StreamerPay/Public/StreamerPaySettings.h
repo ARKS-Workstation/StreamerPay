@@ -70,7 +70,11 @@ enum class EStreamerPayCorner : uint8
 	BottomRight
 };
 
-/** Project Settings > Game > StreamerPay. They are in `Config/DefaultGame.ini`. */
+/**
+ * Project Settings > Game > StreamerPay. They are in `Config/DefaultGame.ini`. A Shipping build reads what
+ * decides about the licence from that packaged file alone (`StreamerPayCore/BuildSettings.h`), and only the
+ * badge's corner and key and the library's address from here.
+ */
 UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "StreamerPay"))
 class STREAMERPAY_API UStreamerPaySettings : public UDeveloperSettings
 {

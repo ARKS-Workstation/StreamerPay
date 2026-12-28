@@ -17,6 +17,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "StreamerPayCore/BuildSettings.h"
 #include "StreamerPayCore/Client.h"
 #include "StreamerPayCore/Front.h"
 
@@ -50,8 +51,17 @@ static std::string ToText(const FString& Source)
 	return std::string(TCHAR_TO_UTF8(*Source));
 }
 
-static StreamerPay::GameConfig ReadConfig()
+/**
+ * What decides about the licence. In a Shipping build it comes from the packaged `DefaultGame.ini` alone,
+ * read as it is: the object with the settings also has what a player writes into a `Game.ini` of their own.
+ */
+static StreamerPay::BuildSettings LoadSettings()
 {
+#if UE_BUILD_SHIPPING
+	FString Source;
+	FFileHelper::LoadFileToString(Source, *(FPaths::ProjectConfigDir() / TEXT("DefaultGame.ini")));
+	return StreamerPay::ReadBuildSettings(ToText(Source));
+#else
 	const UStreamerPaySettings& Settings = *GetDefault<UStreamerPaySettings>();
 	const FStreamerPayServer& Server = Settings.GetServer();
 	const auto ToKeys = [](const TArray<FStreamerPayPublicKey>& Keys)
@@ -63,14 +73,35 @@ static StreamerPay::GameConfig ReadConfig()
 		}
 		return Out;
 	};
-	StreamerPay::GameConfig Config;
-	Config.Api = ToText(Server.ApiAddress);
-	Config.Game = ToText(Server.GameId);
-	Config.Issuer = ToText(Server.Issuer);
-	Config.Version = ToText(Settings.GetVersion());
-	Config.Channel = Settings.Channel == EStreamerPayChannel::Playtest ? "playtest"
-					 : Settings.Channel == EStreamerPayChannel::Early  ? "early"
-																	   : "stable";
+	StreamerPay::BuildSettings Out;
+	Out.bEnabled = Settings.bEnabled;
+	Out.Config.Api = ToText(Server.ApiAddress);
+	Out.Config.Game = ToText(Server.GameId);
+	Out.Config.Issuer = ToText(Server.Issuer);
+	Out.Config.Version = ToText(Settings.GetVersion());
+	Out.Config.Channel = Settings.Channel == EStreamerPayChannel::Playtest ? "playtest"
+						 : Settings.Channel == EStreamerPayChannel::Early  ? "early"
+																		   : "stable";
+	Out.Config.LicenceKeys = ToKeys(Server.LicenceKeys);
+	Out.Config.ReleaseKeys = ToKeys(Server.ReleaseKeys);
+	return Out;
+#endif
+}
+
+/** Read once in a build for players, and each time in the editor, where they change. */
+static StreamerPay::BuildSettings GetSettings()
+{
+#if UE_BUILD_SHIPPING
+	static const StreamerPay::BuildSettings Settings = LoadSettings();
+	return Settings;
+#else
+	return LoadSettings();
+#endif
+}
+
+static StreamerPay::GameConfig ReadConfig()
+{
+	StreamerPay::GameConfig Config = GetSettings().Config;
 #if PLATFORM_WINDOWS
 	Config.Platform = "windows";
 #elif PLATFORM_MAC
@@ -78,8 +109,6 @@ static StreamerPay::GameConfig ReadConfig()
 #else
 	Config.Platform = "other";
 #endif
-	Config.LicenceKeys = ToKeys(Server.LicenceKeys);
-	Config.ReleaseKeys = ToKeys(Server.ReleaseKeys);
 	return Config;
 }
 
@@ -149,11 +178,14 @@ struct FStreamerPayRun
 	FTSTicker::FDelegateHandle Ticker;
 };
 
-/** Whether this process has a player who could need StreamerPay. */
+/** Whether this process has a player who could need StreamerPay. `STREAMERPAY_OFF` compiles it out. */
 static bool IsWanted()
 {
-	return GetDefault<UStreamerPaySettings>()->bEnabled && !IsRunningDedicatedServer() &&
-		   !IsRunningCommandlet();
+#ifdef STREAMERPAY_OFF
+	return false;
+#else
+	return GetSettings().bEnabled && !IsRunningDedicatedServer() && !IsRunningCommandlet();
+#endif
 }
 
 bool UStreamerPay::ShouldCreateSubsystem(UObject* Outer) const

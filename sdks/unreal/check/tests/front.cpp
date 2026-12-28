@@ -355,6 +355,19 @@ void TestPrompts()
 		Part(Seen, EBlock::Line), "This version is no longer supported. Download v1.5.0 to keep playing.");
 	EXPECT(Seen.bCovers && Seen.Buttons.back().Does == EPress::QuitGame && !Game.Screens->Start());
 
+	Testing::Begin("Screens: an update that has to be installed and came during play is shown at the way "
+				   "back to the menu");
+	Shown Played;
+	Played.Activate();
+	EXPECT(Played.Screens->Start());
+	Played.Screens->SetInMenu(false);
+	Played.Device.Answer("/manifest", 200, FakeServer::Manifest(1, "1.4.0", true));
+	Played.Tick();
+	EXPECT(Played.Look().IsEmpty());
+	// The game loads its menu again, and asks whether that may open. It says nothing else before it does.
+	EXPECT(!Played.Screens->Start());
+	EXPECT(Says(Check(Played.Look()), "no longer supported"));
+
 	Testing::Begin("Screens: the question about the log comes first");
 	Shown Crashed;
 	Crashed.Launch();

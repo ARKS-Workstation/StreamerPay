@@ -6,6 +6,7 @@ class FPaths
 {
 public:
 	static FString ProjectDir();
+	static FString ProjectConfigDir();
 	static FString ProjectSavedDir();
 	static FString ProjectContentDir();
 	static FString ProjectLogDir();
