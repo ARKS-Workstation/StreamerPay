@@ -13,6 +13,8 @@ root=$(cd "$here/../../.." && pwd)
 port=${PORT:-4110}
 only=${1:-}
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 VSTEST_ARTIFACTS_DIRECTORY="$here/artifacts/vstest"
+# Nothing of it runs on when it is done.
+export MSBUILDDISABLENODEREUSE=1 UseSharedCompilation=false
 
 build() {
   echo "   $*"
