@@ -109,6 +109,12 @@ void TestActivations()
 		Horror.Device.Answer("/device-codes", 404, FakeServer::Error("game_not_found"));
 		Horror.Update();
 		EXPECT(Horror.Client->See().Activation == EActivation::Failed);
+		// By itself nobody asks again after a no. When the player wants another code, that is at once.
+		Horror.Pass(60);
+		EXPECT(!Horror.Device.Waits("/device-codes"));
+		Horror.Client->Activate();
+		Horror.Update();
+		EXPECT(Horror.Device.Waits("/device-codes"));
 	}
 
 	Testing::Begin("Activation: a late answer about an old code does not end the new one");

@@ -74,7 +74,16 @@ void TestLog()
 		"Base Directory: C:/Users/<user>/AppData/Local/Horror/");
 	EXPECT_SAME(CleanLog("C:\\Users\\someone\\x and /Users/someone/x and /home/someone\n", {}),
 		"C:\\Users\\<user>\\x and /Users/<user>/x and /home/<user>\n");
-	EXPECT_SAME(CleanLog("C:/Users//x /home/ /home", {}), "C:/Users//x /home/ /home");
+	EXPECT_SAME(CleanLog("C:/Users//Some One/x /home/ /home", {}), "C:/Users//<user>/x /home/ /home");
+	EXPECT_SAME(CleanLog("\"C:\\\\Users\\\\Some One\\\\x\"", {}), "\"C:\\\\Users\\\\<user>\\\\x\"");
+	EXPECT_SAME(
+		CleanLog("I am MAYAS-PC (192.168.1.34:0), 10.0.0.7. [2001:db8::17]:80 fe80::1%3 ::1 1:2:3:4:5:6:7:8",
+			{"Mayas-PC"}),
+		"I am <name> (<address>), <address>. [<address>]:80 <address>%3 <address> <address>");
+	const std::string NoAddress =
+		"18:30:00 5.3.2 v5.3.2.1 10.0.19045.1 ADoor::Open Fade::Add 1.2.3.4.5 a:b 7::";
+	EXPECT_SAME(
+		CleanLog(NoAddress.substr(0, NoAddress.size() - 4), {}), NoAddress.substr(0, NoAddress.size() - 4));
 	EXPECT_SAME(CleanLog("write to maya.k+x@mail.example.com, or @maya", {}), "write to <email>, or @maya");
 	EXPECT_SAME(
 		CleanLog("Bearer eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJ4In0.c2ln-_x end", {}), "Bearer <token> end");

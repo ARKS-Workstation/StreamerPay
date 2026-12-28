@@ -14,3 +14,5 @@ template <typename Type>
 const Type* GetDefault();
 template <typename Type>
 Type* GetMutableDefault();
+template <typename Type>
+Type* Cast(UObject* Source);

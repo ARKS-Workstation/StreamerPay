@@ -100,7 +100,7 @@ bUseLoggingInShipping = true;
 
 This changes the engine itself, so it needs an engine that is built from source. The one from the Epic Games Launcher refuses it, and then crashes are reported without a log.
 
-The SDK takes the names of the player's account and computer, folders of users, email addresses, tokens and signed addresses out of the log before it keeps it. It cannot know what your game writes, so write nothing personal.
+The SDK takes the names of the player's account and computer, folders of users, email and IP addresses, tokens and signed links out of the log before it keeps it. It cannot know what your game writes, so write nothing personal.
 
 ### 7. Package it
 
@@ -173,6 +173,8 @@ Here the plugin relies on what the documentation of the engine says. Look at eac
 - **Mouse:** in a game that has caught the mouse ("Game Only"), the cursor is there and the buttons can be clicked.
 - **Other plugins:** in a game with Common UI, a controller reaches the buttons of the SDK and not those of the game.
 - **Play in Editor:** keys go to the SDK only while the game's viewport has the focus. F8 is also the editor's own key for "Eject", so choose another one while you work.
+- **Called early:** `When May Play` in the Event Init of a game instance opens the menu, too.
+- **Play As Client:** with that net mode in the editor, the client shows the screens of the SDK, and not the hidden server.
 - **Every way out:** Quit, Alt+F4, the close button, Cmd+Q, and signing out of Windows. The mock has one more `endSession` each time, and the next start asks about no crash.
 - **Sleep:** let the computer sleep for a few minutes during play. `played_minutes` leaves them out, and goes on afterwards.
 - **Storage:** on Windows nobody can read `licence`. On macOS a signed build never asks for the password of the Keychain. An unsigned one may ask after each new build.

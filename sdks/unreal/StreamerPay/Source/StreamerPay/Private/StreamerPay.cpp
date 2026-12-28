@@ -28,6 +28,12 @@ static constexpr double GoodbyeSeconds = 1.5;
 
 /** The one that runs. A game has one of it, also when the editor plays with several players. */
 static TWeakObjectPtr<UStreamerPay> Current;
+/**
+ * What a game has said before that one was there, such as in the Event Init of its game instance. It is
+ * taken over as soon as it is.
+ */
+static TArray<FStreamerPayEvent> EarlyEvents;
+static bool bEarlyReduceMotion = false;
 
 /**
  * What the system says when it ends the game. From one version of Unreal to another this has become a
@@ -190,7 +196,10 @@ static bool IsWanted()
 
 bool UStreamerPay::ShouldCreateSubsystem(UObject* Outer) const
 {
-	return IsWanted() && !Current.IsValid() && Super::ShouldCreateSubsystem(Outer);
+	// In the editor, "Play As Client" also has the instance of a server. It comes first, and has no window.
+	const UGameInstance* const Instance = Cast<UGameInstance>(Outer);
+	const bool bServer = Instance && Instance->IsDedicatedServerInstance();
+	return IsWanted() && !bServer && !Current.IsValid() && Super::ShouldCreateSubsystem(Outer);
 }
 
 void UStreamerPay::Initialize(FSubsystemCollectionBase& Collection)
@@ -239,6 +248,13 @@ void UStreamerPay::Initialize(FSubsystemCollectionBase& Collection)
 	Run->Ticker = FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateUObject(this, &UStreamerPay::Tick), TickSeconds);
 	GetTerminateDelegate<FCoreDelegates>(0).AddUObject(this, &UStreamerPay::OnTerminate);
+	SetReduceMotion(bEarlyReduceMotion);
+	if (Run->Game)
+	{
+		// The first tick runs them, once the game instance is whole.
+		Run->Game->Waiting = MoveTemp(EarlyEvents);
+	}
+	EarlyEvents.Reset();
 }
 
 void UStreamerPay::Deinitialize()
@@ -246,6 +262,8 @@ void UStreamerPay::Deinitialize()
 	GetTerminateDelegate<FCoreDelegates>(0).RemoveAll(this);
 	End();
 	Current.Reset();
+	EarlyEvents.Reset();
+	bEarlyReduceMotion = false;
 	Super::Deinitialize();
 }
 
@@ -345,6 +363,10 @@ void UStreamerPay::WhenMayPlay(FStreamerPayEvent Event)
 	{
 		Event.ExecuteIfBound();
 	}
+	else if (!Current.IsValid())
+	{
+		EarlyEvents.Add(Event);
+	}
 }
 
 bool UStreamerPay::MayPlay()
@@ -385,6 +407,10 @@ void UStreamerPay::SetBadgeVisible(bool bVisible)
 
 void UStreamerPay::SetReduceMotion(bool bReduce)
 {
+	if (!Current.IsValid())
+	{
+		bEarlyReduceMotion = bReduce;
+	}
 	if (FStreamerPayGame* const Game = GetGame())
 	{
 		Game->Client.ReduceFlashing(bReduce);

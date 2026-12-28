@@ -119,6 +119,8 @@ void Licence::Activate()
 	{
 		Wanted = RandomUuid();
 		LastEnd = EActivation::None;
+		// After a no, nobody asks again for an hour by themselves. But this is the player.
+		Asking.Rest(0);
 	}
 }
 

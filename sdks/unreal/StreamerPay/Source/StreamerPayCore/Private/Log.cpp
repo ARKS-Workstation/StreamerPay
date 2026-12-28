@@ -172,6 +172,43 @@ bool IsWordLetter(char Letter)
 	return IsLetterOrDigit(Letter) || Letter == '_' || static_cast<uint8_t>(Letter) >= 0x80;
 }
 
+/**
+ * The end of an IP address that begins here, with its port, or the same place if none does. A time such as
+ * `18:30:00`, a version of three numbers and `ADoor::Open` are none.
+ */
+size_t EndOfAddress(std::string_view Source, size_t At)
+{
+	const size_t End = std::min(Source.find_first_not_of("0123456789abcdefABCDEF:.", At), Source.size());
+	const std::string_view Run = Source.substr(At, End - At);
+	if (End < Source.size() && IsWordLetter(Source[End]))
+	{
+		return At;
+	}
+	int Dots = 0;
+	int Colons = 0;
+	int Digits = 0;
+	int Number = 0;
+	bool bDecimal = true;
+	for (const char Letter : Run)
+	{
+		Dots += Letter == '.' ? 1 : 0;
+		Colons += Letter == ':' ? 1 : 0;
+		Digits += IsDigit(Letter) ? 1 : 0;
+		bDecimal = bDecimal && (IsDigit(Letter) || Letter == '.' || Letter == ':');
+		Number = IsDigit(Letter) ? std::min(Number * 10 + (Letter - '0'), 100000) : 0;
+		// The parts of an IPv4 address go up to 255. What comes after a colon is its port.
+		bDecimal = bDecimal && (Colons > 0 || Number <= 255);
+	}
+	const bool bFour = bDecimal && Colons <= 1 && (Dots == 3 || (Dots == 4 && Run.back() == '.'));
+	const bool bSix =
+		Digits > 0 && (Colons >= 7 || (Colons >= 2 && Run.find("::") != std::string_view::npos));
+	if (!bFour && !bSix)
+	{
+		return At;
+	}
+	return Run.back() == '.' ? End - 1 : End;
+}
+
 /** The end of a run of letters that a token or an email address is made of. */
 size_t EndOfRun(std::string_view Source, size_t At, std::string_view Others)
 {
@@ -194,7 +231,8 @@ bool IsUserFolder(std::string_view Source, size_t At)
 	{
 		return false;
 	}
-	const std::string_view Before = Source.substr(0, At - 1);
+	// In JSON, and in some paths, a slash comes twice.
+	const std::string_view Before = Source.substr(0, Source.find_last_not_of("/\\", At - 1) + 1);
 	for (const std::string_view Word : {std::string_view("users"), std::string_view("home")})
 	{
 		if (Before.size() > Word.size() && StandsAt(Before, Before.size() - Word.size(), Word))
@@ -281,6 +319,13 @@ std::string CleanLog(std::string_view Source, const std::vector<std::string>& Na
 		{
 			At = EndOfRun(Source, At, "._-");
 			Out += "<token>";
+			continue;
+		}
+		const bool bInRun = At > 0 && (Source[At - 1] == ':' || Source[At - 1] == '.');
+		if (bStart && !bInRun && EndOfAddress(Source, At) != At)
+		{
+			At = EndOfAddress(Source, At);
+			Out += "<address>";
 			continue;
 		}
 		if (bStart && IsLetterOrDigit(Source[At]))

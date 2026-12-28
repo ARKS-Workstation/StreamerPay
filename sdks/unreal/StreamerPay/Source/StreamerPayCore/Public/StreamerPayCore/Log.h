@@ -20,7 +20,7 @@ STREAMERPAYCORE_API std::string FindLastLog(const std::vector<std::string>& File
 
 /**
  * A log without what it could tell about a person: these names (the player's and the computer's), the
- * folder of a user, email addresses, licence tokens, and what an address on the net has after its `?`.
+ * folder of a user, email and IP addresses, licence tokens, and what an address on the net has after its `?`.
  */
 STREAMERPAYCORE_API std::string CleanLog(std::string_view Source, const std::vector<std::string>& Names);
 
