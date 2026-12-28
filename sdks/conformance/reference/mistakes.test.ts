@@ -398,6 +398,13 @@ const MISTAKES: Mistake[] = [
     }),
   },
   {
+    scenario: 'play-old',
+    sdk: 'forgets old play only when the server has said what time it is',
+    broken: 'It still has play that is more than 30 days old.',
+    // Then it waits for that also where there is no network.
+    Client: inside(() => ({ network: true })),
+  },
+  {
     scenario: 'outage',
     sdk: 'plays only when our servers answer',
     broken: 'It stops the player because our servers are down.',

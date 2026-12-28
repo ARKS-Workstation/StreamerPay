@@ -142,6 +142,7 @@ namespace StreamerPaySdk.Core
         public void Update()
         {
             Correct();
+            ForgetOld();
             var uptime = _device.Uptime;
             if (_session != null)
             {
@@ -210,7 +211,7 @@ namespace StreamerPaySdk.Core
             foreach (var session in _store.Queue.Sessions)
             {
                 if (session.Played.Count == 0) continue;
-                ForgetOld(session.Played, _server.Now - Store.Kept);
+                DropOld(session.Played, _server.Now - Store.Kept);
                 if (session.Played.Count == 0 || _guessed.Contains(session)) continue;
                 batch ??= new List<Sent>();
                 if (batch.Count < SessionsAtOnce) batch.Add(new Sent(session, IntervalsAtOnce));
@@ -240,9 +241,30 @@ namespace StreamerPaySdk.Core
             return new Parcel<List<Sent>>(new Request(body: new JsonObject { ["sessions"] = sessions }), batch);
         }
 
-        // On its own, because a lambda costs garbage at the start of the method it is in, in every frame.
-        private static void ForgetOld(List<Played> played, long oldest) =>
-            played.RemoveAll(time => time.From < oldest);
+        /// <summary>
+        /// Play waits for 30 days, with a connection or without one (Privacy Policy 9.3). The device's clock
+        /// can be far ahead, so where the server can say what time it is, it has a moment to do so.
+        /// </summary>
+        private void ForgetOld()
+        {
+            if (_server.Ahead == null && _device.Network) return;
+            var oldest = _server.Now - Store.Kept;
+            var forgot = false;
+            foreach (var session in _store.Queue.Sessions) forgot |= DropOld(session.Played, oldest);
+            if (forgot) _store.Save();
+        }
+
+        /// <summary>Whether there was some. Without a lambda, which would cost garbage in every frame.</summary>
+        private static bool DropOld(List<Played> played, long oldest)
+        {
+            var before = played.Count;
+            for (var i = before - 1; i >= 0; i -= 1)
+            {
+                if (played[i].From < oldest) played.RemoveAt(i);
+            }
+
+            return played.Count < before;
+        }
 
         /// <summary>Whatever the server says about them, they are not sent again.</summary>
         private void Forget(List<Sent> batch)

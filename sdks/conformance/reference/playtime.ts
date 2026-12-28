@@ -134,8 +134,25 @@ export class Playtime {
     this.#store.save();
   }
 
+  /**
+   * Play waits for 30 days, with a connection or without one (Privacy Policy 9.3). The device's clock
+   * can be far ahead, so where the server can say what time it is, it has a moment to do so.
+   */
+  #forgetOld(): void {
+    if (this.#server.ahead === null && this.#engine.network) return;
+    const oldest = this.#server.now.getTime() - KEPT_MS;
+    let forgot = false;
+    for (const session of this.#store.queue.sessions) {
+      const left = session.played.filter(({ from }) => Date.parse(from) >= oldest);
+      forgot ||= left.length < session.played.length;
+      session.played = left;
+    }
+    if (forgot) this.#store.save();
+  }
+
   update(): void {
     this.#correct();
+    this.#forgetOld();
     const { uptime } = this.#engine;
     if (this.#session) {
       // Nothing ran for a while, so the device was asleep. Nobody played in that time.

@@ -164,6 +164,37 @@ export const playtime: Scenario[] = [
     },
   },
   {
+    id: 'play-old',
+    title: 'Play waits for 30 days to be sent, and no longer',
+    async run(scene) {
+      await scene.begin();
+      await scene.activate();
+      await scene.disconnect();
+      await scene.play();
+      await scene.pass(10 * MINUTE);
+      await scene.away(2 * DAY);
+      await scene.launch();
+      await scene.play();
+      await scene.pass(10 * MINUTE);
+
+      // There is still no connection. The first ten minutes are 31 days old now, and the others 29.
+      await scene.away(29 * DAY);
+      await scene.launch();
+      // By a clock that is two days behind, the first could wait for one day more. But they are gone.
+      await scene.launch({ ahead: -2 * DAY });
+      await scene.connect();
+      await scene.catchUp();
+      check(
+        scene
+          .sent('uploadOfflineSessions')
+          .every((upload) => told(upload).every(({ from }) => from >= monthBefore(upload.at))),
+        'It still has play that is more than 30 days old. Delete it on the device when it is that ' +
+          'old, also without a connection (Privacy Policy 9.3).',
+      );
+      await counted(scene, 10, 1);
+    },
+  },
+  {
     id: 'outage',
     title: 'It plays on when our servers are down, and catches up afterwards',
     async run(scene) {
