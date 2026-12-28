@@ -978,7 +978,7 @@ M1b milestone review (2026-12-25, fixed by 2026-12-28): three readers went throu
 
 ## M3a Game API and first SDK (§15 M3a)
 
-The server side, the conformance suite and a TypeScript reference client need no engine. The SDK for the first game's engine (M3a.27 onward) waits for O5.
+The server side, the conformance suite and a TypeScript reference client need no engine. O5, answered by the owners on 2026-12-28: the games use **Unity and Unreal**. The Unity SDK is built here (M3a.27 onward) and the Unreal one in M3b (block A), side by side. Which game uses which is still to come.
 
 - [x] **M3a.1** Game API contract v1 (§8.1, §8.2)
   - Done when: TypeBox schemas for every §8.2 endpoint and its errors (the RFC 8628 errors, 403, 422, 429) generate `packages/api-contract/openapi.v1.json`; every POST documents `Idempotency-Key`; `pnpm api:contract:check` fails when the committed file differs from the generated one, and CI runs it.
@@ -1290,35 +1290,35 @@ What each engine allows in this container:
 
 All SDK screens and the badge are built natively from `tokens.engine.json` per design 8.4 and 12.6.
 
-- [ ] **M3a.27** First-engine SDK: package, HTTP and config (§8.6 Packaging and HTTP) — BLOCKED: O5, which engine the first game to ship uses
+- [ ] **M3a.27** Unity SDK: package, HTTP and config (§8.6 Packaging and HTTP)
   - Done when: the package in the engine's form with a sample project; an HTTP wrapper with timeouts, retry with backoff, the `Idempotency-Key` header and an offline mode that never blocks play; a random install ID; config for game ID, API base and the current and next public keys; core unit tests where the table above allows.
   - From M3a.22: the sample project implements `/control`; start with the head comment of `sdks/conformance/src/control.ts`. Core tests can use `pnpm conformance mock` and `POST /mock`. The same goes for the other two engines.
   - From M3a.23 and M3a.24: `sdks/conformance/reference` is what each engine's SDK is written after. Where the checklist or the contract leaves a question open, it has the answer. Two rules are easy to get wrong: an answer counts as ours only if it has the shape of the contract, and a request whose token was refused goes out again with the next token. The engine must write a saved file whole or not at all, and treat one that cannot be read as missing. A release build refuses an API address that is not `https` (`docs/sdk-integration-checklist.md`, part 1). What the checklist says of each engine's logs comes from their documentation, so try it in the engine.
-- [ ] **M3a.28** First-engine SDK: signature checks (§8.3, §8.4, §8.6) — BLOCKED: O5, which engine the first game to ship uses
+- [ ] **M3a.28** Unity SDK: signature checks (§8.3, §8.4, §8.6)
   - Done when: manifest and licence-JWT verification (RS256 pinned, `kid` lookup across current and next keys) passes every vector in `sdks/conformance/vectors` in the core tests; Unity uses `RSA.ImportParameters` with a `link.xml` that keeps the crypto code, Unreal the bundled OpenSSL, Godot `Crypto.verify`.
-- [ ] **M3a.29** First-engine SDK: activation flow and token storage (§8.3, §8.6) — BLOCKED: O5, which engine the first game to ship uses
+- [ ] **M3a.29** Unity SDK: activation flow and token storage (§8.3, §8.6)
   - Done when: device-code start and polling honour `slow_down`; licence and refresh tokens are kept in OS-protected storage where available, otherwise in an encrypted file tied to the install ID; the token refreshes silently when online and over a day old; a "go online once" prompt appears near expiry; core tests against the mock server.
   - From M3a.24: when a device's clock is wrong by more than 30 days, activation fails. Tell the player that the date is the reason.
-- [ ] **M3a.30** First-engine SDK: activation and update screens, EULA (§8.1, §8.6, design 8.4) — BLOCKED: O5, which engine the first game to ship uses
+- [ ] **M3a.30** Unity SDK: activation and update screens, EULA (§8.1, §8.6, design 8.4)
   - Done when: the activation screen (user code in two groups of four, the address, the instruction line), the EULA screen and the update prompt follow design 8.4 (28 px minimum text, 64 px focus targets, controller navigation, input-device glyphs), and the accepted EULA version goes with the token request: the text is the one at the `eula.url` of the device-codes answer (or the same text built in), and `eula.version` is sent only once the player has pressed accept (M3a.12).
   - From M3a.24: when a device's clock is wrong by more than 30 days, activation fails. Tell the player that the date is the reason.
-- [ ] **M3a.31** First-engine SDK: update check (§8.4 v1 flow, T7, T59) — BLOCKED: O5, which engine the first game to ship uses
+- [ ] **M3a.31** Unity SDK: update check (§8.4 v1 flow, T7, T59)
   - Done when: the SDK verifies the manifest, persists the last accepted `manifest_seq` and rejects a lower one, prompts for a new version (required or optional), and opens the signed URL in the browser, or the library page if the URL has expired; any failure leaves the current version running; core tests for AT-32 and AT-33 behaviour.
-- [ ] **M3a.32** First-engine SDK: telemetry, offline queue and chapters (§8.5, §8.6, T60) — BLOCKED: O5, which engine the first game to ship uses
+- [ ] **M3a.32** Unity SDK: telemetry, offline queue and chapters (§8.5, §8.6, T60)
   - Done when: session start, a heartbeat every `heartbeat_seconds` and session end are sent; an offline queue bounded to 30 days uploads through the batch endpoint on reconnect; `Chapter("ch3")` sends events with UUIDs; core tests against the mock server.
   - From M3a.17: measure how long the game ran with a clock that only runs forward. If the player's clock is set right during play, an interval taken from the wall clock can come out days long, and the server cannot tell; the contract says so.
   - From M3a.19: send the log with exactly the headers the api answers with. `Content-Length` usually comes from the HTTP library.
-- [ ] **M3a.33** First-engine SDK: crash detection and log upload (§8.6) — BLOCKED: O5, which engine the first game to ship uses
+- [ ] **M3a.33** Unity SDK: crash detection and log upload (§8.6)
   - Done when: an unclean shutdown (a session with no end) uploads the previous log on the next launch (Unity `Player.log`, the Unreal game log, or Godot `user://logs/godot.log` plus the Godot 4.5 logger hook) through the presigned URL.
   - From M3a.19: send the log with exactly the headers the api answers with. `Content-Length` usually comes from the HTTP library.
   - From M3a.19: ask the player before the first crash log goes out (Game Licence 9.3).
-- [ ] **M3a.34** First-engine SDK: badge widget (§9.6, §8.6, T38, P15, design 8.4) — BLOCKED: O5, which engine the first game to ship uses
+- [ ] **M3a.34** Unity SDK: badge widget (§9.6, §8.6, T38, P15, design 8.4)
   - Done when: under a creator licence only, the badge follows design 8.4 (sizes S, M, L; opacity floor 80%; "AFFILIATE" tag; F8 hotkey by default), polls sale events every 30 seconds for the optional flash (skipped when the game's reduce-motion or reduce-flashing option is on), and hides through `SetBadgeVisible(false)` for cutscenes.
   - From M3a.20: the settings are read at launch and with each licence refresh, so a change in the dashboard reaches a running game within a day at most. F8 hides the badge at once.
-- [ ] **M3a.35** First-engine SDK: conformance run in the engine (§15 M3a exit) — BLOCKED: O5, and a machine with that engine installed
+- [ ] **M3a.35** Unity SDK: conformance run in the engine (§15 M3a exit) — BLOCKED: a machine with the Unity editor
   - Done when: the sample project passes every `sdks/conformance` scenario against the mock server, and its screens match the design 12.6 reference screenshots.
   - From M3a.24: the sample project must say how it is given the runner's address.
-- [ ] **M3a.36** First-engine SDK: sample project against staging — BLOCKED: O5, a machine with that engine installed, and staging (M0.33)
+- [ ] **M3a.36** Unity SDK: sample project against staging — BLOCKED: a machine with the Unity editor, and staging (M0.33)
   - Done when: the sample activates, checks for updates, reports playtime and shows the badge against staging.
 
 Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the suite); the Mac build or the recorded decision, M3a.26; refund eligibility from server playtime, M3a.21; playtest builds only for verified-channel, full-tier streamers, M3a.10 and M3a.13.
@@ -2501,32 +2501,32 @@ M4 milestone review (2026-12-28): three readers went through the overlay, the ba
 
 ## M3b Other engine SDKs (§15 M3b)
 
-Each block repeats M3a.27 to M3a.36 for one remaining engine, with the same "Done when" checks. A block starts when O5 names the engine and that game nears playtest.
+Each block repeats M3a.27 to M3a.36 for one remaining engine, with the same "Done when" checks. A block starts when O5 names the engine and that game nears playtest. The owners named Unity and Unreal on 2026-12-28, so block A (Unreal) is built now, beside the Unity SDK of M3a. No game is known to use a third engine: block B waits until one does.
 
 ### Second engine
 
-- [ ] **M3b.A1** Second-engine SDK: package, HTTP and config (as M3a.27) — BLOCKED: O5 names the second engine, and that game nears playtest
-- [ ] **M3b.A2** Second-engine SDK: signature checks (as M3a.28) — BLOCKED: O5 names the second engine, and that game nears playtest
-- [ ] **M3b.A3** Second-engine SDK: activation flow and token storage (as M3a.29) — BLOCKED: O5 names the second engine, and that game nears playtest
-- [ ] **M3b.A4** Second-engine SDK: activation and update screens, EULA (as M3a.30) — BLOCKED: O5 names the second engine, and that game nears playtest
-- [ ] **M3b.A5** Second-engine SDK: update check (as M3a.31) — BLOCKED: O5 names the second engine, and that game nears playtest
-- [ ] **M3b.A6** Second-engine SDK: telemetry, offline queue and chapters (as M3a.32) — BLOCKED: O5 names the second engine, and that game nears playtest
-- [ ] **M3b.A7** Second-engine SDK: crash detection and log upload (as M3a.33) — BLOCKED: O5 names the second engine, and that game nears playtest
-- [ ] **M3b.A8** Second-engine SDK: badge widget (as M3a.34) — BLOCKED: O5 names the second engine, and that game nears playtest
-- [ ] **M3b.A9** Second-engine SDK: conformance run in the engine (as M3a.35) — BLOCKED: O5, and a machine with that engine installed
+- [ ] **M3b.A1** Unreal SDK: package, HTTP and config (as M3a.27)
+- [ ] **M3b.A2** Unreal SDK: signature checks (as M3a.28)
+- [ ] **M3b.A3** Unreal SDK: activation flow and token storage (as M3a.29)
+- [ ] **M3b.A4** Unreal SDK: activation and update screens, EULA (as M3a.30)
+- [ ] **M3b.A5** Unreal SDK: update check (as M3a.31)
+- [ ] **M3b.A6** Unreal SDK: telemetry, offline queue and chapters (as M3a.32)
+- [ ] **M3b.A7** Unreal SDK: crash detection and log upload (as M3a.33)
+- [ ] **M3b.A8** Unreal SDK: badge widget (as M3a.34)
+- [ ] **M3b.A9** Unreal SDK: conformance run in the engine (as M3a.35) — BLOCKED: a machine with the Unreal editor
 - [ ] **M3b.A10** Second game passes the integration checklist (§15 M3b exit) — BLOCKED: that game's build with the SDK integrated, and a machine with that engine installed
   - Done when: every step of `docs/sdk-integration-checklist.md` is checked for the game.
 
 ### Third engine
 
-- [ ] **M3b.B1** Third-engine SDK: package, HTTP and config (as M3a.27) — BLOCKED: O5 names the third engine, and that game nears playtest
-- [ ] **M3b.B2** Third-engine SDK: signature checks (as M3a.28) — BLOCKED: O5 names the third engine, and that game nears playtest
-- [ ] **M3b.B3** Third-engine SDK: activation flow and token storage (as M3a.29) — BLOCKED: O5 names the third engine, and that game nears playtest
-- [ ] **M3b.B4** Third-engine SDK: activation and update screens, EULA (as M3a.30) — BLOCKED: O5 names the third engine, and that game nears playtest
-- [ ] **M3b.B5** Third-engine SDK: update check (as M3a.31) — BLOCKED: O5 names the third engine, and that game nears playtest
-- [ ] **M3b.B6** Third-engine SDK: telemetry, offline queue and chapters (as M3a.32) — BLOCKED: O5 names the third engine, and that game nears playtest
-- [ ] **M3b.B7** Third-engine SDK: crash detection and log upload (as M3a.33) — BLOCKED: O5 names the third engine, and that game nears playtest
-- [ ] **M3b.B8** Third-engine SDK: badge widget (as M3a.34) — BLOCKED: O5 names the third engine, and that game nears playtest
+- [ ] **M3b.B1** Third-engine SDK: package, HTTP and config (as M3a.27) — BLOCKED: a game that uses a third engine; the owners have named Unity and Unreal only (O5)
+- [ ] **M3b.B2** Third-engine SDK: signature checks (as M3a.28) — BLOCKED: a game that uses a third engine; the owners have named Unity and Unreal only (O5)
+- [ ] **M3b.B3** Third-engine SDK: activation flow and token storage (as M3a.29) — BLOCKED: a game that uses a third engine; the owners have named Unity and Unreal only (O5)
+- [ ] **M3b.B4** Third-engine SDK: activation and update screens, EULA (as M3a.30) — BLOCKED: a game that uses a third engine; the owners have named Unity and Unreal only (O5)
+- [ ] **M3b.B5** Third-engine SDK: update check (as M3a.31) — BLOCKED: a game that uses a third engine; the owners have named Unity and Unreal only (O5)
+- [ ] **M3b.B6** Third-engine SDK: telemetry, offline queue and chapters (as M3a.32) — BLOCKED: a game that uses a third engine; the owners have named Unity and Unreal only (O5)
+- [ ] **M3b.B7** Third-engine SDK: crash detection and log upload (as M3a.33) — BLOCKED: a game that uses a third engine; the owners have named Unity and Unreal only (O5)
+- [ ] **M3b.B8** Third-engine SDK: badge widget (as M3a.34) — BLOCKED: a game that uses a third engine; the owners have named Unity and Unreal only (O5)
 - [ ] **M3b.B9** Third-engine SDK: conformance run in the engine (as M3a.35) — BLOCKED: O5, and a machine with that engine installed
 - [ ] **M3b.B10** Third game passes the integration checklist (§15 M3b exit) — BLOCKED: that game's build with the SDK integrated, and a machine with that engine installed
   - Done when: every step of `docs/sdk-integration-checklist.md` is checked for the game.
@@ -2585,7 +2585,7 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 - M0.34 Production, manual promote and one-step rollback (also a Cloudflare account with a Turnstile widget in invisible mode for our host names: `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, without which production does not start; elsewhere the notify-me form then says that sign-ups are not open)
 - M0.35 The M0 platform checks of §3.6
 - M0.38 Restore drill on DigitalOcean
-- M3a.36 First-engine sample project against staging (also O5 and a machine with the engine)
+- M3a.36 The Unity sample project against staging (also a machine with the Unity editor)
 - LG.5 Checkout load test on staging (also Stripe test keys)
 
 **Email: a Resend account and the inbound-reply choice (O10)**
@@ -2651,15 +2651,16 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 **Owner decisions**
 - M3a.26 O4: sign builds or not (if yes, an Apple Developer account)
 - LG.9 O4 for every game (if yes, the Apple account and a Windows code-signing certificate)
-- M3a.27 to M3a.35 O5: which engine the first game uses (M3a.35 also needs a machine with that engine)
+- O5, the rest of it: which of the three games uses Unity and which Unreal, and in which version. The two SDKs are built without it
 - P34 (M3a.14): sign download links for the builds bucket itself, not for its CDN hostname? The CDN passes a signed request on to the bucket each time, so it makes these downloads no faster. If so, `BUILDS_AT_CDN` in `packages/config/src/game-api.ts` becomes false
 - M2b.11 O9: releasing referral holds when the recruit never adds bank details. Until then those shares stay Held. The draft of Creator Terms 36.22 already promises their release after three cleared sales from different buyers, so decide it with the lawyer's round
 - M5.1 O11: the payout provider and its sandbox (also gated on volume)
 - M5.2 The big-seller rates and thresholds (also gated on 60 days of data)
 
 **Engines and game builds**
-- M3b.A1 to M3b.A10 The second engine (O5), the game nearing playtest, a machine with the engine and the game's build
-- M3b.B1 to M3b.B10 The third engine (O5), the game nearing playtest, a machine with the engine and the game's build
+- M3a.35, M3b.A9 A machine with the Unity editor and one with the Unreal editor (it can be the same), to run each SDK's sample project through the conformance suite and look at its screens
+- M3b.A10 The second game's build with the SDK in it, and a machine with its engine
+- M3b.B1 to M3b.B10 Only if a game uses a third engine, such as Godot: say so
 - M4.8 From each game's team: the list of its chapter IDs, in order, with titles, and which one is the last (M3a.24)
 - LG.10 Each game's release-ready build, final name and price (O1), IGDB entry and launch date (O2)
 - LG.11 Each game's system requirements and final name (O1)
