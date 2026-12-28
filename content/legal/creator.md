@@ -461,7 +461,7 @@ summary: The agreement between you and us when you promote our games with your c
 **16.9** Your first bank details count once you open the link that we email to you. If you do not open it, they count 7 days after we sent that email. If you open it, your first payout is still on hold for 7 days if one of these is so:
 
 - (a) your email address has changed, we have changed how you sign in, or you came back to an account that you had closed;
-- (b) another Twitch or Google account signed in to your account in the 30 days before.
+- (b) another Twitch or Google account signed in to your account for the first time in the 30 days before.
 
 **16.10** If bank details may not be yours, we hold your payouts until we know. We do the same if our email about your first bank details does not reach you. We ask you about it on your channel. Clause 27.12 sets the times for that review.
 
