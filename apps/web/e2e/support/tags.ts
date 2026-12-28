@@ -10,3 +10,9 @@ export const CHANGES_GAMES = '@changes-games';
  * queue, and the checks of its page empty it before each of theirs, so these run with those above.
  */
 export const NEEDS_QUEUE = '@needs-queue';
+
+/**
+ * The tag of a check that turns something off for everybody, as a founder does with a kill switch. The
+ * others would find it off, so these run with those above.
+ */
+export const TURNS_OFF = '@turns-off';

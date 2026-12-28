@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 import { serverEnvironment } from './e2e/support/server-env';
-import { CHANGES_GAMES, NEEDS_QUEUE } from './e2e/support/tags';
+import { CHANGES_GAMES, NEEDS_QUEUE, TURNS_OFF } from './e2e/support/tags';
 
 /**
  * UI checks (design 12.7) against the dev server, where the `/dev/...` previews exist. The server
@@ -19,7 +19,7 @@ import { CHANGES_GAMES, NEEDS_QUEUE } from './e2e/support/tags';
 // port + 50 to + 55).
 const port = Number(process.env.E2E_PORT ?? 3100);
 const shared = { browserName: 'chromium' } as const;
-const oneAtATime = new RegExp(`${CHANGES_GAMES}|${NEEDS_QUEUE}`);
+const oneAtATime = new RegExp(`${CHANGES_GAMES}|${NEEDS_QUEUE}|${TURNS_OFF}`);
 
 export default defineConfig({
   testDir: './e2e',

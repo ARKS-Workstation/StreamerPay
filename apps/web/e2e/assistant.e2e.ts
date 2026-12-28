@@ -7,6 +7,7 @@ import { askForCode, codeFor, emailField, onOwnNetwork } from './support/email-c
 import { ASKED } from './support/mock-claude';
 import { press } from './support/press';
 import { supportBuyer } from './support/support';
+import { TURNS_OFF } from './support/tags';
 
 /**
  * The AI assistant over the help pages (M2.29, plan 14.1, design 7.3), against a stand-in for
@@ -149,45 +150,51 @@ test('keeps a question that was not taken, on the way to signing in and to the f
   await expect(page.getByRole('textbox')).toHaveValue('And on a Mac?');
 });
 
-test('a founder can pause it, and the form takes its place', async ({ browser }) => {
-  const { page } = await open(browser);
-  await press(offer(page));
-  const flip = (on: boolean) =>
-    withAdmin((sql) =>
-      setSwitch(sql, 'assistant', on, {
-        ...{ founderId: e2eState().founderUserId, reason: 'A check of the switch' },
-      }),
-    );
-  await flip(false);
-  try {
-    // One that was open finds out as it asks.
-    await expect(async () => {
-      await field(page).fill(ASKED.devices);
-      await page.keyboard.press('Enter');
-      await expect(sheet(page).getByRole('alert')).toContainText('A person can.', {
-        timeout: 2_000,
-      });
-    }).toPass({ timeout: 20_000 });
-    await expect(field(page)).toHaveValue(ASKED.devices);
-    await expect(sheet(page).getByRole('link', { name: 'Write to a person' }).last()).toBeVisible();
-    // The pages read the switch every few seconds, each on its own.
+test(
+  'a founder can pause it, and the form takes its place',
+  { tag: TURNS_OFF },
+  async ({ browser }) => {
+    const { page } = await open(browser);
+    await press(offer(page));
+    const flip = (on: boolean) =>
+      withAdmin((sql) =>
+        setSwitch(sql, 'assistant', on, {
+          ...{ founderId: e2eState().founderUserId, reason: 'A check of the switch' },
+        }),
+      );
+    await flip(false);
+    try {
+      // One that was open finds out as it asks.
+      await expect(async () => {
+        await field(page).fill(ASKED.devices);
+        await page.keyboard.press('Enter');
+        await expect(sheet(page).getByRole('alert')).toContainText('A person can.', {
+          timeout: 2_000,
+        });
+      }).toPass({ timeout: 20_000 });
+      await expect(field(page)).toHaveValue(ASKED.devices);
+      await expect(
+        sheet(page).getByRole('link', { name: 'Write to a person' }).last(),
+      ).toBeVisible();
+      // The pages read the switch every few seconds, each on its own.
+      await expect(async () => {
+        await page.goto('/help/devices');
+        await expect(offer(page)).toHaveCount(0, { timeout: 1_000 });
+        await page.goto('/help/ask');
+        await expect(page).toHaveURL(/\/help\/contact$/, { timeout: 1_000 });
+      }).toPass({ timeout: 30_000 });
+      await page.goto('/help/devices');
+      await expect(page.getByRole('main').getByRole('link', { name: 'Write to us' })).toBeVisible();
+    } finally {
+      await flip(true);
+    }
     await expect(async () => {
       await page.goto('/help/devices');
-      await expect(offer(page)).toHaveCount(0, { timeout: 1_000 });
-      await page.goto('/help/ask');
-      await expect(page).toHaveURL(/\/help\/contact$/, { timeout: 1_000 });
-    }).toPass({ timeout: 30_000 });
-    await page.goto('/help/devices');
-    await expect(page.getByRole('main').getByRole('link', { name: 'Write to us' })).toBeVisible();
-  } finally {
-    await flip(true);
-  }
-  await expect(async () => {
-    await page.goto('/help/devices');
-    await expect(offer(page)).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 20_000 });
-  await page.context().close();
-});
+      await expect(offer(page)).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 20_000 });
+    await page.context().close();
+  },
+);
 
 test('without a script its button opens the form', async ({ browser }) => {
   people += 1;
