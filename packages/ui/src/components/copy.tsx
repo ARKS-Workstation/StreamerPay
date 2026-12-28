@@ -1,7 +1,7 @@
 'use client';
 
 import { Check, Copy, Eye, EyeOff } from 'lucide-react';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 
 import { hold } from '../../tokens';
 import { Button } from './button';
@@ -23,6 +23,34 @@ function useCopied(): [boolean, (text: string | Promise<string | null>) => Promi
     timer.current = setTimeout(() => setCopied(false), hold.copied);
   };
   return [copied, copy];
+}
+
+/**
+ * What a copy button says: its words with the copy icon, then "Copied" with a check that snaps in
+ * (design 6.2). Both have one place, as wide as the wider of them, so the button keeps its width and
+ * nothing beside it moves (6.3). `centred`: words so short that the room beside them would show.
+ */
+function CopyWords({
+  copied,
+  centred = false,
+  children,
+}: {
+  copied: boolean;
+  centred?: boolean;
+  children: string;
+}) {
+  return (
+    <span className={styles.swap} data-copied={copied} {...(centred ? { 'data-centred': '' } : {})}>
+      <span>
+        <Icon icon={Copy} />
+        {children}
+      </span>
+      <span>
+        <Icon icon={Check} {...(copied ? { className: 'sp-check-in' } : {})} />
+        Copied
+      </span>
+    </span>
+  );
 }
 
 /** How long the chip's border stays accent once a new code is in (design 6.2, "Code reveal"). */
@@ -136,16 +164,8 @@ export function CopyButton({
   const [copied, copy] = useCopied();
   return (
     <>
-      <Button
-        variant={variant}
-        icon={copied ? Check : Copy}
-        onClick={() => void copy(value)}
-        aria-describedby={describedBy}
-      >
-        <span className={styles.swap} data-copied={copied}>
-          <span>{children}</span>
-          <span>Copied</span>
-        </span>
+      <Button variant={variant} onClick={() => void copy(value)} aria-describedby={describedBy}>
+        <CopyWords copied={copied}>{children}</CopyWords>
       </Button>
       <span className="sp-visually-hidden" role="status">
         {copied ? 'Copied' : ''}
@@ -166,17 +186,17 @@ function CopyAction({
 }) {
   const key = useShortcutKey(shortcut);
   const [copied, copy] = useCopied();
-  const shown = copied ? 'Copied' : 'Copy';
   return (
     <>
       <Button
         variant="secondary"
-        icon={copied ? Check : Copy}
         onClick={() => void copy(value)}
-        aria-label={`${shown} ${label}`}
+        aria-label={`${copied ? 'Copied' : 'Copy'} ${label}`}
         aria-keyshortcuts={key}
       >
-        {shown}
+        <CopyWords copied={copied} centred>
+          Copy
+        </CopyWords>
       </Button>
       <span className="sp-visually-hidden" role="status">
         {copied ? `Copied ${label}` : ''}
@@ -221,6 +241,48 @@ export function splitForTruncation(value: string): [string, string] {
 /** A link as it is read: `https://` says nothing to a person, and takes room the code needs. */
 const withoutScheme = (value: string): string => value.replace(/^https?:\/\//, '');
 
+/** The value in its box: one line, cut in the middle, and `spoken` for assistive tech. */
+function FieldValue({ label, shown, spoken }: { label: string; shown: string; spoken: string }) {
+  const [start, end] = splitForTruncation(withoutScheme(shown));
+  return (
+    <span className={`t-mono ${styles.text}`} role="group" aria-label={label}>
+      <span className={styles.value} aria-hidden="true">
+        <span className={styles.start}>{start}</span>
+        <span className={styles.end}>
+          <bdi>{end}</bdi>
+        </span>
+      </span>
+      <span className="sp-visually-hidden">{spoken}</span>
+    </span>
+  );
+}
+
+/**
+ * "Reveal", then "Hide". In streamer-safe mode it does nothing (design 8.1), and says why on a line
+ * of its own under the whole field, whose row stays in line.
+ */
+function Reveal({ masked, onPress }: { masked: boolean; onPress: () => void }) {
+  const safe = useStreamerSafe();
+  const why = useId();
+  return (
+    <>
+      <Button
+        variant="secondary"
+        icon={masked ? Eye : EyeOff}
+        onClick={() => (safe.on ? undefined : onPress())}
+        {...(safe.on ? { 'aria-disabled': true, 'aria-describedby': why } : {})}
+      >
+        {masked ? 'Reveal' : 'Hide'}
+      </Button>
+      {safe.on ? (
+        <span id={why} className={`t-body-sm ${styles.why}`}>
+          Hidden while streamer-safe is on.
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * A read-only value with a Copy button (design 7.2), in `mono`, cut in the middle so the domain
  * and the code stay visible; what is copied is the whole of it. A secret (the overlay URL) is
@@ -244,28 +306,13 @@ export function CopyField({
   const [revealed, setRevealed] = useState(false);
   const masked = secret && (!revealed || safe.on);
   const shown = masked ? maskSecret(value) : value;
-  const [start, end] = splitForTruncation(withoutScheme(shown));
   return (
-    <div className={styles.field} data-copy-field={masked ? 'masked' : 'shown'}>
-      <span className={`t-mono ${styles.text}`} role="group" aria-label={label}>
-        <span className={styles.value} aria-hidden="true">
-          <span className={styles.start}>{start}</span>
-          <span className={styles.end}>
-            <bdi>{end}</bdi>
-          </span>
-        </span>
-        <span className="sp-visually-hidden">{masked ? `${label}, hidden` : shown}</span>
-      </span>
-      {secret ? (
-        <Button
-          variant="secondary"
-          icon={masked ? Eye : EyeOff}
-          onClick={() => setRevealed((r) => !r)}
-          {...(safe.on ? { disabledReason: 'Hidden while streamer-safe is on.' } : {})}
-        >
-          {masked ? 'Reveal' : 'Hide'}
-        </Button>
-      ) : null}
+    <div
+      className={secret ? `${styles.field} ${styles.secret}` : styles.field}
+      data-copy-field={masked ? 'masked' : 'shown'}
+    >
+      <FieldValue label={label} shown={shown} spoken={masked ? `${label}, hidden` : shown} />
+      {secret ? <Reveal masked={masked} onPress={() => setRevealed((r) => !r)} /> : null}
       <CopyAction label={label} value={value} {...(shortcut ? { shortcut } : {})} />
     </div>
   );
@@ -301,36 +348,30 @@ export function SecretField({
     await take(read());
     setAsking(false);
   };
-  const [front, end] = splitForTruncation(withoutScheme(revealed ?? maskSecret(start)));
-  const shown = copied ? 'Copied' : 'Copy';
   return (
-    <div className={styles.field} data-copy-field={masked ? 'masked' : 'shown'}>
-      <span className={`t-mono ${styles.text}`} role="group" aria-label={label}>
-        <span className={styles.value} aria-hidden="true">
-          <span className={styles.start}>{front}</span>
-          <span className={styles.end}>
-            <bdi>{end}</bdi>
-          </span>
-        </span>
-        <span className="sp-visually-hidden">{revealed ?? `${label}, hidden`}</span>
-      </span>
-      <Button
-        variant="secondary"
-        icon={masked ? Eye : EyeOff}
-        onClick={() =>
+    <div
+      className={`${styles.field} ${styles.secret}`}
+      data-copy-field={masked ? 'masked' : 'shown'}
+    >
+      <FieldValue
+        label={label}
+        shown={revealed ?? maskSecret(start)}
+        spoken={revealed ?? `${label}, hidden`}
+      />
+      <Reveal
+        masked={masked}
+        onPress={() =>
           masked ? void ask(async (secret) => setRevealed(await secret)) : setRevealed(null)
         }
-        {...(safe.on ? { disabledReason: 'Hidden while streamer-safe is on.' } : {})}
-      >
-        {masked ? 'Reveal' : 'Hide'}
-      </Button>
+      />
       <Button
         variant="secondary"
-        icon={copied ? Check : Copy}
         onClick={() => void ask(copy)}
-        aria-label={`${shown} ${label}`}
+        aria-label={`${copied ? 'Copied' : 'Copy'} ${label}`}
       >
-        {shown}
+        <CopyWords copied={copied} centred>
+          Copy
+        </CopyWords>
       </Button>
       <span className="sp-visually-hidden" role="status">
         {copied ? `Copied ${label}` : ''}

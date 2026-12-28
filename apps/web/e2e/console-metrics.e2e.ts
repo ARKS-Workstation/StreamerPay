@@ -60,6 +60,8 @@ test('shows who engaged by week and who posted by month, with open windows as op
       'sold again within 60 days: ',
     );
 
+    // Compact, as all of the console's tables (design 7.2).
+    expect((await weeks.getByRole('row').nth(1).boundingBox())?.height).toBe(32);
     // Row by row with the keyboard, also when the table is wider than a phone.
     await weeks.getByRole('row').nth(1).focus();
     await page.keyboard.press('j');

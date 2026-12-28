@@ -29,6 +29,7 @@
 .note {
   margin: 0;
   color: var(--sp-text-2);
+  text-wrap: pretty;
 }
 
 .box {

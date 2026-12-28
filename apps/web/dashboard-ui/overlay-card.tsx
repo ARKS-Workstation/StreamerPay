@@ -21,7 +21,7 @@ import {
 } from '@sp/ui/components';
 import { BellRing, RefreshCw, RotateCcw } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState, useTransition } from 'react';
+import { useId, useState, useTransition } from 'react';
 
 import styles from './live-tools.module.css';
 import { askOverlayUrl, pressOverlay, saveOverlay } from './save-setting';
@@ -85,6 +85,7 @@ export function OverlayCard({
 }) {
   const router = useRouter();
   const toast = useToast();
+  const why = useId();
   const [places, choosePlaces] = useSetting(savedPlaces, saveOverlay);
   const [counter, chooseCounter] = useSetting(savedCounter, (next) =>
     saveOverlay({ counter: next }),
@@ -160,14 +161,19 @@ export function OverlayCard({
           <Button
             icon={BellRing}
             loading={busy === 'test'}
-            onClick={() => void press('test')}
-            {...(paused ? { disabledReason: paused } : {})}
+            onClick={() => (paused ? undefined : void press('test'))}
+            {...(paused ? { 'aria-disabled': true, 'aria-describedby': why } : {})}
           >
             Send test alert
           </Button>
           <Button variant="ghost" icon={RefreshCw} onClick={() => setAsking(true)}>
             Regenerate URL
           </Button>
+          {paused ? (
+            <p id={why} className={`t-body-sm ${styles.quiet} ${styles.why}`}>
+              {paused}
+            </p>
+          ) : null}
         </div>
       </div>
       <div className={styles.split}>
@@ -176,6 +182,7 @@ export function OverlayCard({
             <SegmentedControl<'alert' | 'counter'>
               label="Move"
               showLabel
+              labelSize="label"
               name="overlay-part"
               options={[
                 { value: 'alert', label: 'Alert' },

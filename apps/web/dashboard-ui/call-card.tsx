@@ -1,6 +1,6 @@
 'use client';
 
-import { ButtonLink, IconButton } from '@sp/ui/components';
+import { ButtonLink, Icon, IconButton } from '@sp/ui/components';
 import { PhoneCall, X } from 'lucide-react';
 import { useState } from 'react';
 
@@ -26,7 +26,7 @@ export function CallCard({ url }: { url: string }) {
       data-call-card=""
     >
       <span className={styles.tile} aria-hidden="true">
-        <PhoneCall size={20} />
+        <Icon icon={PhoneCall} />
       </span>
       <div className={styles.cardText}>
         <h2 id="call" className="t-h4">

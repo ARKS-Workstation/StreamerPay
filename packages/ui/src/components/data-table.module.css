@@ -35,6 +35,12 @@
   border-spacing: 0;
 }
 
+/* A row is as tall as design 7.2 says, its line and the space in it included. */
+.table th,
+.table td {
+  box-sizing: border-box;
+}
+
 .table th {
   position: sticky;
   top: 0;
@@ -120,7 +126,7 @@
 
 /* A selected row: a 2px accent bar on its left (7.2). */
 .row[aria-selected='true'] td:first-child {
-  box-shadow: inset 2px 0 0 var(--sp-accent);
+  box-shadow: inset 2px 0 0 var(--sp-accent-edge);
 }
 
 /* Forced colours drop shadows. */

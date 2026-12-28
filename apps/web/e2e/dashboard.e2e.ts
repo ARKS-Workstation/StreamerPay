@@ -196,7 +196,7 @@ test('the chat-bot lines have each bot ask us, and show what it will answer (pla
   await lines.getByRole('tab', { name: 'Nightbot' }).focus();
   await page.keyboard.press('ArrowRight');
   await expect(lines.getByRole('tab', { name: 'StreamElements' })).toBeFocused();
-  await expect(lines.getByText('don’t count towards unlocking your invites')).toBeVisible();
+  await expect(lines.getByText('don’t count toward unlocking your invites')).toBeVisible();
   for (const command of ['code', 'game', 'earn']) {
     expect(await copy(`StreamElements line for !${command}`)).toBe(
       `!command add !${command} \${customapi.${ORIGIN}/chat/${code}/${command}}`,

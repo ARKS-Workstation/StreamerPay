@@ -28,7 +28,7 @@ export function LiveNow({
       <ul className={styles.sellers}>
         {sellers.map(({ handle, name, platform, url, hasPicture }) => (
           <li key={handle}>
-            <a href={url} className={styles.seller}>
+            <a href={url} className={`${styles.seller} sp-lift`}>
               <Avatar
                 name={name}
                 size={48}

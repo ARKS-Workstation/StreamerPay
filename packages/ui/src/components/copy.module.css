@@ -59,13 +59,20 @@
   grid-area: 1 / 1;
 }
 
-/* Both labels share one place, so the button keeps its width when they swap. */
+/* Its words and "Copied" share one place, so the button keeps its width when they swap. */
 .swap {
   display: grid;
 }
 
 .swap > * {
+  display: flex;
   grid-area: 1 / 1;
+  gap: var(--sp-space-8);
+  align-items: center;
+}
+
+.swap[data-centred] > * {
+  justify-content: center;
 }
 
 .swap[data-copied='false'] > :last-child,
@@ -158,6 +165,26 @@
 
 .end > bdi {
   direction: ltr;
+}
+
+/*
+ * A secret has two buttons. On a phone they stand under it, where they leave it no room to show what
+ * may be seen of it. Why it stays hidden is a line under all of them.
+ */
+.secret {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 767.98px) {
+  .secret > .text {
+    flex-basis: 100%;
+  }
+}
+
+.why {
+  flex-basis: 100%;
+  order: 1;
+  color: var(--sp-text-2);
 }
 
 /* On touch as tall as the Copy button beside them (design 5.2). */

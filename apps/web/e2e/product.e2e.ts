@@ -65,6 +65,16 @@ test('copies the code with one button and shows Copied', async ({ browser }) => 
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
     'streamerpay.example/o#k3y5ecr3tt0k3nf0rd3m0',
   );
+
+  // Beside a link the check snaps in, and neither the button nor the link moves (6.2, 6.3).
+  const field = panel(page).locator('[data-copy-field="shown"]').first();
+  const boxes = () =>
+    Promise.all([field.getByRole('group').boundingBox(), field.locator('button').boundingBox()]);
+  const before = await boxes();
+  await field.getByRole('button', { name: 'Copy Link for Horror' }).click();
+  await expect(field.getByRole('button', { name: 'Copied Link for Horror' })).toBeVisible();
+  await expect(field.locator('.sp-check-in')).toHaveCSS('animation-name', 'sp-check-in');
+  await expect.poll(boxes).toEqual(before);
   await context.close();
 });
 
@@ -96,6 +106,7 @@ test('navigates the table with j, k, Enter and x, with a sticky header and sorti
   await page.goto('/dev/design');
   const table = page.locator('[data-sales-table="dark"]');
   const rows = table.locator('tbody tr');
+  expect((await rows.first().boundingBox())?.height).toBe(40);
   await rows.first().focus();
   await page.keyboard.press('j');
   await expect(rows.nth(1)).toBeFocused();

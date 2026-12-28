@@ -112,6 +112,17 @@ test('shows toasts for the hold time, pauses while pointed at, keeps errors and 
   await page.locator('[data-toast-trigger="success"]').click();
   await expect(toasts).toHaveCount(1);
   await expect(toasts.first()).toHaveText(/Link made\./);
+  // Its icon, its title and its button stand in one line.
+  const middles = await toasts
+    .first()
+    .locator('svg, .t-h4, button')
+    .evaluateAll((parts) =>
+      parts.map((part) => {
+        const { top, height } = part.getBoundingClientRect();
+        return Math.round(top + height / 2);
+      }),
+    );
+  expect(new Set(middles).size).toBe(1);
   // Pointed at, the timer stops.
   await toasts.first().hover();
   await page.clock.runFor(8000);

@@ -1,7 +1,7 @@
 'use client';
 
 import type { TextKit } from '@sp/domain';
-import { ButtonLink, CopyBlock, CopyField } from '@sp/ui/components';
+import { ButtonLink, CopyBlock } from '@sp/ui/components';
 import { Download } from 'lucide-react';
 import type { ReactNode } from 'react';
 
@@ -46,7 +46,7 @@ function Picture({
         <span className={`t-body-sm ${styles.quiet}`}>{note}</span>
       </span>
       <div className={styles.kitPicture}>
-        <picture className="sp-contents">
+        <picture className={styles.kitFrame}>
           <img src={path} alt={alt} width={width} height={height} loading="lazy" decoding="async" />
         </picture>
         <ButtonLink href={path} download={file} icon={Download}>
@@ -87,12 +87,19 @@ export function TextKitParts({
       <Picture
         part="panel"
         name="Twitch panel"
-        note="Add a panel on your channel’s About page: this picture, the link it opens, and the text under it."
+        note="On your channel’s About page, turn on “Edit panels” and add one with this picture."
         alt={`Panel for ${game} with code ${code}. ${kit.disclosure}`}
         picture={pictures.panel}
       >
-        <CopyField label={`Link for the ${game} panel`} value={kit.panelLink} />
-        <CopyBlock label={`Text for the ${game} panel`} value={kit.panel} />
+        {/* Named as Twitch names the fields of a panel. */}
+        <div className={styles.kitField}>
+          <span className="t-label">Image links to</span>
+          <CopyBlock label={`Link for the ${game} panel`} value={kit.panelLink} />
+        </div>
+        <div className={styles.kitField}>
+          <span className="t-label">Description</span>
+          <CopyBlock label={`Text for the ${game} panel`} value={kit.panel} />
+        </div>
       </Picture>
       <Picture
         part="card"

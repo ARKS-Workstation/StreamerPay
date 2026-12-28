@@ -33,12 +33,15 @@ const SIZES = [
 /** From the least that keeps the words readable over any game (design 2.4) to a solid panel. */
 const OPACITIES = ['80', '85', '90', '95', '100'].map((value) => ({ value, label: `${value}%` }));
 
+/** A code longer than this needs more room up close. */
+const LONG_CODE = 12;
+
 /** How long the border stays lit when somebody buys (design 6.2). */
 const FLASH_MS = 600;
 
 /**
  * The badge in the corner of the games that a streamer plays with their free copy (plan 9.6, P15;
- * design 7.2, 8.4), drawn as it will look. Everything is saved as it is changed.
+ * design 7.2, 8.4), drawn where it will stand and up close. Everything is saved as it is changed.
  */
 export function BadgeCard({
   code,
@@ -72,21 +75,22 @@ export function BadgeCard({
     if (on) timer.current = setTimeout(() => setLit(false), FLASH_MS);
   };
 
-  const badge = enabled ? (
+  const badge = (part: 'badge' | 'close-up') => (
     <span
       className={styles.badge}
-      data-part="badge"
+      data-part={part}
       data-size={size}
       data-opacity={opacity}
       data-lit={lit ? '' : undefined}
     >
       <span className={styles.pixel} />
-      <span className={styles.word}>{words.label}</span>
+      <span>{words.label}</span>
       <span className={styles.badgeCode}>{code}</span>
-      <span className={styles.word}>{words.site}</span>
+      <span>{words.site}</span>
       <span className={styles.tag}>{words.tag}</span>
     </span>
-  ) : null;
+  );
+  const placed = enabled ? badge('badge') : null;
 
   return (
     <div className={styles.tool} data-badge-card="">
@@ -98,14 +102,16 @@ export function BadgeCard({
             targets={CORNERS}
             value={corner}
             onChange={chooseCorner}
-            part={badge}
-            rest={badge}
+            part={placed}
+            rest={placed}
           />
           <div className={styles.choice}>
             <p className={`t-body-sm ${styles.quiet}`}>
-              {corner === null
-                ? 'Each game picks the corner where its own screen has room. Pick one to have it there in every game.'
-                : 'It stands there in every game.'}
+              {!enabled
+                ? 'No game shows it while it’s off.'
+                : corner === null
+                  ? 'Each game picks the corner where its own screen has room. Pick one to have it there in every game.'
+                  : 'It stands there in every game.'}
             </p>
             {corner === null ? null : (
               <Button size="sm" onClick={() => chooseCorner(null)}>
@@ -113,11 +119,25 @@ export function BadgeCard({
               </Button>
             )}
           </div>
+          {enabled ? (
+            <div className={styles.choice} aria-hidden="true">
+              <span className="t-label">Up close</span>
+              <div
+                className={styles.closeUp}
+                data-theme="dark"
+                data-long={code.length > LONG_CODE ? '' : undefined}
+              >
+                {badge('close-up')}
+              </div>
+            </div>
+          ) : null}
         </div>
         <div className={styles.choices}>
           <SegmentedControl<BadgeSettings['size']>
             label="Size"
             showLabel
+            labelSize="label"
+            fill
             name="badge-size"
             options={SIZES}
             value={size}
@@ -126,6 +146,8 @@ export function BadgeCard({
           <SegmentedControl<string>
             label="Background"
             showLabel
+            labelSize="label"
+            fill
             name="badge-opacity"
             options={OPACITIES}
             value={String(opacity)}

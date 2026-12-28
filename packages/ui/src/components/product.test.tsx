@@ -294,9 +294,14 @@ describe('CopyField (design 7.2, 8.1)', () => {
       'streamerpay.example/games/horror?code=MAYA',
       link,
     ]);
-    await user.click(screen.getByRole('button', { name: 'Copy Link for Horror' }));
+    const button = screen.getByRole('button', { name: 'Copy Link for Horror' });
+    // Room for both words from the start, so that nothing moves when they swap (design 6.3).
+    expect(button.textContent).toBe('CopyCopied');
+    expect(button.querySelector('.sp-check-in')).toBeNull();
+    await user.click(button);
     expect(await clipboardText()).toBe(link);
     expect(screen.getByRole('status').textContent).toBe('Copied Link for Horror');
+    expect(button.querySelector('.sp-check-in')).not.toBeNull();
   });
 
   it('keeps a secret out of the DOM until Reveal, and copies it all the same', async () => {
@@ -318,7 +323,10 @@ describe('CopyField (design 7.2, 8.1)', () => {
         <CopyField label="Overlay URL" value={secret} secret />
       </StreamerSafeProvider>,
     );
-    const reveal = screen.getByRole('button', { name: 'Reveal' });
+    const reveal = screen.getByRole('button', {
+      name: 'Reveal',
+      description: 'Hidden while streamer-safe is on.',
+    });
     expect(reveal.getAttribute('aria-disabled')).toBe('true');
     await user.click(reveal);
     expect(container.innerHTML).not.toContain('k3y5ecr3tt0k3n');
@@ -364,7 +372,10 @@ describe('SecretField (design 7.2, 8.1)', () => {
     expect(container.textContent).toContain('k3y5ecr3tt0k3n');
     rerender(<StreamerSafeProvider initial>{field}</StreamerSafeProvider>);
     expect(container.innerHTML).not.toContain('k3y5ecr3tt0k3n');
-    const reveal = screen.getByRole('button', { name: 'Reveal' });
+    const reveal = screen.getByRole('button', {
+      name: 'Reveal',
+      description: 'Hidden while streamer-safe is on.',
+    });
     expect(reveal.getAttribute('aria-disabled')).toBe('true');
     await user.click(reveal);
     expect(container.innerHTML).not.toContain('k3y5ecr3tt0k3n');

@@ -20,7 +20,7 @@ export function RecapFigures({ recap, small = false }: { recap: RecapView; small
         <dt className={`t-body-sm ${styles.quiet}`}>{small ? 'Sales in its recap' : 'Sales'}</dt>
         <dd>
           <span className={small ? 't-mono' : 't-mono-lg'}>{sales.toLocaleString('en-US')}</span>
-          {recap.average ? average(recap.average.sales) : null}
+          {recap.average ? average(<span className="t-mono-sm">{recap.average.sales}</span>) : null}
         </dd>
       </div>
       <div>
@@ -39,7 +39,14 @@ export function RecapFigures({ recap, small = false }: { recap: RecapView; small
  * it sold beside their average, and how far that is to a payout. The text for a link that is missing
  * has a card of its own right above it.
  */
-export function RecapCard({ recap, payoutLine }: { recap: RecapView; payoutLine: string }) {
+export function RecapCard({
+  recap,
+  payoutLine,
+}: {
+  recap: RecapView;
+  /** How far it is to a payout. Null when there is nothing to say of it. */
+  payoutLine: string | null;
+}) {
   const { heading, text } = recap;
   return (
     <section
@@ -56,9 +63,11 @@ export function RecapCard({ recap, payoutLine }: { recap: RecapView; payoutLine:
           {note}
         </p>
       ))}
-      <p className={`t-body ${recaps.payout}`} data-recap-payout="">
-        {payoutLine}
-      </p>
+      {payoutLine === null ? null : (
+        <p className={`t-body ${recaps.payout}`} data-recap-payout="">
+          {payoutLine}
+        </p>
+      )}
     </section>
   );
 }

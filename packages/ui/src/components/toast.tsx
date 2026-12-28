@@ -105,7 +105,7 @@ export function ToastProvider({
             >
               <Icon icon={ICON[tone]} size={20} className={styles.icon} />
               <div className={styles.text}>
-                <RadixToast.Title className={`t-label ${styles.title}`}>
+                <RadixToast.Title className={`t-h4 ${styles.title}`}>
                   {toast.title}
                 </RadixToast.Title>
                 {toast.body ? (

@@ -110,10 +110,10 @@ describe('the list', () => {
   /** What it says, tag by tag, without the copy button's other label. */
   const said = (html: string) =>
     html
-      .replaceAll('<span>Copied</span>', '')
       .replace(/<[^>]+>/g, '\n')
       .split(/\n+/)
-      .filter((line) => line.trim() !== '');
+      // "Copied" has its place in the button from the start, and is hidden until then.
+      .filter((line) => line.trim() !== '' && line !== 'Copied');
 
   it('says of each what it was, when, and how its link is', () => {
     expect(said(render(VIDEO))).toEqual([

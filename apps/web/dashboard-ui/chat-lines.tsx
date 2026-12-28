@@ -14,7 +14,7 @@ const BOTS: readonly { bot: ChatBot; before: string }[] = [
     bot: 'streamelements',
     // Creator Terms 36.3: only Nightbot tells us which channel asks.
     before:
-      'Before you paste: make StreamElements a moderator in your channel. Its commands don’t count towards unlocking your invites, because it doesn’t tell us which channel they come from.',
+      'Before you paste: make StreamElements a moderator in your channel. Its commands don’t count toward unlocking your invites, because it doesn’t tell us which channel they come from.',
   },
 ];
 
@@ -57,7 +57,7 @@ export function ChatLines({
                 {COMMANDS.map(({ command, note }) => (
                   <li key={command} className={styles.kitPart} data-chat-line={command}>
                     <span className={styles.heading}>
-                      <span className="t-label">!{command}</span>
+                      <span className="t-mono-sm">!{command}</span>
                       <span className={`t-body-sm ${styles.quiet}`}>{note}</span>
                     </span>
                     <div className={styles.chatLine}>

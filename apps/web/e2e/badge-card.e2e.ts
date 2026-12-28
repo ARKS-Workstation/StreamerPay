@@ -56,6 +56,7 @@ test('shows the badge as it will be, and saves each change', async ({ browser })
 
   await card.getByRole('switch', { name: 'Show the badge' }).click();
   await expect(badge).toHaveCount(0);
+  await expect(card).toContainText('No game shows it while it’s off.');
   await expect.poll(() => saved(creator)).toMatchObject({ enabled: false });
   await page.context().close();
 });
@@ -95,4 +96,22 @@ test('shows once what a sale does when they switch that on, and not with less mo
     else await expect.poll(seen).toEqual([true, false]);
     await page.context().close();
   }
+});
+
+test('has each choice on one line, as wide as the other, on any screen', async ({ browser }) => {
+  const { page, card } = await open(browser);
+  for (const width of [320, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const widths = [];
+    for (const name of ['Size', 'Background']) {
+      const options = card.getByRole('group', { name });
+      const lines = await options
+        .locator('label')
+        .evaluateAll((all) => all.map((option) => option.getBoundingClientRect().top));
+      expect(new Set(lines).size, `${name} at ${width}px`).toBe(1);
+      widths.push((await options.boundingBox())?.width);
+    }
+    expect(widths[0], `${width}px`).toBe(widths[1]);
+  }
+  await page.context().close();
 });

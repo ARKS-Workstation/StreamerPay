@@ -1,8 +1,14 @@
 /* The metrics page (design 7.2 Metrics): tiles over cohort tables. Tokens only (2.5). */
 
+/* Lines of 72 characters at most (4.3). The tables have the whole width. */
+.page p {
+  max-width: 680px;
+}
+
+/* One tile or two, each as wide as any other on the page. */
 .tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: var(--sp-space-12);
   padding: 0;
   margin: 0;

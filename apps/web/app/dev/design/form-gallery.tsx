@@ -175,6 +175,19 @@ export function FormGallery({ theme }: { theme: string }) {
           { value: 'all', label: 'All time' },
         ]}
       />
+      <SegmentedControl
+        label={`Size (${theme})`}
+        showLabel
+        labelSize="label"
+        fill
+        name={id('size')}
+        defaultValue="M"
+        options={[
+          { value: 'S', label: 'Small' },
+          { value: 'M', label: 'Medium' },
+          { value: 'L', label: 'Large' },
+        ]}
+      />
     </div>
   );
 }

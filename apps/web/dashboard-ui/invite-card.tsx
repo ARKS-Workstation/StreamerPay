@@ -1,6 +1,6 @@
 import type { InviteTexts } from '@sp/domain';
 import { invitePitch } from '@sp/emails';
-import { CopyButton, CopyField } from '@sp/ui/components';
+import { CopyButton, CopyField, Icon } from '@sp/ui/components';
 import { Lock, UserPlus } from 'lucide-react';
 
 import type { InvitedView } from '../lib/money';
@@ -19,7 +19,6 @@ export function InviteCard({
   invite: Pick<InviteTexts, 'link' | 'message'> | null;
   invited: InvitedView | null;
 }) {
-  const Glyph = invite ? UserPlus : Lock;
   return (
     <section
       className={styles.card}
@@ -27,7 +26,7 @@ export function InviteCard({
       data-invite-card={invite ? 'unlocked' : 'locked'}
     >
       <span className={styles.tile} aria-hidden="true">
-        <Glyph size={20} />
+        <Icon icon={invite ? UserPlus : Lock} />
       </span>
       <div className={styles.cardText}>
         <h2 id="invite-title" className="t-h4">

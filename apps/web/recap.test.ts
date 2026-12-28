@@ -15,7 +15,7 @@ import { RecapCard } from './dashboard-ui/recap-card';
 import { contentRow, type RowsOf } from './lib/content';
 import type { webSql } from './lib/db';
 import { creatorMoney, payoutBarView, type MoneyReader } from './lib/money';
-import { recapView } from './lib/recap';
+import { recapPayoutLine, recapView } from './lib/recap';
 
 /** The recap of a stream or a video on the dashboard (plan 9.10, design 7.2), without a browser. */
 
@@ -55,7 +55,7 @@ describe('the recap card', () => {
   it('says what the last stream sold, beside their average, and how far that is to a payout', () => {
     expect(said(card())).toEqual([
       'Last stream: Night one, lights off',
-      ...['Sales', '3', 'your average: 1.4'],
+      ...['Sales', '3', 'your average: ', '1.4'],
       ...['Pending', '$22.86', 'your average: ', '$10.67'],
       '3 more Night Shift sales to your first payout',
     ]);
@@ -84,6 +84,14 @@ describe('the recap card', () => {
     ]);
   });
 
+  it('has no word of a payout before the first sale of all', () => {
+    const none = { recap: recapView({ ...RECAP, ...NONE }, OPEN), payoutLine: null };
+    expect(said(markup(createElement(RecapCard, none)))).toEqual([
+      'Last stream: Night one, lights off',
+      'No sales from this one yet. Sales can arrive for days after a stream.',
+    ]);
+  });
+
   it('says when not all of it is pending, and what came later', () => {
     const lines = said(card({ pendingCents: 762n, heldCents: 762n, later: 2 }));
     expect(lines).toContain('Your share');
@@ -109,7 +117,7 @@ describe('the recap card', () => {
       expect(html).not.toMatch(/\$\d|22\.86|2286|10\.67|1067/);
       expect(said(html).filter((line) => line === MONEY_MASK)).toHaveLength(2);
       // The counts stay (design 8.1).
-      expect(said(html)).toEqual(expect.arrayContaining(['3', 'your average: 1.4']));
+      expect(said(html)).toEqual(expect.arrayContaining(['3', 'your average: ', '1.4']));
     }
   });
 });
@@ -130,7 +138,7 @@ describe('the recap on the row of its stream', () => {
 
   it('has the figures of the card, once there is a sale in them', () => {
     expect(row({}).join(' ')).toContain(
-      'Sales in its recap 3 your average: 1.4 Pending $22.86 your average:  $10.67',
+      'Sales in its recap 3 your average:  1.4 Pending $22.86 your average:  $10.67',
     );
     expect(row(NONE).join(' ')).not.toContain('average');
     expect(row({}, SAFE).join(' ')).not.toMatch(/22\.86|10\.67/);
@@ -190,6 +198,9 @@ describe('the recap against the books', () => {
     expect(pending).toBe(balances.pendingCents);
     const view = recapView(recap ?? RECAP, OPEN);
     const bar = payoutBarView({ balances, ...rest }, OPEN);
+    expect(recapPayoutLine(rest, bar)).toBe(bar.label);
+    const unsold = { progress: { ...rest.progress, sells: null } };
+    expect(recapPayoutLine(unsold, bar)).toBeNull();
     const html = markup(createElement(RecapCard, { recap: view, payoutLine: bar.label }));
     expect(html).toContain(formatMoney(1524n));
     expect(html).toContain(formatMoney(762n));

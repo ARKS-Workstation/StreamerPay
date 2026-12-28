@@ -3,7 +3,7 @@ import { recapText, shownVideoTitle, type RecapText } from '@sp/domain';
 import { formatDate } from '@sp/ui/format';
 import type postgres from 'postgres';
 
-import type { MoneyReader } from './money';
+import type { CreatorMoney, MoneyReader, PayoutBarView } from './money';
 
 /** The recap of a stream or a video as the dashboard shows it (plan 9.10, design 7.2 Recap card). */
 export interface RecapView {
@@ -28,6 +28,15 @@ export function recapView(recap: Recap, { dates, hide }: MoneyReader): RecapView
     average: average && { sales: String(average.sales), cents: hide(average.cents) },
   };
 }
+
+/**
+ * How far it is to a payout, in the words of the payout bar. Null until they have sold something: till
+ * then those words are about the bar itself, which is not on the card.
+ */
+export const recapPayoutLine = (
+  { progress }: Pick<CreatorMoney, 'progress'>,
+  { label }: Pick<PayoutBarView, 'label'>,
+): string | null => (progress.sells ? label : null);
 
 /** The recap for Home: the latest one, until their next stream begins. */
 export async function latestRecap(

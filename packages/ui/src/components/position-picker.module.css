@@ -20,6 +20,7 @@
   border: 1px solid var(--sp-border-strong);
   border-radius: var(--sp-radius-md);
   background-color: var(--sp-surface-3);
+  color: var(--sp-text);
 }
 
 /* As wide as what may stand in it, and taller, so that a finger finds it. */
@@ -31,6 +32,9 @@
   border: 1px dashed var(--sp-border-strong);
   border-radius: var(--sp-radius-sm);
   cursor: pointer;
+  transition:
+    background-color var(--sp-dur-s) var(--sp-ease-standard),
+    border-color var(--sp-dur-s) var(--sp-ease-standard);
 }
 
 .frame[data-columns='2'] .target {
@@ -58,10 +62,15 @@
   right: 2.5%;
 }
 
+/* The picture has the top surface already, so a target goes down from it: one step, then two. */
 @media (hover: hover) and (pointer: fine) {
   .target:not([data-taken]):hover {
     background-color: var(--sp-surface-2);
   }
+}
+
+.target:not([data-taken]):active {
+  background-color: var(--sp-surface-1);
 }
 
 .target[data-taken] {

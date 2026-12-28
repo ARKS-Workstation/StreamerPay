@@ -40,8 +40,9 @@
   text-decoration: none;
   background-color: var(--sp-surface-1);
   border: 1px solid var(--sp-border);
-  border-radius: var(--sp-radius-md);
+  border-radius: var(--sp-radius-lg);
   transition:
+    transform var(--sp-dur-s) var(--sp-ease-standard),
     background-color var(--sp-dur-s) var(--sp-ease-standard),
     border-color var(--sp-dur-s) var(--sp-ease-standard);
 }

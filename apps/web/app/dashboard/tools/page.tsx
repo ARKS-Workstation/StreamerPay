@@ -17,7 +17,7 @@ import {
   textKit,
   type ChatCommand,
 } from '@sp/domain';
-import { Tabs } from '@sp/ui/components';
+import { Keycap, Tabs } from '@sp/ui/components';
 import Link from 'next/link';
 
 import { BadgeCard } from '../../../dashboard-ui/badge-card';
@@ -142,7 +142,7 @@ export default async function ToolsPage() {
           </h2>
           <p className={`t-body ${styles.quiet}`}>
             Play one of our games with your free copy, and your code stands in a corner of it, on
-            stream and in every clip. In most games F8 hides it and brings it back.
+            stream and in every clip. In most games <Keycap>F8</Keycap> hides it and brings it back.
           </p>
         </div>
         <BadgeCard

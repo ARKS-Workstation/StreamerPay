@@ -9,6 +9,12 @@
   padding: var(--sp-space-32) var(--sp-space-16) var(--sp-space-64);
 }
 
+@media (min-width: 768px) {
+  .page {
+    padding-inline: var(--sp-space-32);
+  }
+}
+
 @media (min-width: 1024px) {
   .page {
     padding: var(--sp-space-48) var(--sp-space-48) var(--sp-space-96);
@@ -29,6 +35,12 @@
 .heading {
   display: grid;
   gap: var(--sp-space-4);
+}
+
+/* Lines of 72 characters at most (4.3). */
+.heading > p,
+.section > p {
+  max-width: 680px;
 }
 
 .quiet {
@@ -99,6 +111,11 @@
   }
 }
 
+/* Each part of a kit is a group of its own (5.1): what it is, the text or picture, the button. */
+.links:has(> .kitPart) {
+  gap: var(--sp-space-32);
+}
+
 /* A text to paste is several lines tall: its name stands beside its first one. */
 @media (min-width: 768px) {
   .links .kitPart {
@@ -106,15 +123,15 @@
   }
 }
 
-/* A picture of the kit, as it will look: a panel in Twitch's dark, a card over a video. */
+/* A picture of the kit with what to do with it. */
 .kitPicture {
   display: grid;
-  gap: var(--sp-space-12);
+  gap: var(--sp-space-16);
   justify-items: start;
   min-width: 0;
 }
 
-.kitPicture > :not(img) {
+.kitPicture > * {
   max-width: 100%;
 }
 
@@ -122,10 +139,26 @@
   width: 100%;
 }
 
-.kitPicture img {
+/* Dark as the pictures are, they lie on a lighter ground, on which their edges show in both themes. */
+.kitFrame {
+  display: block;
+  box-sizing: border-box;
+  padding: var(--sp-space-16);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-surface-3);
+}
+
+.kitFrame img {
+  display: block;
   max-width: 100%;
   height: auto;
-  border-radius: var(--sp-radius-md);
+}
+
+/* A field of the panel, as far under its name as in a form. */
+.kitField {
+  display: grid;
+  gap: var(--sp-space-8);
 }
 
 /* A line for the chat bot, and what the bot answers with it. */
@@ -203,12 +236,15 @@
   }
 }
 
-/* A card: a surface and a line, with an icon in a tile beside its text. */
+/*
+ * A card: a surface and a line, with an icon in a tile beside its text. On a phone the text has many
+ * lines, and the tile stands at the first.
+ */
 .card {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--sp-space-16);
-  align-items: center;
+  align-items: start;
   padding: var(--sp-space-16);
   border: 1px solid var(--sp-border);
   border-radius: var(--sp-radius-lg);
@@ -217,6 +253,7 @@
 
 @media (min-width: 768px) {
   .card {
+    align-items: center;
     padding: var(--sp-space-24);
   }
 }

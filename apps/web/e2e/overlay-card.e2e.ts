@@ -1,9 +1,10 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 
 import { expectNoAxeViolations } from './support/axe';
 import { dashboardOf, newCreator, type E2eCreator } from './support/creator';
 import { withAdmin } from './support/db';
-import { press } from './support/press';
+import { press, taken } from './support/press';
+import { CHANGES_GAMES } from './support/tags';
 
 /**
  * The stream overlay on the Tools page (plan 9.7; design 7.2, 8.1, 8.3): its address is a secret that
@@ -175,3 +176,92 @@ test('counts what they choose, starts again at 0, and can be calm', async ({ bro
   await expectNoAxeViolations(page);
   await page.context().close();
 });
+
+const box = async (part: Locator) => {
+  const found = await part.boundingBox();
+  if (!found) throw new Error('It is not on the page');
+  return found;
+};
+
+test('keeps everything in its place, and what may be seen of its address on the screen', async ({
+  browser,
+}) => {
+  const { page, card } = await open(browser);
+  const counter = card.getByRole('combobox', { name: 'Counter' });
+  await expect(counter).toHaveValue('signups');
+  const { width } = await box(counter);
+  for (const kind of ['stream', 'today', 'off']) {
+    await counter.selectOption(kind);
+    await expect(counter).toHaveValue(kind);
+    expect((await box(counter)).width, kind).toBe(width);
+  }
+
+  // In streamer-safe mode the line that says why stands under the row, which stays a row.
+  const field = card.locator('[data-copy-field]');
+  const reveal = card.getByRole('button', { name: 'Reveal' });
+  const copy = card.getByRole('button', { name: 'Copy Overlay URL' });
+  await page.keyboard.press('s');
+  await expect(reveal).toHaveAccessibleDescription('Hidden while streamer-safe is on.');
+  const address = field.getByRole('group', { name: 'Overlay URL' });
+  const { y } = await box(address);
+  expect([(await box(reveal)).y, (await box(copy)).y]).toEqual([y, y]);
+  await reveal.click({ force: true });
+  await expect(field).toHaveAttribute('data-copy-field', 'masked');
+
+  // A phone has no room for it beside two buttons, so it has a line of its own.
+  for (const phone of [375, 320]) {
+    await page.setViewportSize({ width: phone, height: 800 });
+    expect((await box(address)).width, `${phone}px`).toBe((await box(card)).width);
+    const cut = await address
+      .locator('span[aria-hidden] *')
+      .evaluateAll(
+        (parts) => parts.filter((part) => part.scrollWidth > part.clientWidth + 1).length,
+      );
+    expect(cut, `${phone}px`).toBe(0);
+  }
+  await page.context().close();
+});
+
+test(
+  'says why no test alert goes out while a founder has paused them',
+  {
+    tag: CHANGES_GAMES,
+  },
+  async ({ browser }) => {
+    const pause = (isOn: boolean) =>
+      withAdmin((sql) =>
+        sql.begin(async (tx) => {
+          await tx`SET LOCAL session_replication_role = replica`;
+          await tx`UPDATE runtime_switches SET is_on = ${isOn} WHERE name = 'overlay_alerts'`;
+        }),
+      );
+    await pause(false);
+    try {
+      const { page, card, creator } = await open(browser);
+      const send = card.getByRole('button', { name: 'Send test alert' });
+      await expect(async () => {
+        await page.reload();
+        await expect(send).toHaveAccessibleDescription(
+          'Alerts are paused for everyone right now. They come back by themselves.',
+          { timeout: 500 },
+        );
+      }).toPass();
+      await expect(send).toHaveAttribute('aria-disabled', 'true');
+      // The other button stays beside it.
+      const other = await box(card.getByRole('button', { name: 'Regenerate URL' }));
+      const { x, y, width } = await box(send);
+      expect(other.y).toBe(y);
+      expect(other.x - x - width).toBeLessThan(16);
+      await taken(send);
+      await send.click({ force: true });
+      const [sent] = await withAdmin(
+        (sql) => sql`SELECT 1 FROM sale_events WHERE creator_id = ${creator.creatorId}`,
+      );
+      expect(sent).toBeUndefined();
+      await expectNoAxeViolations(page);
+      await page.context().close();
+    } finally {
+      await pause(true);
+    }
+  },
+);

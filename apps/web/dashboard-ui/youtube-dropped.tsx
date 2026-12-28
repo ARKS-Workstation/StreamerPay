@@ -1,5 +1,5 @@
 import type { YouTubeState } from '@sp/db';
-import { ButtonLink } from '@sp/ui/components';
+import { ButtonLink, Icon } from '@sp/ui/components';
 import { MonitorPlay } from 'lucide-react';
 
 import { CHANNEL_CHECK_PATH } from '../lib/join';
@@ -15,7 +15,7 @@ export function YouTubeDropped({ youtube }: { youtube: YouTubeState }) {
   return (
     <section className={styles.card} aria-labelledby="youtube-dropped" data-youtube-dropped="">
       <span className={styles.tile} aria-hidden="true">
-        <MonitorPlay size={20} />
+        <Icon icon={MonitorPlay} />
       </span>
       <div className={styles.cardText}>
         <h2 id="youtube-dropped" className="t-h4">

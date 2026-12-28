@@ -36,7 +36,8 @@
 
 /*
  * The 2px current-tab line: a 1px-wide bar moved and stretched under the current tab with a
- * transform (the component sets it), so only the transform changes (6.2, 12.4).
+ * transform (the component sets it), so only the transform changes (6.2, 12.4). In the colour that a
+ * light page shows too, as every line that marks what is current.
  */
 .line {
   position: absolute;
@@ -44,7 +45,7 @@
   left: 0;
   width: 1px;
   height: 2px;
-  background-color: var(--sp-accent);
+  background-color: var(--sp-accent-edge);
   transform-origin: left;
 }
 
@@ -58,8 +59,10 @@
   justify-items: start;
 }
 
-/* Segmented: a surface-2 track, the selected option on surface-3. */
-/* Like tabs, options that do not fit beside each other take a second row. */
+/*
+ * Segmented: a surface-2 track, the selected option on surface-3. Like tabs, options that do not fit
+ * beside each other take a second row.
+ */
 .segmented {
   display: inline-flex;
   flex-wrap: wrap;
@@ -73,6 +76,18 @@
 
 .segment {
   position: relative;
+}
+
+/* As wide as the fields around it, each option an equal part of that. */
+.fill {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.segmented.fill {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
 }
 
 .segment input {
@@ -96,6 +111,19 @@
     color var(--sp-dur-s) var(--sp-ease-standard);
 }
 
+.fill .segment span {
+  display: flex;
+  justify-content: center;
+  padding: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .segment:hover span {
+    color: var(--sp-text);
+  }
+}
+
+.segment:active span,
 .segment input:checked + span {
   background-color: var(--sp-surface-3);
   color: var(--sp-text);

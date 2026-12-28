@@ -41,7 +41,7 @@ import {
 } from '../../lib/money';
 import { takenDownWords } from '../../lib/page-takedowns';
 import { readerDateContext } from '../../lib/reader';
-import { recapView } from '../../lib/recap';
+import { recapPayoutLine, recapView } from '../../lib/recap';
 
 export const metadata = privatePageMetadata('Home');
 
@@ -97,7 +97,10 @@ export default async function DashboardHome() {
       <FixLinks {...fixLinks} />
       <YouTubeDropped youtube={youtube} />
       {money.recap ? (
-        <RecapCard recap={recapView(money.recap, reader)} payoutLine={bar.label} />
+        <RecapCard
+          recap={recapView(money.recap, reader)}
+          payoutLine={recapPayoutLine(money, bar)}
+        />
       ) : null}
       <section className={styles.section} aria-labelledby="code">
         <h2 id="code" className="t-h4">

@@ -21,6 +21,7 @@ import {
   PostingStreamers,
   RepeatSellers,
 } from './metrics';
+import metrics from './metrics.module.css';
 
 /**
  * The metrics pages from their figures (plan 11.8, design 7.2): the console counts them, and the
@@ -53,7 +54,7 @@ export function MetricsPage({
     cohortView(of, { label, over }, now, dates);
   const afterActivation = `within ${conversionDays} days of the activation`;
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${metrics.page}`}>
       <h1 className="t-h2">Metrics</h1>
       <p className={`t-body ${styles.muted}`}>
         Counted each time this page opens. Weeks begin on Monday and months on the 1st, in UTC. A
@@ -99,7 +100,7 @@ export function ActivationPage({
   dates,
 }: Counted & { pace: { all: Pace; months: readonly Pace[] } }) {
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${metrics.page}`}>
       <h1 className="t-h2">Days to activation</h1>
       <p className={`t-body ${styles.muted}`}>
         From a streamer’s code, or from the first build that was out if that came later, to the day
@@ -115,7 +116,7 @@ export function ActivationPage({
 /** The referral program in figures, without a name in them. */
 export function InvitesPage({ figures, now, dates }: Counted & { figures: ReferralFigures }) {
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${metrics.page}`}>
       <h1 className="t-h2">Invites</h1>
       <p className={`t-body ${styles.muted}`}>
         Streamers who signed up through another streamer’s invite link, by the month they did. An
