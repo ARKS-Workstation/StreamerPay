@@ -1,4 +1,4 @@
-import { BOOST_PROMISED_BPS } from '@sp/config';
+import { BOOST_PROMISED_BPS, WHOLE_DISPUTE_PERCENT } from '@sp/config';
 import { isUuid } from '@sp/domain';
 import type postgres from 'postgres';
 
@@ -61,10 +61,10 @@ const boostRate = (sql: Sql) =>
   sql`greatest(${rate(sql, 'boost_creator_bps')}, ${BOOST_PROMISED_BPS.toString()}::bigint)`;
 
 /**
- * A bank can take less or more than was paid, by its own rate: from this part on it is all of it, and
- * up to as much above it is no more than that.
+ * A bank can take less or more than was paid, by its own rate: from this part on it is all of it (P4),
+ * and up to as much above it is no more than that.
  */
-const WHOLE_PERCENT = 80;
+const WHOLE_PERCENT = WHOLE_DISPUTE_PERCENT;
 
 /**
  * Of `orders o`: whether these refunds, and what the bank took (`gone.taken`), are all of the sale's
