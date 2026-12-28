@@ -13,6 +13,11 @@
   },
   "samples": [
     {
+      "displayName": "Sample game",
+      "description": "A game in one file that makes every call of the SDK. Start here.",
+      "path": "Samples~/SampleGame"
+    },
+    {
       "displayName": "Conformance",
       "description": "Runs the SDK through the scenarios of the conformance suite, inside your engine and your build.",
       "path": "Samples~/Conformance"

@@ -11,7 +11,9 @@ namespace StreamerPaySdk
 {
     /// <summary>
     /// The one object of the SDK in the game. It lives until the game quits, through every change of
-    /// scene, and hands on what goes between the engine and the core, once in each frame.
+    /// scene, and hands on what goes between the engine and the core, once in each frame. While Unity
+    /// pauses the game in the background there are no frames. The core takes more than a minute without
+    /// one for sleep, in which nobody plays.
     /// </summary>
     internal sealed class Host : MonoBehaviour
     {

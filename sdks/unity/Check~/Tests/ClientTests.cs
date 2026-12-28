@@ -1,0 +1,191 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using StreamerPaySdk.Conformance;
+using StreamerPaySdk.Core;
+
+namespace StreamerPaySdk.Tests
+{
+    /// <summary>What no scenario of the conformance suite reaches.</summary>
+    internal sealed class ClientTests
+    {
+        private Computer _pc = new Computer();
+
+        [SetUp]
+        public void NewComputer() => _pc = new Computer();
+
+        [TearDown]
+        public void Clear() => _pc.Dispose();
+
+        /// <summary>
+        /// The player asks for a code while the game still tries to renew a licence that had ended, and the
+        /// refund has failed in the meantime. In the reference client the code would stay and be renewed
+        /// for as long as the game runs.
+        /// </summary>
+        [Test]
+        public void ALicenceThatComesBackEndsTheActivationThatIsUnderWay()
+        {
+            _pc.HasLicence();
+            var file = _pc.Device.Vault.ReadLicence();
+            file.LicenceToken = null;
+            file.Eula = "1.2.0";
+            _pc.Device.Vault.WriteLicence(file);
+            _pc.ServerGivesCodes().Restart();
+            _pc.Client.Licence.Activate();
+            _pc.Client.Update();
+            Assert.That(_pc.Client.Licence.Codes?.UserCode, Is.EqualTo("WDJB-MJHT"));
+            _pc.Server.Says(Computer.Refresh, body => _pc.Tokens(body));
+            _pc.Wait(5);
+            Assert.That(_pc.Client.MayPlay, Is.True);
+            Assert.That(_pc.Client.Licence.Activating, Is.False);
+            var polls = _pc.Server.Times(Computer.Token);
+            _pc.Wait(1000);
+            Assert.That(_pc.Server.Times(Computer.Token), Is.EqualTo(polls));
+            Assert.That(_pc.Server.Times(Computer.Codes), Is.EqualTo(1));
+        }
+
+        /// <summary>A refresh token works once. Another window of the game may have used it.</summary>
+        [Test]
+        public void ARenewalTakesTheRefreshTokenThatIsOnTheDisk()
+        {
+            _pc.HasLicence();
+            _pc.Wait(2);
+            var file = _pc.Device.Vault.ReadLicence();
+            file.RefreshToken = "refresh.of.the.other.window";
+            _pc.Device.Vault.WriteLicence(file);
+            string? sent = null;
+            _pc.Server.Says(Computer.Refresh, body =>
+            {
+                sent = body.Text("refresh_token");
+                return _pc.Tokens(body);
+            });
+            _pc.Device.Now += 2 * Moment.Day;
+            _pc.Wait(2);
+            Assert.That(sent, Is.EqualTo("refresh.of.the.other.window"));
+        }
+
+        [TestCase("Anna's PC", "Anna's PC")]
+        [TestCase("", "Windows PC")]
+        [TestCase("   ", "Windows PC")]
+        public void TheDeviceHasANameWhateverTheSystemSays(string name, string sent) =>
+            Assert.That(DeviceNameFor(name), Is.EqualTo(sent));
+
+        [Test]
+        public void ALongDeviceNameIsCutBetweenTwoLetters()
+        {
+            Assert.That(DeviceNameFor(new string('a', 150)), Has.Length.EqualTo(100));
+            Assert.That(DeviceNameFor(new string('a', 99) + "\U0001F600"), Is.EqualTo(new string('a', 99)));
+            Assert.That(DeviceNameFor(new string('a', 98) + "\U0001F600 and more"), Is.EqualTo(new string('a', 98) + "\U0001F600"));
+        }
+
+        private string? DeviceNameFor(string name)
+        {
+            string? sent = null;
+            _pc.ServerGivesCodes();
+            var http = new Listening(_pc.Server, body => sent = body.Text("device_name") ?? sent);
+            var device = new NamedDevice(name, _pc.Device, http);
+            var licence = new Licence(_pc.Client.Config, device, new Background(_ => { }), new Server("http://127.0.0.1:4010", device), () => false);
+            licence.Activate();
+            licence.Update();
+            return sent;
+        }
+
+        [Test]
+        public void ChaptersWaitForThirtyDaysAndNoLonger()
+        {
+            _pc.HasLicence("creator", days: 60);
+            _pc.Wait(2);
+            Assert.That(_pc.Client.Chapters.Reach("ch1"), Is.True);
+            _pc.Device.Now += 31 * Moment.Day;
+            Assert.That(_pc.Client.Chapters.Reach("ch2"), Is.True);
+            var sent = new List<string?>();
+            _pc.Server.Says("events", body =>
+            {
+                sent.AddRange(body.List("events")!.Cast<JsonObject>().Select(one => one.Text("chapter_id")));
+                return new JsonObject { ["results"] = new List<object?>() };
+            });
+            _pc.Wait(310);
+            Assert.That(sent, Is.EqualTo(new[] { "ch2" }));
+            Assert.That(_pc.Device.Vault.ReadQueue().Events, Is.Empty);
+        }
+
+        [Test]
+        public void WhatIsNoChapterIdIsRefusedInEveryCopy()
+        {
+            _pc.HasLicence();
+            foreach (var id in new[] { "", "chapter 3", "ch3\n", "kapitel-\u00e5", new string('a', 65) })
+            {
+                Assert.That(_pc.Client.Chapters.Reach(id), Is.False, id);
+            }
+
+            Assert.That(_pc.Client.Chapters.Reach("ch3"), Is.True);
+            Assert.That(_pc.Device.Vault.ReadQueue().Events, Is.Empty, "no other copy than a creator's sends one");
+        }
+
+        [Test]
+        public void AFaultInTheBackgroundIsReportedAndTheGameGoesOn()
+        {
+            _pc.HasLicence();
+            _pc.Server.Says(Computer.Manifest, _ => throw new InvalidOperationException("a fault"));
+            _pc.Front.Update();
+            Assert.That(_pc.Device.Fault?.Message, Is.EqualTo("a fault"));
+            Assert.That(_pc.Client.MayPlay, Is.True);
+            Assert.That(_pc.Client.Busy, Is.False);
+            _pc.Device.Fault = null;
+            _pc.ServerPublishes("1.3.0");
+            _pc.Wait(5);
+            Assert.That(_pc.Client.Updates.Offer?.Version, Is.EqualTo("1.3.0"), "it tries again, as after no answer");
+        }
+
+        private sealed class Listening : IHttp
+        {
+            private readonly IHttp _http;
+            private readonly Action<JsonObject> _hears;
+
+            public Listening(IHttp http, Action<JsonObject> hears)
+            {
+                _http = http;
+                _hears = hears;
+            }
+
+            public System.Threading.Tasks.Task<HttpAnswer?> Send(HttpRequest request)
+            {
+                if (request.Body != null && Json.TryRead(request.Body, out var body)) _hears((JsonObject)body!);
+                return _http.Send(request);
+            }
+        }
+
+        private sealed class NamedDevice : IDevice
+        {
+            private readonly TestDevice _device;
+
+            public NamedDevice(string name, TestDevice device, IHttp http)
+            {
+                Name = name;
+                _device = device;
+                Http = http;
+            }
+
+            public string Name { get; }
+
+            public IHttp Http { get; }
+
+            public long Now => _device.Now;
+
+            public double Uptime => _device.Uptime;
+
+            public bool Network => true;
+
+            public byte[] LastLog => _device.LastLog;
+
+            public string Home => _device.Home;
+
+            public Vault Vault => _device.Vault;
+
+            public void OpenUrl(string url) => _device.OpenUrl(url);
+
+            public void Report(Exception fault) => _device.Report(fault);
+        }
+    }
+}

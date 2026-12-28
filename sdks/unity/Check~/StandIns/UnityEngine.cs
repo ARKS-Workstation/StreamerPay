@@ -4,6 +4,7 @@
 // documentation says, as far as the SDK needs it, and prove nothing about the engine itself.
 #pragma warning disable CS0067, CS0649, CS0660, CS0661, CA1822
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine.Networking;
@@ -171,6 +172,45 @@ namespace UnityEngine
 
     public class MonoBehaviour : Behaviour
     {
+        public Coroutine StartCoroutine(IEnumerator routine) => new Coroutine();
+    }
+
+    public sealed class Coroutine
+    {
+    }
+
+    public sealed class WaitForSeconds
+    {
+        public WaitForSeconds(float seconds)
+        {
+        }
+    }
+
+    public enum CameraClearFlags
+    {
+        Skybox = 1,
+        SolidColor = 2,
+    }
+
+    public sealed class Camera : Behaviour
+    {
+        public CameraClearFlags clearFlags { get; set; }
+
+        public Color backgroundColor { get; set; }
+    }
+
+    public struct Color
+    {
+        public Color(float r, float g, float b)
+        {
+        }
+    }
+
+    public static class GUI
+    {
+        public static void Label(Rect position, string text)
+        {
+        }
     }
 
     public sealed class GameObject : Object
@@ -200,6 +240,8 @@ namespace UnityEngine
         public static string consoleLogPath => Pretend.LogPath;
 
         public static bool isEditor => false;
+
+        public static bool runInBackground { get; set; }
 
         public static bool isFocused => true;
 
@@ -312,7 +354,21 @@ namespace UnityEngine
 
     public struct Rect
     {
+        public Rect(float x, float y, float width, float height)
+        {
+        }
+
         public bool Contains(Vector2 point) => false;
+    }
+}
+
+namespace UnityEngine.SceneManagement
+{
+    public static class SceneManager
+    {
+        public static void LoadScene(string sceneName)
+        {
+        }
     }
 }
 
@@ -467,6 +523,8 @@ namespace UnityEngine.UIElements
 
         StyleFloat opacity { get; set; }
 
+        StyleLength fontSize { get; set; }
+
         StyleLength top { get; set; }
 
         StyleLength height { get; set; }
@@ -520,6 +578,10 @@ namespace UnityEngine.UIElements
 
         public void Clear() => Children.Clear();
 
+        public void SetEnabled(bool value)
+        {
+        }
+
         public void AddToClassList(string className) => _classes.Add(className);
 
         public void EnableInClassList(string className, bool enable)
@@ -533,6 +595,8 @@ namespace UnityEngine.UIElements
             public StyleEnum<DisplayStyle> display { get; set; }
 
             public StyleFloat opacity { get; set; }
+
+            public StyleLength fontSize { get; set; }
 
             public StyleLength top { get; set; }
 
@@ -558,6 +622,13 @@ namespace UnityEngine.UIElements
         public Label(string text)
         {
             this.text = text;
+        }
+    }
+
+    public class Button : TextElement
+    {
+        public Button(Action clickEvent)
+        {
         }
     }
 

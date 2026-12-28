@@ -77,6 +77,9 @@ namespace StreamerPaySdk
         }
 
 #if STREAMERPAY_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM
+        private Gamepad? _gamepad;
+        private Controls _gamepadControls;
+
         /// <summary>The newer system: the package <c>com.unity.inputsystem</c>.</summary>
         private void ReadInputSystem(ref Did did, ref float vertical, float steady)
         {
@@ -98,16 +101,12 @@ namespace StreamerPaySdk
             var gamepad = Gamepad.current;
             if (gamepad != null)
             {
+                if (gamepad != _gamepad) _gamepadControls = Glyphs.Of(gamepad.displayName + " " + gamepad.description.manufacturer);
+                _gamepad = gamepad;
                 var (confirm, back) = (gamepad.buttonSouth.wasPressedThisFrame, gamepad.buttonEast.wasPressedThisFrame);
-                var stick = gamepad.leftStick.ReadValue().y;
-                if (gamepad.dpad.up.isPressed) stick = 1;
-                if (gamepad.dpad.down.isPressed) stick = -1;
-                if (confirm || back || Math.Abs(stick) > Stick.Pushed)
-                {
-                    Controls = Glyphs.Of(gamepad.displayName + " " + gamepad.description.manufacturer);
-                    vertical = stick;
-                }
-
+                var stick = gamepad.dpad.up.isPressed ? 1 : gamepad.dpad.down.isPressed ? -1 : gamepad.leftStick.ReadValue().y;
+                if (confirm || back || Math.Abs(stick) > Stick.Pushed) Controls = _gamepadControls;
+                if (vertical == 0) vertical = stick;
                 did.Confirmed |= confirm;
                 did.WentBack |= back;
                 var scroll = gamepad.rightStick.ReadValue().y;

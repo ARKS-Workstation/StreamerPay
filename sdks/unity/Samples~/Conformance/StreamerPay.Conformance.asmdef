@@ -1,0 +1,14 @@
+{
+  "name": "StreamerPay.Conformance",
+  "rootNamespace": "StreamerPaySdk.Conformance",
+  "references": ["StreamerPay.Core", "StreamerPay.Unity"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

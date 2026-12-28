@@ -62,6 +62,20 @@ namespace StreamerPaySdk.Tests
             Assert.That(_pc.Server.Times(Computer.Codes), Is.Zero);
         }
 
+        /// <summary>It runs in every frame of the game, and garbage makes a game stutter.</summary>
+        [Test]
+        public void AFrameInWhichNothingHappensLeavesNoGarbage()
+        {
+            _pc.HasLicence("creator").ServerHasBadge();
+            _pc.Front.InMenu = true;
+            _pc.Wait(5);
+            _pc.Server.Asked.Clear();
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 1000; i += 1) _pc.Front.Update();
+            Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+            Assert.That(_pc.Server.Asked, Is.Empty);
+        }
+
         [Test]
         public void NothingIsPressedBeforeThePlayerCouldReadIt()
         {

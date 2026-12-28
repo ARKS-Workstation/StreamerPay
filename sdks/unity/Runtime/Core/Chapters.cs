@@ -51,8 +51,7 @@ namespace StreamerPaySdk.Core
         {
             var events = _store.Queue.Events;
             if (events.Count == 0) return null;
-            var oldest = _device.Now - Store.Kept;
-            events.RemoveAll(one => one.At < oldest);
+            ForgetOld(events, _device.Now - Store.Kept);
             if (events.Count == 0) return null;
             var sent = events.GetRange(0, System.Math.Min(EventsAtOnce, events.Count));
             var list = new List<object?>();
@@ -69,5 +68,9 @@ namespace StreamerPaySdk.Core
 
             return new Parcel<List<StoredEvent>>(new Request(body: new JsonObject { ["events"] = list }), sent);
         }
+
+        // On its own for the same reason as in `Playtime`.
+        private static void ForgetOld(List<StoredEvent> events, long oldest) =>
+            events.RemoveAll(one => one.At < oldest);
     }
 }

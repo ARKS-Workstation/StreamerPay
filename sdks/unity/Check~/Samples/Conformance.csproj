@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The sample that runs the conformance suite inside the engine. -->
+  <PropertyGroup>
+    <AssemblyName>StreamerPay.Conformance</AssemblyName>
+    <TargetFramework>netstandard2.1</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Runtime)../Samples~/Conformance/*.cs" />
+    <ProjectReference Include="../Core/Core.csproj" />
+    <ProjectReference Include="../Engine/Engine.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UnityManaged)' != ''">
+    <Reference Include="$(UnityManaged)/UnityEngine*.dll" />
+  </ItemGroup>
+</Project>

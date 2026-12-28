@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The sample game, compiled as a game's own code is: it sees the public calls of StreamerPay.Unity,
+    and nothing of the core.
+  -->
+  <PropertyGroup>
+    <AssemblyName>Assembly-CSharp</AssemblyName>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <Nullable>disable</Nullable>
+    <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
+    <DefineConstants Condition="'$(RELEASE)' == ''">$(DefineConstants);DEVELOPMENT_BUILD</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Runtime)../Samples~/SampleGame/*.cs" />
+    <ProjectReference Include="../Engine/Engine.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UnityManaged)' != ''">
+    <Reference Include="$(UnityManaged)/UnityEngine*.dll" />
+  </ItemGroup>
+</Project>

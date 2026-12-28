@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The code that README.md gives a game to copy. It has to compile as it stands there. -->
+  <PropertyGroup>
+    <AssemblyName>Assembly-CSharp-Readme</AssemblyName>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <Nullable>disable</Nullable>
+    <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine/Engine.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UnityManaged)' != ''">
+    <Reference Include="$(UnityManaged)/UnityEngine*.dll" />
+  </ItemGroup>
+  <Target Name="TakeCode" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <Taken>$(IntermediateOutputPath)Readme.cs</Taken>
+    </PropertyGroup>
+    <Exec Command="awk '/^```csharp/{f=1;next}/^```/{f=0}f' '$(MSBuildThisFileDirectory)../../README.md' > '$(Taken)'" />
+    <ItemGroup>
+      <Compile Include="$(Taken)" />
+    </ItemGroup>
+  </Target>
+</Project>

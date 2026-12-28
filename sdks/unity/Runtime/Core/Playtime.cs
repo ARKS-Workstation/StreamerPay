@@ -206,12 +206,11 @@ namespace StreamerPaySdk.Core
         /// <summary>What was written down, as the server takes it.</summary>
         private Parcel<List<Sent>>? Batch()
         {
-            var oldest = _server.Now - Store.Kept;
             List<Sent>? batch = null;
             foreach (var session in _store.Queue.Sessions)
             {
                 if (session.Played.Count == 0) continue;
-                session.Played.RemoveAll(time => time.From < oldest);
+                ForgetOld(session.Played, _server.Now - Store.Kept);
                 if (session.Played.Count == 0 || _guessed.Contains(session)) continue;
                 batch ??= new List<Sent>();
                 if (batch.Count < SessionsAtOnce) batch.Add(new Sent(session, IntervalsAtOnce));
@@ -240,6 +239,10 @@ namespace StreamerPaySdk.Core
 
             return new Parcel<List<Sent>>(new Request(body: new JsonObject { ["sessions"] = sessions }), batch);
         }
+
+        // On its own, because a lambda costs garbage at the start of the method it is in, in every frame.
+        private static void ForgetOld(List<Played> played, long oldest) =>
+            played.RemoveAll(time => time.From < oldest);
 
         /// <summary>Whatever the server says about them, they are not sent again.</summary>
         private void Forget(List<Sent> batch)
