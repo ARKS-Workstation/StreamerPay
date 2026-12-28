@@ -32,11 +32,11 @@ export function RefundFailedEmail({ company, origin, refund, libraryUrl }: Refun
       {capsuleUrl ? <Capsule src={capsuleUrl} game={game} /> : null}
       <Title>Your bank sent your refund back.</Title>
       <Paragraph>
-        We refunded {amount} for {game}, and your bank could not accept it. That can happen when a
+        We refunded {amount} for {game}, and your bank couldn’t accept it. That can happen when a
         card or an account is closed. The money is with us again.
       </Paragraph>
       <Paragraph>
-        Reply to this email, and we will agree with you on another way to pay you back.
+        Reply to this email, and we’ll agree with you on another way to pay you back.
       </Paragraph>
       {keepsGame ? (
         <Paragraph>

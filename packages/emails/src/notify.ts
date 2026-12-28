@@ -31,14 +31,14 @@ export function notifyConfirmation({
   return confirmUrl === null
     ? {
         ...shared,
-        subject: `You're on the list for ${gameTitle}`,
-        preheader: "There's nothing to confirm.",
-        request: `${asked} You're on the list already, and we'll email you when it's out.`,
+        subject: `You’re on the list for ${gameTitle}`,
+        preheader: 'There’s nothing to confirm.',
+        request: `${asked} You’re on the list already, and we’ll email you when it’s out.`,
       }
     : {
         ...shared,
         subject: `Confirm you want to hear when ${gameTitle} launches`,
-        preheader: "Confirm, and we'll email you once, when it's out.",
+        preheader: 'Confirm, and we’ll email you once, when it’s out.',
         request: asked,
         action: { label: 'Confirm', href: confirmUrl },
       };

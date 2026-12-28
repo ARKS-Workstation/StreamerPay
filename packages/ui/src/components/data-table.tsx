@@ -24,6 +24,8 @@ export interface Column<Row> {
   numeric?: boolean;
   /** A date or a time: stays on one line, however narrow the table. */
   when?: boolean;
+  /** A sentence: on a phone the table scrolls sideways, rather than break it into bits. */
+  words?: boolean;
   sortable?: boolean;
 }
 
@@ -216,7 +218,7 @@ export function DataTable<Row>({
                       {columns.map((column) => (
                         <td
                           key={column.key}
-                          className={`t-body-sm ${column.numeric ? `${styles.end} ${styles.numeric}` : ''} ${column.when ? styles.when : ''}`}
+                          className={`t-body-sm ${column.numeric ? `${styles.end} ${styles.numeric}` : ''} ${column.when ? styles.when : ''} ${column.words ? styles.words : ''}`}
                         >
                           {column.render(row)}
                         </td>

@@ -1,5 +1,7 @@
 'use client';
 
+import type { ReactNode } from 'react';
+
 import styles from './money.module.css';
 import { PRIVATE_MASK, useStreamerSafe } from './streamer-safe';
 
@@ -8,7 +10,7 @@ import { PRIVATE_MASK, useStreamerSafe } from './streamer-safe';
  * streamer-safe mode is on it is replaced before render by the same dots, whatever it says, and
  * announced as hidden. `null` is a detail the server kept back because the mode is on.
  */
-export function PrivateText({ value, label }: { value: string | null; label: string }) {
+export function PrivateText({ value, label }: { value: ReactNode; label: string }) {
   const safe = useStreamerSafe();
   if (value === null || safe.on) {
     return (

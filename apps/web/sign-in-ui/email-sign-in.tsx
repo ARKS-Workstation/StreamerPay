@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, CodeInput, TextField } from '@sp/ui/components';
+import { Button, CodeInput, ProblemText, TextField } from '@sp/ui/components';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -295,7 +295,7 @@ export function EmailSignIn({
       ) : null}
       {view === 'ended' ? (
         <>
-          {problem ? <p className={`t-body ${styles.problem}`}>{problem.text}</p> : null}
+          {problem ? <ProblemText>{problem.text}</ProblemText> : null}
           <Button variant="primary" size="lg" loading={busy === 'send'} onClick={askAgain}>
             Send a new code
           </Button>

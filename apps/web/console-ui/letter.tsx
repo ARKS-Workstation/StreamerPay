@@ -1,8 +1,7 @@
 'use client';
 
 import { ANSWER_MAX, ANSWER_SUBJECT_MAX } from '@sp/domain/answers';
-import { Button, Checkbox, Dialog, TextArea, TextField } from '@sp/ui/components';
-import { CircleAlert } from 'lucide-react';
+import { Button, Checkbox, Dialog, ProblemText, TextArea, TextField } from '@sp/ui/components';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 
@@ -183,17 +182,8 @@ export function LetterFields({
         onChange={(event) => onType({ signature: event.target.value })}
         {...(errors.signature ? { error: errors.signature } : {})}
       />
-      {error ? <LetterError>{error}</LetterError> : null}
+      {error ? <ProblemText role="alert">{error}</ProblemText> : null}
     </form>
-  );
-}
-
-function LetterError({ children }: { children: string }) {
-  return (
-    <p className={`t-body-sm ${shared.error}`} role="alert">
-      <CircleAlert size={16} aria-hidden="true" />
-      <span>{children}</span>
-    </p>
   );
 }
 
@@ -296,7 +286,7 @@ export function LetterDialog({
           />
         </div>
       ) : null}
-      {error ? <LetterError>{error}</LetterError> : null}
+      {error ? <ProblemText role="alert">{error}</ProblemText> : null}
     </Dialog>
   );
 }

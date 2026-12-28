@@ -34,7 +34,7 @@ const utc = (date: Date): string =>
   }).format(date)} UTC`;
 
 export const digestSubject = ({ open }: Pick<FounderDigestContent, 'open'>): string =>
-  open === 0 ? "Queue's clear" : `${open} ${open === 1 ? 'thing' : 'things'} to decide`;
+  open === 0 ? 'Queue’s clear' : `${open} ${open === 1 ? 'thing' : 'things'} to decide`;
 
 /**
  * The founders' weekly digest (plan 14.2, P36 part 3): how much waits in the queue, by kind, what

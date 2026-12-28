@@ -25,13 +25,6 @@
   gap: var(--sp-space-16);
 }
 
-/* In a column, the banner has the corners of a card. */
-.draft > div {
-  padding-inline: var(--sp-space-16);
-  border: 1px solid var(--sp-border);
-  border-radius: var(--sp-radius-md);
-}
-
 /* Numbered, as the sections of the terms are, so "line four" can be pointed at. */
 .lines {
   display: grid;

@@ -11,7 +11,7 @@ export interface EventRow {
 }
 
 const COLUMNS: readonly Column<EventRow>[] = [
-  { key: 'event', header: 'Event', render: (row) => row.event },
+  { key: 'event', header: 'Event', words: true, render: (row) => row.event },
   { key: 'at', header: 'When', when: true, render: (row) => <span data-when="">{row.at}</span> },
   { key: 'source', header: 'How we know', render: (row) => row.source },
 ];

@@ -47,7 +47,11 @@ export function SignInStep({
       {...SIGN_IN_FOR_GAME}
       notice={
         problem ? (
-          <Banner level="warning" message={signInProblemText(problem.what, problem.provider)} />
+          <Banner
+            inColumn
+            level="warning"
+            message={signInProblemText(problem.what, problem.provider)}
+          />
         ) : null
       }
     >

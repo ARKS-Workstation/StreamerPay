@@ -12,6 +12,7 @@ export default function MoneyError({ retry }: { retry: () => void }) {
       <h1 className="t-h2">Money</h1>
       <div className={styles.section}>
         <Banner
+          inColumn
           level="danger"
           message="We couldn’t load your sales. Nothing happened to your money."
         />

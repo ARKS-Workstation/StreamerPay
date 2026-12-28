@@ -5,6 +5,11 @@
   justify-items: start;
 }
 
+/* No wider than it reads (4.3). */
+.intro > p {
+  max-width: 680px;
+}
+
 .list {
   display: grid;
   margin: 0;
@@ -81,7 +86,12 @@
 .more summary {
   width: fit-content;
   border-radius: var(--sp-radius-sm);
-  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .more summary:hover {
+    text-decoration: underline;
+  }
 }
 
 .more[open] summary {

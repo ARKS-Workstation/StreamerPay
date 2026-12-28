@@ -20,6 +20,7 @@ import {
   SelectField,
   TextField,
   useStreamerSafe,
+  ProblemText,
 } from '@sp/ui/components';
 import { useRouter } from 'next/navigation';
 import {
@@ -341,18 +342,14 @@ export function PayoutDetailsForm({
           ))}
         </>
       ) : null}
-      {errors.form ? (
-        <p role="alert" className={`t-body-sm ${styles.problem}`}>
-          {errors.form}
-        </p>
-      ) : null}
+      {errors.form ? <ProblemText role="alert">{errors.form}</ProblemText> : null}
       {signInAgain ? (
-        <p role="alert" className={`t-body-sm ${styles.problem}`} data-sign-in-again="">
+        <ProblemText role="alert" data-sign-in-again="">
           It’s a while since you signed in, and this decides where your money goes.{' '}
           <a href={PAYOUT_DETAILS_PATH}>Sign in again</a>, then enter your details once more.
-        </p>
+        </ProblemText>
       ) : null}
-      <Button type="submit" variant="primary" loading={busy}>
+      <Button type="submit" variant="primary" className={styles.save} loading={busy}>
         Save payout details
       </Button>
     </form>

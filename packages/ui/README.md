@@ -9,7 +9,7 @@ The design system of `docs/design.md`, which is the authority on look, voice and
 | `tokens.email.ts`, `tokens.engine.json` | Generated values for React Email and the engine SDKs                                                                        |
 | `typography.css`                        | Generated type classes, `.t-display-xl` to `.t-mono-sm` (design 4.2)                                                        |
 | `motion.css`                            | The CSS half of the motion catalogue (design 6.2), `.sp-*` classes                                                          |
-| `base.css`                              | Page colour and text colour from the theme                                                                                  |
+| `base.css`                              | Page basics: the theme's colours, line breaks, links and what opens in place, the focus ring, a finger's targets            |
 | `fonts/`                                | Static TTFs and OFL licences, for OG images and the SDKs                                                                    |
 | `src/format.ts` (`@sp/ui/format`)       | Money from integer cents, dates in the reader's locale and zone                                                             |
 | `src/theme.ts` (`@sp/ui/theme`)         | The Dark, Light and System setting                                                                                          |

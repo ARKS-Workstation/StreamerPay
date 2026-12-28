@@ -165,6 +165,7 @@ function FileState({ file: { state, why, until, taken } }: Pick<BatchView, 'file
     case 'overdue':
       return (
         <Banner
+          inColumn
           level="warning"
           message="The bank file should have been here by now."
           dismissible={false}
@@ -174,6 +175,7 @@ function FileState({ file: { state, why, until, taken } }: Pick<BatchView, 'file
       return (
         <>
           <Banner
+            inColumn
             level="danger"
             message={`The bank file could not be made. ${why ?? ''}`}
             dismissible={false}
@@ -188,6 +190,7 @@ function FileState({ file: { state, why, until, taken } }: Pick<BatchView, 'file
         <>
           {taken ? (
             <Banner
+              inColumn
               level="warning"
               message={`${taken.by} downloaded a file of this batch before, on ${taken.when}. If our bank got that one, this one pays everybody in it twice.`}
               dismissible={false}

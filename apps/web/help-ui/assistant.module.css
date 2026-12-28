@@ -95,10 +95,3 @@
   gap: var(--sp-space-12);
   align-items: center;
 }
-
-.problem {
-  display: flex;
-  gap: var(--sp-space-8);
-  align-items: center;
-  color: var(--sp-danger);
-}

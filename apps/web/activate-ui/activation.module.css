@@ -139,16 +139,13 @@
   border-top: 1px solid var(--sp-border);
 }
 
-.problem {
-  display: flex;
-  gap: var(--sp-space-8);
-  align-items: flex-start;
-  color: var(--sp-danger);
+/* A day stays on one line, and the button as wide as its word, however narrow the phone. */
+.when {
+  white-space: nowrap;
 }
 
-.problem svg {
+.remove {
   flex: none;
-  margin-top: 2px;
 }
 
 .approved {

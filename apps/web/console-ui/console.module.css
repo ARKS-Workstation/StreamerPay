@@ -89,6 +89,18 @@
   margin: 0;
 }
 
+/* The smaller headings as well, but where a page gives them a space of their own. */
+:where(.page) h3,
+:where(.page) h4 {
+  margin: 0;
+}
+
+/* What a page and its parts say is no wider than it reads (4.3): the width is for the tables. */
+.page > p,
+.section > p {
+  max-width: 680px;
+}
+
 .section {
   display: grid;
   gap: var(--sp-space-16);

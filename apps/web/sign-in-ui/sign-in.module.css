@@ -52,10 +52,6 @@
   margin-block-start: var(--sp-space-8);
 }
 
-.problem {
-  color: var(--sp-danger);
-}
-
 /* Beside each other where both fit. Their words line up with the field's edge. */
 .other {
   display: flex;

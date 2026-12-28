@@ -8,6 +8,6 @@ Confirm https://streamerpay.example/dashboard/settings/payout-details?t=sample-t
 
 The link works until then.
 
-If this wasn't you, reply to this email right away.
+If this wasn’t you, reply to this email right away.
 
 StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden

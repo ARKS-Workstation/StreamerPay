@@ -95,7 +95,9 @@ export default async function JoinPage({ searchParams }: { searchParams: SearchP
           </p>
         ))}
       </section>
-      {problem ? <Banner level="warning" message={signInProblemText(problem, tried)} /> : null}
+      {problem ? (
+        <Banner inColumn level="warning" message={signInProblemText(problem, tried)} />
+      ) : null}
       {inviter ? (
         <ReferredBy id={INVITE_ID} name={inviter.name}>
           <p className="t-body-sm">

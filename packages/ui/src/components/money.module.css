@@ -19,10 +19,16 @@
   justify-items: start;
 }
 
+/* In a row it stands on the line of the words beside it, and its icon in its own middle. */
 .negativeFigure {
   display: inline-flex;
   gap: var(--sp-space-8);
-  align-items: center;
+  align-items: baseline;
+}
+
+.negativeFigure svg {
+  flex: none;
+  align-self: center;
 }
 
 .negativeNote {

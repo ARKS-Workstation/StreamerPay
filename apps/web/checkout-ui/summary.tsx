@@ -84,7 +84,7 @@ export function Summary({
       </h1>
       {notice ? (
         <div ref={said} tabIndex={-1} className={styles.notice} data-checkout-notice="">
-          <Banner level="danger" message={notice} />
+          <Banner inColumn level="danger" message={notice} />
         </div>
       ) : null}
       <div className={styles.receipt}>

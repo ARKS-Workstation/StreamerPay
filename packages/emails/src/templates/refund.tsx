@@ -86,7 +86,7 @@ const ON_ITS_WAY: Readonly<
   another_way: {
     preheader: 'goes back to you another way than to your card.',
     title: 'We paid you back another way.',
-    how: 'Your card’s bank could not accept the money, so we sent it the way we agreed on with you. If it does not arrive, reply to this email.',
+    how: 'Your card’s bank couldn’t accept the money, so we sent it the way we agreed on with you. If it doesn’t arrive, reply to this email.',
   },
 };
 

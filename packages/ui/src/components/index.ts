@@ -10,6 +10,7 @@ export { Tooltip, TOOLTIP_DELAY_MS, TooltipProvider } from './tooltip';
 export { Checkbox, Radio, RadioGroup, Switch } from './choice';
 export { CodeInput } from './code-input';
 export { FieldShell, focusFirstInvalid, SelectField, TextArea, TextField } from './field';
+export { ProblemText } from './problem-text';
 export { SegmentedControl, Tabs, type TabItem } from './tabs';
 export { ConfirmDialog, Dialog } from './dialog';
 export { MAX_TOASTS, ToastProvider, useToast, type ToastInput, type ToastTone } from './toast';

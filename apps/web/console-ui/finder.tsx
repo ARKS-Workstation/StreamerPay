@@ -4,7 +4,6 @@ import { Button, TextField } from '@sp/ui/components';
 import { Fragment, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { consoleRequest, LOST_QUESTION } from './console-request';
-import styles from './console.module.css';
 
 /**
  * Finds something by what a founder types. What it finds takes the place of `children`, until the
@@ -85,7 +84,7 @@ export function Finder<Answer extends object>({
           {...(error ? { error } : {})}
         />
       </form>
-      <p role="status" className={found ? `t-body-sm ${styles.found}` : 'sp-visually-hidden'}>
+      <p role="status" className={found ? 't-body-sm' : 'sp-visually-hidden'}>
         {found ? says(found.typed, found.answer) : ''}
       </p>
       {found ? (

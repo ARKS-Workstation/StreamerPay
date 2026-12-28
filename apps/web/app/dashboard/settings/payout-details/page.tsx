@@ -81,11 +81,15 @@ const LINK_TEXTS: Record<
   },
 };
 
-const inWords = ({ name, country, ending }: ShownDetails): string =>
-  `${name}, ${countryName(country)}, •••• ${ending}`;
+/** An account by the end of its number, in mono as every code (design 4.1, 7.3). */
+const endingOf = (ending: string) => <span className="t-mono">•••• {ending}</span>;
+const inWords = ({ name, country, ending }: ShownDetails) => (
+  <>
+    {name}, {countryName(country)}, {endingOf(ending)}
+  </>
+);
 /** Those that count now: enough to compare, and no name for somebody who should not be here. */
-const before = (details: ShownDetails): string =>
-  inWords({ ...details, name: maskedName(details.name) });
+const before = (details: ShownDetails) => inWords({ ...details, name: maskedName(details.name) });
 
 /** The page behind the link in our email: opening it changes nothing, its button does. */
 async function FromLink({ token }: { token: string }) {
@@ -126,7 +130,7 @@ async function FromLink({ token }: { token: string }) {
   const onItsWay = underWay ? (
     <p className="t-body" data-payout-details="under-way">
       <PayoutUnderWay
-        ending={<PrivateText value={hide(`•••• ${underWay}`)} label="The account before" />}
+        ending={<PrivateText value={hide(endingOf(underWay))} label="The account before" />}
       />
     </p>
   ) : null;
@@ -176,7 +180,7 @@ async function FromLink({ token }: { token: string }) {
         intro={
           <>
             Your payouts go to{' '}
-            <PrivateText value={hide(`•••• ${details.ending}`)} label="Your account" /> from now on.
+            <PrivateText value={hide(endingOf(details.ending))} label="Your account" /> from now on.
             {first
               ? null
               : ` We hold the next one for ${NOTICE_DAYS.bankChange} days after a change.`}
@@ -250,7 +254,7 @@ export default async function PayoutDetailsPage({
   // First ones that nobody has confirmed yet are given once more without a wait after it.
   const changes = current !== null && current.state !== 'unconfirmed';
   const title = changes ? 'Change your bank details' : 'Add your bank details';
-  const account = current && <PrivateText value={`•••• ${current.ending}`} label="Your account" />;
+  const account = current && <PrivateText value={endingOf(current.ending)} label="Your account" />;
   const fresh = session !== null && isFreshSignIn(session, now);
   const what = signInProblem(oneParam(query.signin));
   const provider = joinProvider(oneParam(query.with)) ?? 'twitch';
@@ -298,7 +302,9 @@ export default async function PayoutDetailsPage({
           title={title}
           intro="First, sign in again: this decides where your money goes, so we make sure it’s you."
         >
-          {what ? <Banner level="warning" message={signInProblemText(what, provider)} /> : null}
+          {what ? (
+            <Banner inColumn level="warning" message={signInProblemText(what, provider)} />
+          ) : null}
           <SignInChoices back="payout_details" />
         </Column>
       }

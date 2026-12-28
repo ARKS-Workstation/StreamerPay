@@ -1,7 +1,7 @@
 'use client';
 
 import type { LibraryBuild } from '@sp/db';
-import { Button, SegmentedControl } from '@sp/ui/components';
+import { Button, ProblemText, SegmentedControl } from '@sp/ui/components';
 import { formatSize } from '@sp/ui/format';
 import { useEffect, useId, useState } from 'react';
 
@@ -103,6 +103,7 @@ export function Download({
       <Button
         variant={primary ? 'primary' : 'secondary'}
         size="lg"
+        className={styles.get}
         loading={busy}
         onClick={() => void download()}
       >
@@ -116,16 +117,17 @@ export function Download({
           Your right to withdraw ends when the download starts.
         </p>
       ) : null}
-      <p className={`t-body-sm ${problem ? styles.problem : ''}`} role="status">
-        {busy
-          ? 'Preparing your download…'
-          : (problem ??
-            (link
-              ? link.over
-                ? 'That link has expired. If your download broke off, get a fresh one.'
-                : 'Your download is starting.'
-              : ''))}
-      </p>
+      <div className="t-body-sm" role="status">
+        {busy ? (
+          'Preparing your download…'
+        ) : problem ? (
+          <ProblemText>{problem}</ProblemText>
+        ) : link?.over ? (
+          'That link has expired. If your download broke off, get a fresh one.'
+        ) : link ? (
+          'Your download is starting.'
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -13,8 +13,9 @@
   cursor: pointer;
 }
 
-/* The note lines up with the label text, past the 20px box (or 36px switch) and its gap. */
-.choiceWrap > .note {
+/* What stands under the label lines up with it, past the 20px box (or 36px switch) and its gap. */
+.choiceWrap > .note,
+.choiceWrap > .error {
   padding-left: calc(20px + var(--sp-space-8));
 }
 
@@ -24,12 +25,18 @@
 
 .label {
   color: var(--sp-text);
+  text-wrap-style: pretty;
+}
+
+/* In a table, in the middle of its box as well. */
+.small .label {
+  padding-block: calc((24px - 1lh) / 2);
 }
 
 .note {
   margin: 0;
   color: var(--sp-text-2);
-  text-wrap: pretty;
+  text-wrap-style: pretty;
 }
 
 .box {
@@ -51,6 +58,11 @@
 
 .radio {
   border-radius: var(--sp-radius-pill);
+}
+
+.box[aria-invalid='true'],
+.group[aria-invalid='true'] .box {
+  border-color: var(--sp-danger);
 }
 
 .box:checked {
@@ -156,12 +168,6 @@
   color: var(--sp-text);
 }
 
-.error,
-.note.error {
-  margin: 0;
-  color: var(--sp-danger);
-}
-
 /* On touch a finger needs 44px (design 5.2): the label's line is that tall, and the switch and the
    box in front of it stay in its middle. */
 @media (pointer: coarse) {
@@ -169,7 +175,8 @@
     gap: 0;
   }
 
-  .label {
+  .label,
+  .small .label {
     padding-block: calc((44px - 1lh) / 2);
   }
 

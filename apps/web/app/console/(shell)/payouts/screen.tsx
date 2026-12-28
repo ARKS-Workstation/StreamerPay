@@ -22,6 +22,7 @@ import {
   NoPayouts,
   PayoutTable,
 } from '../../../../console-ui/payouts';
+import own from '../../../../console-ui/payouts.module.css';
 import { SaidHere, SaidTogether } from '../../../../console-ui/said';
 import { requireConsoleViewer } from '../../../../lib/console-viewer';
 import { webSql } from '../../../../lib/db';
@@ -64,7 +65,7 @@ function Batch({ batch, next }: { batch: BatchView; next: string }) {
       {batch.rows.length > 0 ? <PayoutTable batch={batch} /> : null}
       {batch.failed.length > 0 ? (
         <>
-          <h3 className="t-h4">Failed transfers</h3>
+          <h3 className={`t-h4 ${own.failed}`}>Failed transfers</h3>
           <FailedTable rows={batch.failed} />
         </>
       ) : null}
@@ -108,6 +109,7 @@ export async function PayoutsScreen({ month = null }: { month?: string | null })
         )}
         {paused ? (
           <Banner
+            inColumn
             level="warning"
             message="No batch is drafted while payout drafting is paused."
             link={{ href: '/console/switches', label: 'Kill switches' }}
@@ -116,6 +118,7 @@ export async function PayoutsScreen({ month = null }: { month?: string | null })
         ) : null}
         {unchecked > 0 ? (
           <Banner
+            inColumn
             level="info"
             message={
               unchecked === 1

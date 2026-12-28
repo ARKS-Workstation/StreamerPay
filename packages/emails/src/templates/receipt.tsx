@@ -112,7 +112,7 @@ export function ReceiptEmail({
       {...(origin ? { origin } : {})}
     >
       {order.capsuleUrl ? <Capsule src={order.capsuleUrl} game={order.game} /> : null}
-      <Title>It&apos;s yours.</Title>
+      <Title>It’s yours.</Title>
       <Paragraph>
         {order.game} is in your library. Download it there and play. This email is your receipt.
       </Paragraph>

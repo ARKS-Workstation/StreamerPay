@@ -89,7 +89,12 @@
   width: max-content;
   max-width: 100%;
   border-radius: var(--sp-radius-sm);
-  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .said summary:hover {
+    text-decoration: underline;
+  }
 }
 
 /* A finger needs 44px (design 5.2). */

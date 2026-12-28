@@ -140,7 +140,7 @@ describe('the notify-me confirmation email (plan 9.5)', () => {
     const id = await signUp('viewer+launch@example.test');
     expect(await sendQueuedMessage(deps(), id)).toMatchObject({ status: 'sent' });
     const [sent] = transport.sent;
-    expect(sent?.subject).toBe("You're on the list for Horror game");
+    expect(sent?.subject).toBe('You’re on the list for Horror game');
     expect(links(sent?.text, '/notify/confirm')).toEqual([]);
     expect(links(sent?.html, '/notify/confirm')).toEqual([]);
   });

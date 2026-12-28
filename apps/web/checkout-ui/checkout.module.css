@@ -34,17 +34,14 @@
   border-radius: var(--sp-radius-md);
 }
 
-/* The placeholder: a 2px rule in the game's colour (3.3); its title needs the larger capsule. */
+/* The placeholder has the game's colour (3.3): on its edge, as in the library, while it is too small
+   for the title. */
 .capsule:has(.capsuleTitle) {
-  align-items: flex-end;
-  padding: var(--sp-space-12);
+  border-block-end: 2px solid var(--sp-game);
 }
 
 .capsuleTitle {
-  flex: 1;
-  height: 0;
-  overflow: hidden;
-  border-block-end: 2px solid var(--sp-game);
+  display: none;
 }
 
 .capsuleArt {
@@ -65,6 +62,18 @@
 .step h1 {
   margin: 0;
   text-wrap: pretty;
+}
+
+/* The code, and the button that takes it off: beside it, or under it from its first letter on. */
+.code {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--sp-space-24);
+  align-items: center;
+}
+
+.code form {
+  margin-inline-start: calc(-1 * var(--sp-space-16) - 1px);
 }
 
 .quiet {
@@ -182,12 +191,16 @@
     border-radius: var(--sp-radius-lg);
   }
 
+  /* Room for the title, on a 2px rule, as on the store's own cards. */
   .capsule:has(.capsuleTitle) {
+    align-items: flex-end;
     padding: var(--sp-space-24);
+    border-block-end: 1px solid var(--sp-border);
   }
 
   .capsuleTitle {
-    height: auto;
+    display: block;
     padding-block-end: var(--sp-space-8);
+    border-block-end: 2px solid var(--sp-game);
   }
 }

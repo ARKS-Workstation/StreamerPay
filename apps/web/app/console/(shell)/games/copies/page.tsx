@@ -1,4 +1,4 @@
-import { E3_PER_HOUR, MAX_ACTIVE_DEVICES } from '@sp/config';
+import { CREATOR_COPIES_FOR, E3_PER_HOUR, MAX_ACTIVE_DEVICES } from '@sp/config';
 import {
   countPlaytesters,
   e3Outlook,
@@ -109,8 +109,10 @@ export default async function FreeCopiesPage() {
       </p>
       <h1 className="t-h2">Free copies</h1>
       <p className={`t-body ${styles.muted}`}>
-        Every creator has a copy of each game as soon as their account works, and keeps it until the
-        account is closed. Playtest copies and review copies start here.
+        {CREATOR_COPIES_FOR === 'full_tier'
+          ? 'A creator gets a copy of each game at full tier'
+          : 'Every creator has a copy of each game as soon as their account works'}
+        , and keeps it until the account is closed. Playtest copies and review copies start here.
       </p>
       <section className={styles.section} aria-labelledby="playtests">
         <h2 className="t-h3" id="playtests">

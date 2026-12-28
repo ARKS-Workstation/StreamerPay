@@ -12,13 +12,23 @@ body {
   font-family: var(--sp-font-sans);
 }
 
-/* Line breaks (design 4.2): a heading's lines come out even, and no text ends on one lone word. */
+/* Line breaks (design 4.3): a heading's lines come out even, and no text ends on one lone word. */
 :where(h1, h2, h3) {
   text-wrap: balance;
 }
 
-:where(p, li, dd, figcaption) {
+:where(p, li, dt, dd, figcaption) {
   text-wrap: pretty;
+}
+
+/* A table may keep a cell on one line, which "text-wrap" would undo. */
+:where(td) {
+  text-wrap-style: pretty;
+}
+
+/* What stands out in a text has the weight of a heading (design 4.3): 700 is for display type. */
+:where(strong, b) {
+  font-weight: 600;
 }
 
 /*
@@ -35,12 +45,49 @@ body {
 }
 
 /*
- * Inline links (design 2.2): the link colour, always underlined. Components and layouts that use
- * links as controls (buttons, navigation) set their own colour.
+ * Inline links (design 2.2): the link colour, always underlined, and the line thicker under a
+ * pointer (7.1). Components and layouts that use links as controls (buttons, navigation) set their
+ * own colour.
  */
 a {
   color: var(--sp-link);
+  text-decoration-thickness: 1px;
   text-underline-offset: 0.15em;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  a:hover {
+    text-decoration-thickness: 2px;
+  }
+}
+
+/*
+ * What opens and closes (`details`) has Lucide's chevron before its words, 16px wide and 8px from
+ * them (design 5.5), and not the browser's own triangle. Once open it points down, without a turn.
+ */
+summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::before {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  margin-inline: 4.5px calc(4.5px + var(--sp-space-8));
+  border: solid currentcolor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(-45deg);
+  content: '';
+}
+
+details[open] > summary::before {
+  transform: translateY(-3px) rotate(45deg);
 }
 
 /*

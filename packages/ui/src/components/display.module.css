@@ -10,6 +10,12 @@
   color: var(--sp-text);
 }
 
+.inColumn {
+  padding-inline: var(--sp-space-16);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+}
+
 .banner[data-level='info'] {
   background-color: color-mix(in srgb, var(--sp-info) 14%, var(--sp-surface-1));
 }
@@ -47,12 +53,6 @@
 .bannerText a {
   margin-left: var(--sp-space-8);
   color: inherit;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 2px;
-}
-
-.bannerText a:hover {
-  text-decoration-thickness: 2px;
 }
 
 /* Skeleton: surface-2 blocks shaped like the content; radius 4 for lines, 12 for media. */

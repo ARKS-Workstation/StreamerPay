@@ -235,13 +235,13 @@ describe('A founder’s answer (plan 11.3, P22)', () => {
 describe('Code (design 10.2)', () => {
   it('shows the six digits in mono at 32px with 0.3em tracking, the expiry from config, no button', async () => {
     const { html, text } = await renderEmail(
-      <CodeEmail company={SAMPLE_COMPANY} context="Here's your code." code="482913" />,
+      <CodeEmail company={SAMPLE_COMPANY} context="Here’s your code." code="482913" />,
     );
     expect(html).toMatch(/font-size:32px[^"]*letter-spacing:0.3em[^"]*">482913</);
     expect(html).toContain(`background-color:${emailColors.light['surface-2']}`);
     expect(text).toContain('482913');
     expect(text).toContain(
-      `It expires in ${SIGN_IN_CODE_SECONDS / 60} minutes. If you didn't ask for it, ignore this email.`,
+      `It expires in ${SIGN_IN_CODE_SECONDS / 60} minutes. If you didn’t ask for it, ignore this email.`,
     );
     expect(html).not.toContain('class="sp-button"');
     expect(text).not.toMatch(/unsubscribe/i);
@@ -258,13 +258,13 @@ describe('Confirm (design 10.2)', () => {
   it('says how long the link works, from config, only when there is an action', async () => {
     const withAction = (await rendered).find((e) => e.name === 'confirm-opt-in');
     expect(withAction?.text).toContain(`The link works for ${CONFIRM_LINK_SECONDS / 3600} hours.`);
-    expect(withAction?.text).toContain("If this wasn't you, ignore this email.");
+    expect(withAction?.text).toContain('If this wasn’t you, ignore this email.');
     const untilThen = (await rendered).find((e) => e.name === 'confirm-bank-details');
     expect(untilThen?.text).toContain('The link works until then.');
     const notice = (await rendered).find((e) => e.name === 'confirm-came-back');
     expect(notice?.text).not.toContain('The link works');
     expect(notice?.html).not.toContain('class="sp-button"');
-    expect(notice?.text).toContain("If this wasn't you, reply to this email right away.");
+    expect(notice?.text).toContain('If this wasn’t you, reply to this email right away.');
   });
 
   it('asks a notify-me sign-up to confirm, or says the address is on the list (plan 9.5)', async () => {
@@ -276,7 +276,7 @@ describe('Confirm (design 10.2)', () => {
       'You asked to hear when Horror launches, from viewer@example.com.',
     );
     expect(listed?.html).not.toContain('class="sp-button"');
-    expect(listed?.text).toContain("You're on the list already");
+    expect(listed?.text).toContain('You’re on the list already');
     expect(listed?.text).not.toContain('The link works');
     // Every email about a list can end it (plan 9.5).
     for (const email of [asks, listed]) {
@@ -441,11 +441,10 @@ describe('Refund confirmation (design 10.2, Refund Policy 9.7, 11 and 13)', () =
   });
 
   it('says nothing of the card when a founder paid it back some other way (9.6)', async () => {
-    const { html, text, plain } = await refund({ cause: 'other', to: 'another_way' });
-    expect(html).toContain('We paid you back another way.');
-    expect(text).not.toContain('5 to 10 days');
+    const { html, plain } = await refund({ cause: 'other', to: 'another_way' });
+    expect(plain).toMatch(/we paid you back another way\./i);
     expect(plain).toContain(
-      'We refunded your order for Horror in full. Your card’s bank could not accept the money, so we sent it the way we agreed on with you.',
+      'We refunded your order for Horror in full. Your card’s bank couldn’t accept the money, so we sent it the way we agreed on with you.',
     );
     expect(plain).toContain('The game has left your library.');
     expect(`${html} ${plain}`).not.toMatch(/on its way|to the card|5 to 10 days/);
@@ -513,10 +512,10 @@ describe('Refund that the bank sent back (Refund Policy 9.6)', () => {
 
   it('says where the money is, and what the buyer can do now', async () => {
     const { text, plain } = await refund();
-    expect(plain).toContain('We refunded $29.15 for Horror, and your bank could not accept it.');
+    expect(plain).toContain('We refunded $29.15 for Horror, and your bank couldn’t accept it.');
     expect(plain).toContain('The money is with us again.');
     expect(plain).toContain(
-      'Reply to this email, and we will agree with you on another way to pay you back.',
+      'Reply to this email, and we’ll agree with you on another way to pay you back.',
     );
     expect(plain).toContain('Until then you have the game. It’s in your library.');
     expect(text).toContain(

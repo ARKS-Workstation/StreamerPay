@@ -216,8 +216,9 @@ export function LegalText({ name, reader }: { name: LegalName; reader?: CodeAndP
           </h1>
           <p className={`t-body-sm ${styles.version}`}>{versionLine(document)}</p>
           {document.status === 'draft' ? (
-            <div className={styles.draft} data-draft="">
+            <div data-draft="">
               <Banner
+                inColumn
                 level="warning"
                 dismissible={false}
                 message="DRAFT. A lawyer hasn’t approved this text yet, and it can still change."

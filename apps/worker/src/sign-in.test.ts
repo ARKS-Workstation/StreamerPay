@@ -114,7 +114,7 @@ describe('the sign-in code email (plan 6.1, design 10.2)', () => {
       subject: 'Your StreamerPay sign-in code',
       headers: {},
     });
-    expect(sent?.text).toContain("Here's your code for signing in to StreamerPay.");
+    expect(sent?.text).toContain('Here’s your code for signing in to StreamerPay.');
     const code = codeIn(sent?.text);
     expect(sent?.html).toContain(code);
     // Nowhere else: not in the subject, and not in the database.

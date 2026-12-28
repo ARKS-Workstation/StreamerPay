@@ -37,9 +37,10 @@
   gap: var(--sp-space-4);
 }
 
-/* Lines of 72 characters at most (4.3). */
+/* What a page says is no wider than it reads (4.3). */
+.section > p,
 .heading > p,
-.section > p {
+.cardText > p {
   max-width: 680px;
 }
 

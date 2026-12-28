@@ -206,7 +206,7 @@ export function QueueEmpty() {
   useOpened(box);
   return (
     <div ref={box} className={styles.empty} tabIndex={-1}>
-      <EmptyState icon={Inbox} title="Queue's clear.">
+      <EmptyState icon={Inbox} title="Queue’s clear.">
         Go play something.
       </EmptyState>
     </div>

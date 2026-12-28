@@ -150,7 +150,9 @@ async function SignInFirst({ query }: { query: Query }) {
         title="Your account"
         lead="We’ll send a code to sign in to the address you bought your games with."
         notice={
-          what ? <Banner level="warning" message={signInProblemText(what, provider)} /> : null
+          what ? (
+            <Banner inColumn level="warning" message={signInProblemText(what, provider)} />
+          ) : null
         }
       >
         <StreamerSignIn back="account" />

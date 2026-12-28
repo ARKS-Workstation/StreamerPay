@@ -51,6 +51,7 @@ export default async function LaunchesPage() {
       </p>
       {unworded.length > 0 ? (
         <Banner
+          inColumn
           level="warning"
           message={
             unworded.length === 2

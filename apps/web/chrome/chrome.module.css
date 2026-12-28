@@ -244,9 +244,10 @@ button.navLink {
   }
 }
 
-/* The header's row: the line under the current link. */
+/* The header's row: the line under the current link. Its last word ends where the page does. */
 .nav-header {
   gap: var(--sp-space-8);
+  margin-inline-end: calc(-1 * var(--sp-space-8));
 }
 
 .nav-header .navLink {

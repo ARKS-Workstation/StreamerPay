@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronDown, CircleAlert, type LucideIcon } from 'lucide-react';
+import { ChevronDown, type LucideIcon } from 'lucide-react';
 import {
   useId,
   type InputHTMLAttributes,
@@ -12,6 +12,7 @@ import {
 
 import styles from './field.module.css';
 import { Icon } from './icon';
+import { ProblemText } from './problem-text';
 import { ShortcutHint, useShortcutKey } from './shortcuts';
 
 /**
@@ -62,10 +63,7 @@ export function FieldShell({
       </label>
       {children({ id, describedBy: note ? noteId : undefined, invalid: Boolean(error) })}
       {error ? (
-        <p id={noteId} className={`t-body-sm ${styles.error}`}>
-          <Icon icon={CircleAlert} size={16} />
-          <span>{error}</span>
-        </p>
+        <ProblemText id={noteId}>{error}</ProblemText>
       ) : note ? (
         <p id={noteId} className={`t-body-sm ${styles.help}`}>
           {note}

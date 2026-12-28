@@ -96,6 +96,25 @@ for (const [width, mobile] of [
   });
 }
 
+test('a text on a page keeps to the scale, and its links answer a pointer (design 4.3, 5.5, 7.1)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.goto('/help/refunds');
+  const text = page.getByRole('article');
+  const link = text.getByRole('link', { name: 'your library' }).first();
+  await expect(link).toHaveCSS('text-decoration-thickness', '1px');
+  await link.hover();
+  await expect(link).toHaveCSS('text-decoration-thickness', '2px');
+  // 700 is for display type alone, which a browser gives to `strong`.
+  await expect(text.locator('strong').first()).toHaveCSS('font-weight', '600');
+  // What opens in place has our own mark, not the browser's triangle.
+  await expect(text.locator('summary')).toHaveCSS('list-style-type', 'none');
+
+  await page.goto('/dev/design');
+  await expect(page.locator('textarea').first()).toHaveCSS('line-height', '24px');
+});
+
 for (const [locale, timezoneId] of [
   ['en-GB', 'America/Los_Angeles'],
   ['en-US', 'UTC'],

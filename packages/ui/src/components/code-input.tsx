@@ -139,7 +139,7 @@ export function CodeInput({
   return (
     <FieldShell label={label} help={help} error={message} className={className}>
       {(control) => (
-        // A field is set in the type around it (`font: inherit`), so the size of a code is here.
+        // A field without a type of its own takes the one around it (base.css): the size of a code.
         <span className={`t-mono-xl ${styles.control}`}>
           <input
             {...rest}

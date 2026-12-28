@@ -60,13 +60,6 @@
   color: var(--sp-text-2);
 }
 
-/* The banner sits in the text column here, so it has the corners of a card. */
-.draft > div {
-  padding-inline: var(--sp-space-16);
-  border: 1px solid var(--sp-border);
-  border-radius: var(--sp-radius-md);
-}
-
 .text > section {
   margin-top: var(--sp-space-64);
 }
@@ -269,7 +262,13 @@
 .folded summary {
   padding: var(--sp-space-12) var(--sp-space-16);
   border-radius: var(--sp-radius-md);
-  cursor: pointer;
+  transition: background-color var(--sp-dur-s) var(--sp-ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .folded summary:hover {
+    background-color: var(--sp-surface-1);
+  }
 }
 
 .folded .contents {

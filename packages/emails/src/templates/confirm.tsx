@@ -29,8 +29,8 @@ export interface ConfirmEmailProps {
 const hours = CONFIRM_LINK_SECONDS / 3600;
 
 const CLOSING = {
-  'opt-in': "If this wasn't you, ignore this email.",
-  security: "If this wasn't you, reply to this email right away.",
+  'opt-in': 'If this wasn’t you, ignore this email.',
+  security: 'If this wasn’t you, reply to this email right away.',
 } as const;
 
 /**

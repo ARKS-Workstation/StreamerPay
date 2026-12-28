@@ -13,6 +13,11 @@
   text-wrap: pretty;
 }
 
+/* A line is no longer than it reads (4.3), however wide the page. */
+.account p {
+  max-width: 680px;
+}
+
 /* One field and its button, as at the checkout. */
 .signIn {
   display: grid;

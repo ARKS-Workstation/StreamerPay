@@ -6,12 +6,14 @@ import {
   Button,
   Checkbox,
   focusFirstInvalid,
+  Icon,
+  ProblemText,
   SelectField,
   TextArea,
 } from '@sp/ui/components';
-import { CircleAlert, CircleCheck } from 'lucide-react';
+import { CircleCheck } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import layout from '../legal-ui/legal.module.css';
 import { CONTACT_PATH, CONTACT_SEND_PATH } from '../lib/paths';
@@ -59,15 +61,6 @@ async function send(body: object): Promise<Answer> {
   }
 }
 
-function Problem({ children }: { children: ReactNode }) {
-  return (
-    <p className={`t-body-sm ${styles.problem}`} role="alert">
-      <CircleAlert size={16} aria-hidden="true" />
-      <span>{children}</span>
-    </p>
-  );
-}
-
 /** What stands in the form's place once it was sent, and then takes the focus from it. */
 function Sent({ reference, view }: { reference: string; view: ContactView }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -77,7 +70,7 @@ function Sent({ reference, view }: { reference: string; view: ContactView }) {
   }, [inPlace]);
   return (
     <section className={styles.sent} aria-labelledby="sent-title" data-contact="sent">
-      <CircleCheck size={24} aria-hidden="true" />
+      <Icon icon={CircleCheck} size={24} className={inPlace ? 'sp-check-in' : ''} />
       <h1 id="sent-title" ref={heading} tabIndex={-1} className="t-h2">
         Sent. We’ll reply by email.
       </h1>
@@ -172,6 +165,7 @@ export function ContactForm({ view }: { view: ContactView }) {
       </header>
       {view.again ? (
         <Banner
+          inColumn
           level="warning"
           dismissible={false}
           message="That didn’t go through. Please write your message again."
@@ -250,7 +244,7 @@ export function ContactForm({ view }: { view: ContactView }) {
             Send
           </Button>
           {problem ? (
-            <Problem>
+            <ProblemText role="alert">
               {problem.message}{' '}
               {problem.code === 'signed_out' ? (
                 <>
@@ -261,7 +255,7 @@ export function ContactForm({ view }: { view: ContactView }) {
                   , then come back and press Send.
                 </>
               ) : null}
-            </Problem>
+            </ProblemText>
           ) : null}
         </div>
         <p className={`t-body-sm ${styles.where}`}>

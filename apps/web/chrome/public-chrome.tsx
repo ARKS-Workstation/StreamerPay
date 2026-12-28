@@ -53,7 +53,7 @@ export async function PublicChrome({ children }: { children: ReactNode }) {
       </main>
       <footer className={styles.footer}>
         <div className={`${styles.container} ${styles.footerGrid}`}>
-          <nav aria-label="Footer" className={styles.footerNav}>
+          <nav aria-label="Footer" className={`t-body ${styles.footerNav}`}>
             <ul>
               {FOOTER_NAV.map((item) => (
                 <li key={item.href}>
@@ -64,7 +64,7 @@ export async function PublicChrome({ children }: { children: ReactNode }) {
           </nav>
           {viewer.signedIn ? (
             // Opens as a new document: signed out by then, it asks for a sign-in with its bot check.
-            <p className={styles.footerNav}>
+            <p className={`t-body ${styles.footerNav}`}>
               <a href={ACCOUNT_PATH}>Your account</a>
             </p>
           ) : (

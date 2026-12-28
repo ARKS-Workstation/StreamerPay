@@ -23,7 +23,7 @@ export const signInCodeTemplate: MessageTemplate = {
     const email = createElement(CodeEmail, {
       company,
       origin,
-      context: "Here's your code for signing in to StreamerPay.",
+      context: 'Here’s your code for signing in to StreamerPay.',
       code,
     });
     return { subject: CODE_SUBJECT, ...(await renderEmail(email)) };

@@ -98,6 +98,11 @@
   text-align: left;
 }
 
+/* Of the row's type, a label's, and not bold as a browser has it. */
+.sales th {
+  font-weight: inherit;
+}
+
 .game {
   display: flex;
   gap: var(--sp-space-8);
@@ -221,6 +226,10 @@
   gap: var(--sp-space-12);
 }
 
+.invited > p {
+  max-width: 680px;
+}
+
 .totals {
   display: flex;
   flex-wrap: wrap;
@@ -237,6 +246,13 @@
 
 .totals dd {
   margin: 0;
+}
+
+/* As high as a state's chip, so that the figures stand on one line. */
+.totals dt {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
 }
 
 /* The shape of it all while it is being looked up. */

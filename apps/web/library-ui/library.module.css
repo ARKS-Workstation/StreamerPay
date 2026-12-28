@@ -80,8 +80,10 @@
   text-decoration: none;
 }
 
-.name a:hover {
-  text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+  .name a:hover {
+    text-decoration: underline;
+  }
 }
 
 .extra {
@@ -91,15 +93,22 @@
 
 .howTo summary {
   width: fit-content;
+  border-radius: var(--sp-radius-sm);
   color: var(--sp-text-2);
-  cursor: pointer;
+  transition: color var(--sp-dur-s) var(--sp-ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .howTo summary:hover {
+    color: var(--sp-text);
+  }
 }
 
 .howTo[open] summary {
   margin-block-end: var(--sp-space-12);
 }
 
-/* 44px high to a finger, with its arrow. */
+/* 44px high to a finger. */
 @media (pointer: coarse) {
   .howTo summary {
     padding-block: 10px;
@@ -134,23 +143,19 @@
 
 /* On a phone it is as wide as the checkout's buttons. */
 @media (max-width: 767.98px) {
-  .download > button {
+  .get {
     width: 100%;
   }
 }
 
 /* Nothing to say takes no room. */
-.download p:empty,
+.download > :empty,
 .said:empty {
   display: none;
 }
 
 .quiet {
   color: var(--sp-text-2);
-}
-
-.problem {
-  color: var(--sp-danger);
 }
 
 .steps {
@@ -171,6 +176,13 @@
   border-block-start: 1px solid var(--sp-border);
 }
 
+.foot > div {
+  display: grid;
+  gap: var(--sp-space-8);
+  align-content: start;
+  justify-items: start;
+}
+
 .ofGame {
   display: grid;
   gap: var(--sp-space-8);
@@ -180,6 +192,13 @@
 .devices {
   display: grid;
   gap: var(--sp-space-12);
+}
+
+/* The columns of one game's table stand where those of the next one do. */
+@media (min-width: 768px) {
+  .devices table {
+    table-layout: fixed;
+  }
 }
 
 /* A device's system, under its name. */
@@ -196,8 +215,8 @@
 }
 
 /* Its first letter stands where the lines above begin. */
-.refund > button {
-  margin-inline-start: calc(-1 * var(--sp-space-16));
+.ask {
+  margin-inline-start: calc(-1 * var(--sp-space-16) - 1px);
 }
 
 /* In the dialog: what was said, then what can be done. */
@@ -207,7 +226,6 @@
 }
 
 .flow p,
-.wrong,
 .paths p {
   margin: 0;
   text-wrap: pretty;
@@ -225,18 +243,6 @@
   display: grid;
   gap: var(--sp-space-8);
   justify-items: start;
-}
-
-.wrong {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  gap: var(--sp-space-8);
-  align-items: baseline;
-  color: var(--sp-danger);
-}
-
-.wrong svg {
-  translate: 0 2px;
 }
 
 /* The focus comes here to have the answer read, or when the button is gone. */

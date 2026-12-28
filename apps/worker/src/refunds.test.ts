@@ -385,9 +385,7 @@ describe('a refund does not get there (plan 5.5, P4, Refund Policy 9.6)', () => 
       ...{ to: order.email, subject: 'Your bank sent your refund for Horror game back' },
     });
     expect(words(mail?.text)).toContain('We refunded $26.99 for Horror game, and your bank could');
-    expect(words(mail?.text)).toContain(
-      'Reply to this email, and we will agree with you on another',
-    );
+    expect(words(mail?.text)).toContain('Reply to this email, and we’ll agree with you on another');
     expect(words(mail?.text)).toContain('Until then you have the game. It’s in your library.');
     expect(await itemsAbout(order.orderId)).toMatchObject([
       {
@@ -531,7 +529,7 @@ describe('a refund does not get there (plan 5.5, P4, Refund Policy 9.6)', () => 
     const [mail, ...more] = shop.outbox.sent;
     expect(more).toEqual([]);
     expect(mail).toMatchObject({ to: order.email, subject: 'Your refund for Horror game' });
-    expect(mail?.html).toContain('We paid you back another way.');
+    expect(words(mail?.text)).toMatch(/we paid you back another way\./i);
     expect(words(mail?.text)).toContain('We refunded your order for Horror game in full.');
     expect(words(mail?.text)).toContain('The game has left your library.');
     // Their bank shows no such credit on the card.

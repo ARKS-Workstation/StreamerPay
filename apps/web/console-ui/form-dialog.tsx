@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Dialog, TextField } from '@sp/ui/components';
+import { Button, Dialog, ProblemText, TextField } from '@sp/ui/components';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 
@@ -135,11 +135,7 @@ export function FormDialog<Field extends string>({
           />
         )}
         {preview}
-        {errors.form ? (
-          <p role="alert" className={`t-body-sm ${styles.error}`}>
-            {errors.form}
-          </p>
-        ) : null}
+        {errors.form ? <ProblemText role="alert">{errors.form}</ProblemText> : null}
         <div className={forms.submit}>
           <Button onClick={close}>Cancel</Button>
           <Button type="submit" variant={destructive ? 'danger' : 'primary'} loading={busy}>

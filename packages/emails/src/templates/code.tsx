@@ -36,7 +36,7 @@ export function CodeEmail({ company, origin, context, code }: CodeEmailProps) {
       <Paragraph>{context}</Paragraph>
       <MonoBlock code>{code}</MonoBlock>
       <Paragraph secondary>
-        It expires in {minutes} minutes. If you didn&apos;t ask for it, ignore this email.
+        It expires in {minutes} minutes. If you didn’t ask for it, ignore this email.
       </Paragraph>
     </BaseLayout>
   );

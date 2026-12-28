@@ -175,7 +175,13 @@
   padding: var(--sp-space-12) var(--sp-space-16);
   border-radius: var(--sp-radius-lg);
   overflow-wrap: anywhere;
-  cursor: pointer;
+  transition: background-color var(--sp-dur-s) var(--sp-ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .section summary:hover {
+    background-color: var(--sp-surface-2);
+  }
 }
 
 .section summary :is(h3, h4) {
@@ -188,6 +194,12 @@
   border-radius: var(--sp-radius-lg);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+  text-wrap-style: pretty;
+}
+
+/* No wider than it reads (4.3); a long one scrolls at the card's edge. */
+.text:not([tabindex]) {
+  max-width: 680px;
 }
 
 /* A long one, which takes the keyboard's focus so that it can be scrolled (LongText). */

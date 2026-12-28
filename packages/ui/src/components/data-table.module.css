@@ -89,6 +89,10 @@
   white-space: nowrap;
 }
 
+.words {
+  min-width: 160px;
+}
+
 .sort {
   display: inline-flex;
   gap: var(--sp-space-4);

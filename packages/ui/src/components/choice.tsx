@@ -4,6 +4,7 @@ import * as RadixSwitch from '@radix-ui/react-switch';
 import { useId, type InputHTMLAttributes, type ReactNode } from 'react';
 
 import styles from './choice.module.css';
+import { ProblemText } from './problem-text';
 
 /**
  * Checkbox, radio and switch (design 7.2): native checkbox and radio inputs, so forms and
@@ -24,11 +25,12 @@ function Choice({
   label,
   note,
   error,
+  small = false,
   disabledReason,
   className,
   onClick,
   ...rest
-}: ChoiceText & { type: 'checkbox' | 'radio'; error?: ReactNode } & Omit<
+}: ChoiceText & { type: 'checkbox' | 'radio'; error?: ReactNode; small?: boolean } & Omit<
     InputHTMLAttributes<HTMLInputElement>,
     'type'
   >) {
@@ -42,7 +44,7 @@ function Choice({
         .filter(Boolean)
         .join(' ')}
     >
-      <label className={styles.choice}>
+      <label className={small ? `${styles.choice} ${styles.small}` : styles.choice}>
         <input
           {...rest}
           type={type}
@@ -55,7 +57,7 @@ function Choice({
             else onClick?.(event);
           }}
         />
-        <span className={`t-body ${styles.label}`}>{label}</span>
+        <span className={`${small ? 't-body-sm' : 't-body'} ${styles.label}`}>{label}</span>
       </label>
       {/* Outside the label: the note describes the choice, it is not part of its name. */}
       {noteId ? (
@@ -64,9 +66,9 @@ function Choice({
         </span>
       ) : null}
       {errorId ? (
-        <span id={errorId} className={`t-body-sm ${styles.note} ${styles.error}`}>
+        <ProblemText as="span" id={errorId} className={styles.error}>
           {error}
-        </span>
+        </ProblemText>
       ) : null}
     </span>
   );
@@ -76,6 +78,8 @@ export function Checkbox(
   props: ChoiceText & {
     /** Why it has to be ticked, once a form was sent without. */
     error?: ReactNode;
+    /** In a table: of the type that its cells have. */
+    small?: boolean;
   } & Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>,
 ) {
   return <Choice {...props} type="checkbox" />;
@@ -114,11 +118,7 @@ export function RadioGroup({
         </p>
       ) : null}
       {children}
-      {error ? (
-        <p id={errorId} className={`t-body-sm ${styles.error}`}>
-          {error}
-        </p>
-      ) : null}
+      {error ? <ProblemText id={errorId}>{error}</ProblemText> : null}
     </fieldset>
   );
 }

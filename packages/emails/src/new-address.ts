@@ -24,7 +24,7 @@ export function newAddressConfirmation({
     kind: 'opt-in',
     subject: 'Confirm your new email address',
     preheader: 'Confirm, and our emails come here from now on.',
-    request: `You asked us to write to you at ${email} from now on. Open the link in the browser you're signed in with.`,
+    request: `You asked us to write to you at ${email} from now on. Open the link in the browser you’re signed in with.`,
     action: { label: 'Confirm', href: confirmUrl },
   };
 }

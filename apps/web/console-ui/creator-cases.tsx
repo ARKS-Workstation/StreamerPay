@@ -40,7 +40,7 @@ function Case({
   return (
     <>
       <div className={history.head}>
-        <h3 className="t-body-lg">{caseTitle(one)}</h3>
+        <h3 className="t-h4">{caseTitle(one)}</h3>
         <StatusChip tone={tone} label={label} icon={CASE_ICON[tone]} />
       </div>
       <p className="t-body">{says}</p>
@@ -119,7 +119,7 @@ export function CreatorNotices({ notices, day }: { notices: readonly AccountNoti
     <ul className={history.list}>
       {notices.map((notice) => (
         <li key={notice.id} className={history.entry} data-notice-kind={notice.kind}>
-          <h3 className="t-body-lg">{notice.subject}</h3>
+          <h3 className="t-h4">{notice.subject}</h3>
           <p className={`t-body-sm ${history.meta}`}>{deliveryWords(notice, day)}</p>
           <details className={own.said}>
             <summary className="t-body-sm">What it says</summary>

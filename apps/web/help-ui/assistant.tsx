@@ -1,7 +1,6 @@
 'use client';
 
-import { Button, ButtonLink, Dialog, Loader, TextArea } from '@sp/ui/components';
-import { CircleAlert } from 'lucide-react';
+import { Button, ButtonLink, Dialog, Loader, ProblemText, TextArea } from '@sp/ui/components';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -286,12 +285,7 @@ function Sheet({
             <Button type="submit" variant="primary" loading={asking !== null}>
               Send
             </Button>
-            {problem === 'again' ? (
-              <p className={`t-body-sm ${styles.problem}`} role="alert">
-                <CircleAlert size={16} aria-hidden="true" />
-                <span>{words}</span>
-              </p>
-            ) : null}
+            {problem === 'again' ? <ProblemText role="alert">{words}</ProblemText> : null}
           </div>
         </form>
       </div>

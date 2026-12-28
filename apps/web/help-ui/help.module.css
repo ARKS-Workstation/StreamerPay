@@ -87,16 +87,13 @@
 }
 
 /* Writing to support (design 7.3): the column of the help pages, the form no wider than it reads. */
+.back {
+  margin: 0;
+}
+
 .signIn {
   max-width: 480px;
   margin-top: var(--sp-space-24);
-}
-
-.otherWays {
-  display: grid;
-  gap: var(--sp-space-12);
-  padding-top: var(--sp-space-16);
-  border-top: 1px solid var(--sp-border);
 }
 
 .contactHead {
@@ -109,8 +106,7 @@
 .contactHead p,
 .contactForm > p,
 .sent p,
-.sent h1,
-.problem {
+.sent h1 {
   margin: 0;
 }
 
@@ -124,24 +120,12 @@
 .contactSend {
   display: grid;
   gap: var(--sp-space-12);
-  justify-items: start;
 }
 
-.problem {
-  display: flex;
-  gap: var(--sp-space-8);
-  align-items: baseline;
-  color: var(--sp-danger);
-}
-
-.problem svg {
-  flex: none;
-  align-self: start;
-  margin-top: 2px;
-}
-
-.problem a {
-  color: inherit;
+@media (min-width: 768px) {
+  .contactSend {
+    justify-items: start;
+  }
 }
 
 .sent {

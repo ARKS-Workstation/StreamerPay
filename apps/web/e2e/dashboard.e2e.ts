@@ -155,6 +155,12 @@ test('the text kit is ready to paste, with the code, the link and the commission
   await page.getByRole('tab', { name: 'Cozy platformer' }).click();
   const free = 'I earn a commission when you buy with my code, and I got this game for free.';
   expect(await copy('Commission line for Cozy platformer')).toBe(free);
+  // The copy itself is in the library (design 7.3).
+  const copies = page.getByRole('region', { name: 'Your copies' });
+  await expect(copies.getByRole('link', { name: 'your library' })).toHaveAttribute(
+    'href',
+    '/library',
+  );
   expect(await copy('YouTube description for Cozy platformer')).toContain(free);
 
   for (const width of [PHONE.width, 320]) {
@@ -174,6 +180,10 @@ test('the chat-bot lines have each bot ask us, and show what it will answer (pla
   const { code, creatorId } = creator;
   const page = await dashboardOf(browser, creator, { viewport: DESKTOP });
   await page.goto('/dashboard/tools');
+  // They are on the limited tier, and have no copy of ours (Creator Terms 5.4).
+  await expect(page.getByRole('region', { name: 'Your copies' })).toContainText(
+    'Free copies of our games come with the full tier.',
+  );
   const lines = page.getByRole('region', { name: 'Chat-bot lines' });
   const copy = async (name: string) => {
     await lines.getByRole('button', { name: `Copy ${name}`, exact: true }).click();

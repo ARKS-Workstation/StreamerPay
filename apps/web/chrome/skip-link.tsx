@@ -9,7 +9,7 @@ export const MAIN_ID = 'main';
  */
 export function SkipLink() {
   return (
-    <a href={`#${MAIN_ID}`} className={styles.skipLink}>
+    <a href={`#${MAIN_ID}`} className={`t-body ${styles.skipLink}`}>
       Skip to content
     </a>
   );

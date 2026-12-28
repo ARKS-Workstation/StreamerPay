@@ -31,6 +31,7 @@ export function Banner({
   link,
   dismissLabel = 'Dismiss',
   dismissible = level !== 'danger',
+  inColumn = false,
 }: {
   level: BannerLevel;
   message: string;
@@ -38,12 +39,14 @@ export function Banner({
   dismissLabel?: string;
   /** False for one that is true of the page itself, like a draft's. */
   dismissible?: boolean;
+  /** Among the page's own text, where it has the corners of a card (5.4). */
+  inColumn?: boolean;
 }) {
   const [dismissed, setDismissed] = useState(false);
   if (dismissed) return null;
   return (
     <div
-      className={styles.banner}
+      className={[styles.banner, inColumn ? styles.inColumn : ''].filter(Boolean).join(' ')}
       data-level={level}
       role={level === 'danger' ? 'alert' : 'status'}
     >

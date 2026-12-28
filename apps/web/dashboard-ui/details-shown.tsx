@@ -1,5 +1,5 @@
 import { PrivateText } from '@sp/ui/components';
-import { Fragment } from 'react';
+import { Fragment, type ReactNode } from 'react';
 
 import styles from './settings.module.css';
 
@@ -11,7 +11,7 @@ export function DetailsShown({
   rows,
 }: {
   /** Null for a value that streamer-safe mode keeps out of the page. */
-  rows: readonly { label: string; value: string | null }[];
+  rows: readonly { label: string; value: ReactNode }[];
 }) {
   return (
     <dl className={styles.facts} data-details-shown="">

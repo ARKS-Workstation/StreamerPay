@@ -40,7 +40,7 @@ export default async function DisputePage({ params }: { params: Promise<{ id: st
           <h1 className="t-h2">Dispute of {amount}</h1>
           <DisputeChip standing={standing} />
         </div>
-        {yours ? <Banner level="danger" message={yours} dismissible={false} /> : null}
+        {yours ? <Banner inColumn level="danger" message={yours} dismissible={false} /> : null}
         <p className="t-body">{effect}</p>
       </div>
       <dl className={`t-body ${styles.facts}`}>

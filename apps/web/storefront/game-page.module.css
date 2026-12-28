@@ -240,12 +240,9 @@
   margin-inline-start: calc(-1 * var(--sp-space-16) - 1px);
 }
 
-.haveCodeSummary {
-  list-style: none;
-}
-
-.haveCodeSummary::-webkit-details-marker {
-  display: none;
+/* It looks and moves as a button, without the mark of what opens. */
+.haveCodeSummary::before {
+  content: none;
 }
 
 .haveCode {

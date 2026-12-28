@@ -1,7 +1,7 @@
 import { Banner } from '@sp/ui/components';
 import Link from 'next/link';
 
-import { SignInChoices } from '../activate-ui/sign-in-step';
+import { StreamerSignIn } from '../activate-ui/sign-in-step';
 import layout from '../legal-ui/legal.module.css';
 import type { EmailSignInStart } from '../lib/email-sign-in';
 import { HELP_PATH } from '../lib/help';
@@ -34,7 +34,7 @@ export function ContactSignIn({
 }) {
   return (
     <div className={layout.page} data-contact="sign-in">
-      <p className="t-body-sm">
+      <p className={`t-body-sm ${styles.back}`}>
         <Link href={HELP_PATH} className="sp-tap">
           All help pages
         </Link>
@@ -46,15 +46,16 @@ export function ContactSignIn({
           help="If it’s about an order, the address you bought it with."
           notice={
             problem ? (
-              <Banner level="warning" message={signInProblemText(problem.what, problem.provider)} />
+              <Banner
+                inColumn
+                level="warning"
+                message={signInProblemText(problem.what, problem.provider)}
+              />
             ) : null
           }
         >
-          <div className={styles.otherWays}>
-            <p className="t-body-sm">Streamer? Sign in the way you signed up.</p>
-            <SignInChoices back={to} />
-          </div>
-          <p className="t-body-sm">
+          <StreamerSignIn back={to} />
+          <p className={`t-body-sm ${styles.where}`}>
             Can’t sign in? <Link href={LEGAL_PLACES.contact.path}>Write to us by email</Link>.
           </p>
         </EmailSignIn>

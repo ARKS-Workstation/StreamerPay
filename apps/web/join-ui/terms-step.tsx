@@ -63,8 +63,9 @@ export function TermsStep({
           The terms in five lines
         </h2>
         {terms.status === 'draft' ? (
-          <div className={styles.draft} data-draft="">
+          <div data-draft="">
             <Banner
+              inColumn
               level="warning"
               dismissible={false}
               message="DRAFT. A lawyer hasn’t approved the terms yet, and they can still change."

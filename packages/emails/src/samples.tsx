@@ -544,7 +544,7 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
         <CodeEmail
           company={SAMPLE_COMPANY}
           origin={origin}
-          context="Here's your code for signing in to StreamerPay."
+          context="Here’s your code for signing in to StreamerPay."
           code="482913"
         />
       ),

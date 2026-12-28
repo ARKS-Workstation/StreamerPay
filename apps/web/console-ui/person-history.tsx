@@ -38,7 +38,7 @@ function Email({ email, date, several }: Reading & { email: HistoryEmail }) {
   return (
     <>
       <div className={styles.head}>
-        <h3 className="t-body-lg">{emailName(email)}</h3>
+        <h3 className="t-h4">{emailName(email)}</h3>
         <StatusChip {...STATE[state]} />
       </div>
       {variant ? (
@@ -76,7 +76,7 @@ function Reply({ reply, date, several }: Reading & { reply: HistoryReply }) {
   return (
     <>
       <div className={styles.head}>
-        <h3 className="t-body-lg">They wrote</h3>
+        <h3 className="t-h4">They wrote</h3>
         {category ? (
           <StatusChip tone="info" label={REPLY_CATEGORY_NAMES[category]} icon={Tag} />
         ) : null}
@@ -127,7 +127,7 @@ function Support({ said, date }: Pick<Reading, 'date'> & { said: HistorySupport 
   return (
     <>
       <div className={styles.head}>
-        <h3 className="t-body-lg">They wrote to support</h3>
+        <h3 className="t-h4">They wrote to support</h3>
         <StatusChip
           tone="info"
           label={topic === 'licence' ? 'Licence' : SUPPORT_TOPIC_NAMES[topic]}

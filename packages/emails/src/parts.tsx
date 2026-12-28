@@ -172,20 +172,25 @@ export function Subtitle({ children }: { children: ReactNode }) {
   );
 }
 
-/** Small print, 14/20 in text-2; `indent` sets it in, as the points of a list. */
+/**
+ * Small print, 14/20 in text-2; `indent` sets it in, as the points of a list, and `last` leaves the
+ * room of a paragraph under it.
+ */
 export function SmallPrint({
   children,
   indent = false,
+  last = false,
 }: {
   children: ReactNode;
   indent?: boolean;
+  last?: boolean;
 }) {
   return (
     <Text
       className={cls.text2}
       style={{
         ...type.small,
-        margin: '0 0 8px',
+        margin: last ? '0 0 16px' : '0 0 8px',
         ...(indent ? { paddingLeft: '16px' } : {}),
         color: light['text-2'],
         fontFamily: SANS,
@@ -199,7 +204,7 @@ export function SmallPrint({
 /** Which order an email is about, in mono (design 10.2): what a buyer quotes when they write to us. */
 export function OrderId({ id }: { id: string }) {
   return (
-    <SmallPrint>
+    <SmallPrint last>
       Order ID
       <br />
       <span style={{ fontFamily: MONO }}>{id}</span>

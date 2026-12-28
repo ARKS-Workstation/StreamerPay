@@ -1,9 +1,9 @@
 'use client';
 
 import { LIBRARY_PATH } from '@sp/domain/links';
-import { Button, ButtonLink, CodeInput, ConfirmDialog, Icon } from '@sp/ui/components';
+import { Button, ButtonLink, CodeInput, ConfirmDialog, Icon, ProblemText } from '@sp/ui/components';
 import { formatDate, type DateContext } from '@sp/ui/format';
-import { CircleAlert, CircleCheck } from 'lucide-react';
+import { CircleCheck } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
@@ -187,12 +187,7 @@ export function Activation({
     </h1>
   );
   const problem = (error: string | undefined) =>
-    error ? (
-      <p className={`t-body ${styles.problem}`} role="alert">
-        <Icon icon={CircleAlert} size={20} />
-        <span>{error}</span>
-      </p>
-    ) : null;
+    error ? <ProblemText role="alert">{error}</ProblemText> : null;
 
   switch (step.at) {
     case 'code':
@@ -277,12 +272,19 @@ export function Activation({
                 <div className={styles.device}>
                   <p className="t-body">{device.name}</p>
                   <p className={`t-body-sm ${styles.quiet}`}>
-                    {device.platform} · last online {formatDate(new Date(device.lastSeen), dates)}
+                    {device.platform} · last online{' '}
+                    <span className={styles.when}>
+                      {formatDate(new Date(device.lastSeen), dates)}
+                    </span>
                   </p>
                 </div>
                 <ConfirmDialog
                   trigger={
-                    <Button variant="secondary" aria-label={`Remove ${device.name}`}>
+                    <Button
+                      variant="secondary"
+                      className={styles.remove}
+                      aria-label={`Remove ${device.name}`}
+                    >
                       Remove
                     </Button>
                   }

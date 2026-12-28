@@ -13,6 +13,7 @@ import {
   BADGE_DISCLOSURE,
   BADGE_LABEL,
   chatReplies,
+  LIBRARY_PATH,
   overlayUrl,
   textKit,
   type ChatCommand,
@@ -20,6 +21,7 @@ import {
 import { Keycap, Tabs } from '@sp/ui/components';
 import Link from 'next/link';
 
+import { SiteLink } from '../../../chrome/site-link';
 import { BadgeCard } from '../../../dashboard-ui/badge-card';
 import { ChatLines } from '../../../dashboard-ui/chat-lines';
 import styles from '../../../dashboard-ui/dashboard.module.css';
@@ -39,7 +41,8 @@ export const metadata = privatePageMetadata('Tools');
 /**
  * Dashboard Tools (plan 9.4, 9.6 to 9.9, 9.11): the texts and pictures to use with each game, code
  * and link included, the lines that have the creator's own chat bot answer with them, their stream
- * overlay, the badge in their games, and the perks of a proven seller.
+ * overlay, the badge in their games, the way to their free copies (design 7.3 Library), and the
+ * perks of a proven seller.
  */
 export default async function ToolsPage() {
   const { creatorId, code } = await dashboardCreator();
@@ -151,6 +154,27 @@ export default async function ToolsPage() {
           settings={badge}
         />
       </section>
+      {free.size > 0 || !perks.fullTier ? (
+        <section className={styles.section} aria-labelledby="copies">
+          <div className={styles.heading}>
+            <h2 id="copies" className="t-h4">
+              Your copies
+            </h2>
+            {/* Who gets one, and how a channel reaches the full tier: Creator Terms 5.4, 5.5, 22.1.
+                "Any", since `free` counts copies we took back, and the library does not list those. */}
+            <p className={`t-body ${styles.quiet}`}>
+              {free.size > 0 ? (
+                <>
+                  Any free copies of our games you have are in{' '}
+                  <SiteLink href={LIBRARY_PATH}>your library</SiteLink>, to play and to stream.
+                </>
+              ) : (
+                'Free copies of our games come with the full tier. Your channel gets there by itself, once we’ve seen a stream or video of yours with one of our games and your code or link, and one sale of yours has cleared.'
+              )}
+            </p>
+          </div>
+        </section>
+      ) : null}
       <Perks perks={perks} />
     </div>
   );

@@ -318,7 +318,7 @@ All component dimensions are multiples of 4. Vertical rhythm follows the line he
 - Sizes 16, 20 and 24px. Stroke 1.5 at 20 and 24px, 2 at 16px (thin strokes break up at small sizes). Icons take `currentColor`.
 - Icons sit on the 4px grid, vertically centred on the label's line box, 8px from the label.
 - An icon-only button always has an `aria-label` and a tooltip.
-- Core mapping: copy `Copy`, copied `Check`, link `Link`, external `ExternalLink`, download `Download`, game `Gamepad2`, stream `Radio`, video `MonitorPlay`, chat `MessageSquare`, overlay `Tv`, money `Banknote`, invite `UserPlus`, streamer-safe `EyeOff` / `Eye`, shortcuts `Keyboard`, help `CircleQuestionMark`, info `Info`, warning `TriangleAlert`, error `CircleAlert`, settings `Settings`, search `Search`, regenerate `RefreshCw`, unlock `LockOpen`, plus the money-state icons in 2.3. Lucide renames icons now and then; pin the package version and check names on lucide.dev when upgrading.
+- Core mapping: copy `Copy`, copied `Check`, link `Link`, external `ExternalLink`, download `Download`, game `Gamepad2`, stream `Radio`, video `MonitorPlay`, chat `MessageSquare`, overlay `Tv`, money `Banknote`, invite `UserPlus`, streamer-safe `EyeOff` / `Eye`, shortcuts `Keyboard`, help `CircleQuestionMark`, info `Info`, warning `TriangleAlert`, error `CircleAlert`, what opens in place `ChevronRight` and once open `ChevronDown` (never the browser's own triangle), settings `Settings`, search `Search`, regenerate `RefreshCw`, unlock `LockOpen`, plus the money-state icons in 2.3. Lucide renames icons now and then; pin the package version and check names on lucide.dev when upgrading.
 - Brand logos (Twitch, Google, YouTube, Windows, Apple) are not Lucide icons. Use each company's official asset, unmodified, at the size its guidelines require.
 
 ### 5.6 Imagery
@@ -425,7 +425,7 @@ Every component follows these unless its row in 7.2 says otherwise.
 | Selected / current | 2px accent indicator (left bar in navs, underline in tabs); text moves from text-2 to text; `aria-current` or `aria-selected` set |
 | Disabled | `--sp-text-disabled` text, `--sp-border` border, no hover, `cursor: not-allowed`. Prefer `aria-disabled` with a tooltip or help line saying why ("Add bank details first") over a silent `disabled` |
 | Loading | Buttons keep their width; the label is replaced by the three-pixel loader; `aria-busy="true"`. Regions show skeletons after 300ms (none before, to avoid flicker) |
-| Error | Border `--sp-danger`; a message below with a 16px `CircleAlert` and text in `--sp-danger`, linked by `aria-describedby`; the user's input is kept; focus moves to the first invalid field on submit |
+| Error | Border `--sp-danger`; a message below with a 16px `CircleAlert` and text in `--sp-danger`, linked by `aria-describedby` (what went wrong after a press says so under its button in the same way); the user's input is kept; focus moves to the first invalid field on submit |
 | Empty | A 24px icon in text-3, a one-line title (`h4`), one sentence, one action. Voice in 9.3 |
 
 ### 7.2 Inventory
@@ -444,7 +444,7 @@ Every component follows these unless its row in 7.2 says otherwise.
 | Tooltip | Inverted (text-coloured fill, bg-coloured text), `body-sm`, radius 4, max 280px wide | | Shows after 400ms on hover, at once on focus; dismissed by Esc; never holds the only copy of essential information |
 | Dialog and sheet | Max 560px wide, surface-1, border, radius 12, float shadow; title `h4`; bottom sheet on mobile | Default, confirm, destructive confirm | A destructive confirm restates exactly what happens ("Mark batch 2027-02 paid: 214 transfers, $18,240.11"); the confirm button repeats the verb; focus starts on Cancel |
 | Toast | Surface-2, border, float shadow, radius 8, max 400px wide; icon + text + one optional action | Info, success, warning, danger (only the icon takes the colour) | Errors don't auto-dismiss. At most 3 stacked. Announced through `role="status"` (errors through `role="alert"`) |
-| Banner (site status) | Full width, under the header; icon + one sentence + optional link | Info, warning, danger | Critical banners can't be dismissed. Used for the runbook's status message (plan 3.8) |
+| Banner (site status) | Full width, under the header; icon + one sentence + optional link. Among a page's own text it has the corners of a card: 1px border, radius 8, padding 12 16 | Info, warning, danger | Critical banners can't be dismissed. Used for the runbook's status message (plan 3.8) |
 | Skeleton | Surface-2 blocks with the content's shape and size; radius 4 for lines, 12 for media | | Sweep per 6.2 |
 | Empty state | See 7.1 | | |
 | Keycap (`<kbd>`) | `mono-sm` at 12px, surface-2, 1px border-strong plus a 2px bottom border (a keycap edge), radius 4, min width 20 | | |

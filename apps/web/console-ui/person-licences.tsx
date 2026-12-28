@@ -38,7 +38,7 @@ export function PersonLicences({
         return (
           <li key={licence.id} className={history.entry} data-licence={licence.status}>
             <div className={history.head}>
-              <h3 className="t-body-lg">{licence.game}</h3>
+              <h3 className="t-h4">{licence.game}</h3>
               <StatusChip tone={tone} label={label} icon={CASE_ICON[tone]} />
             </div>
             {says ? <p className="t-body">{says}</p> : null}

@@ -52,6 +52,11 @@
   max-width: 72ch;
 }
 
+/* Nearer to its own table than to the one before it. */
+.failed {
+  margin: var(--sp-space-16) 0 0;
+}
+
 /* A streamer over the name that the transfer goes to. */
 .who {
   display: grid;

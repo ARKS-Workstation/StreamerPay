@@ -52,6 +52,17 @@ describe('Banner (design 7.2, plan 3.8)', () => {
     expect(screen.getByRole('alert').textContent).toContain('Checkout is paused');
     expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
   });
+
+  it('has the corners of a card among a page’s own text, and none under the header (5.4)', () => {
+    render(
+      <>
+        <Banner level="warning" message="Payouts are a day late this month." />
+        <Banner inColumn level="danger" message="Your payment didn’t go through." />
+      </>,
+    );
+    expect(screen.getByRole('status').className).not.toMatch(/inColumn/);
+    expect(screen.getByRole('alert').className).toMatch(/inColumn/);
+  });
 });
 
 describe('Skeleton, empty state, keycap and LIVE (design 7.2)', () => {

@@ -2,7 +2,14 @@
 
 import type { SaleView } from '@sp/db';
 import { whichSales } from '@sp/emails/sale-names';
-import { Button, Checkbox, DataTable, SelectField, type Column } from '@sp/ui/components';
+import {
+  Button,
+  Checkbox,
+  DataTable,
+  ProblemText,
+  SelectField,
+  type Column,
+} from '@sp/ui/components';
 import { useState } from 'react';
 
 import type { NoticeView } from '../chrome/notice-words';
@@ -29,12 +36,12 @@ const columns = (
     header: 'Paid',
     when: true,
     render: ({ id, paid }) => (
-      <Checkbox label={paid} checked={picked.has(id)} onChange={() => pick(id)} />
+      <Checkbox small label={paid} checked={picked.has(id)} onChange={() => pick(id)} />
     ),
   },
   { key: 'game', header: 'Game', render: (row) => row.game },
   { key: 'gets', header: 'They get', numeric: true, render: (row) => row.gets },
-  { key: 'signs', header: 'What to know', render: (row) => row.signs },
+  { key: 'signs', header: 'What to know', words: true, render: (row) => row.signs },
 ];
 
 type Act = 'credit' | 'take' | 'hold' | 'release';
@@ -159,20 +166,12 @@ export function CreatorSales({
           </p>
           <div className={styles.buttonRow}>
             {ACTS_OF[view].map((one) => (
-              <Button
-                key={one}
-                variant={ACTS[one].destructive ? 'danger' : 'secondary'}
-                onClick={() => open(one)}
-              >
+              <Button key={one} onClick={() => open(one)}>
                 {ACTS[one].button}
               </Button>
             ))}
           </div>
-          {none ? (
-            <p role="alert" className={`t-body-sm ${styles.error}`}>
-              Pick at least one sale first.
-            </p>
-          ) : null}
+          {none ? <ProblemText role="alert">Pick at least one sale first.</ProblemText> : null}
         </div>
       ) : null}
       <Said text={said} after={rows} />

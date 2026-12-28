@@ -81,7 +81,7 @@ describe('the founders’ weekly digest (plan 14.2, P36 part 3)', () => {
       '2027-03-08',
     );
     expect(transport.sent.map((mail) => mail.subject)).toEqual([
-      "Queue's clear",
+      'Queue’s clear',
       '1 thing to decide',
     ]);
     expect(transport.sent[0]?.text).toContain('Go play something.');

@@ -118,6 +118,7 @@ export default async function LeadsPage({
       </p>
       {switchOn ? null : (
         <Banner
+          inColumn
           level="warning"
           message="Lead waves are paused with the kill switch: nothing goes out until it is back on. "
           link={{ href: '/console/switches', label: 'Kill switches' }}
@@ -125,6 +126,7 @@ export default async function LeadsPage({
       )}
       {signups.isOn ? null : (
         <Banner
+          inColumn
           level="warning"
           message="Sign-ups are closed: a streamer who follows an email’s link can’t join yet. "
           link={{ href: '/console/switches', label: 'Open sign-ups' }}

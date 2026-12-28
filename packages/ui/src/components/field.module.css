@@ -15,19 +15,6 @@
   color: var(--sp-text-2);
 }
 
-.error {
-  display: flex;
-  gap: var(--sp-space-8);
-  align-items: flex-start;
-  margin: 0;
-  color: var(--sp-danger);
-}
-
-.error svg {
-  flex: none;
-  margin-top: 2px;
-}
-
 .control {
   position: relative;
   display: flex;
@@ -55,7 +42,6 @@
   border-radius: var(--sp-radius-md);
   background-color: var(--sp-surface-2);
   color: var(--sp-text);
-  font: inherit;
   transition:
     background-color var(--sp-dur-s) var(--sp-ease-standard),
     border-color var(--sp-dur-s) var(--sp-ease-standard);
@@ -77,6 +63,7 @@ select.input {
   padding-right: var(--sp-space-32);
   appearance: none;
   cursor: pointer;
+  text-overflow: ellipsis;
 }
 
 .chevron {

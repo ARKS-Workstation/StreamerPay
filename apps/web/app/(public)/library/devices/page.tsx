@@ -30,7 +30,7 @@ export default async function DevicesPage() {
   return (
     <div className={`${chrome.container} ${styles.library}`}>
       <header className={styles.head}>
-        <p className="t-body">
+        <p className="t-body-sm">
           <a href={LIBRARY_PATH} className="sp-tap">
             Your library
           </a>

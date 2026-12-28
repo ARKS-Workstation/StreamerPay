@@ -1,7 +1,14 @@
 'use client';
 
-import { Button, Checkbox, Dialog, focusFirstInvalid, Loader, TextArea } from '@sp/ui/components';
-import { CircleAlert } from 'lucide-react';
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  focusFirstInvalid,
+  Loader,
+  ProblemText,
+  TextArea,
+} from '@sp/ui/components';
 import { useRouter } from 'next/navigation';
 import {
   useEffect,
@@ -301,7 +308,11 @@ export function Refund({
         <Dialog
           open={open}
           onOpenChange={change}
-          trigger={<Button variant="ghost">Request refund</Button>}
+          trigger={
+            <Button variant="ghost" className={styles.ask}>
+              Request refund
+            </Button>
+          }
           title={telling ? PATHS[telling].name : `Refund for ${game}`}
           footer={footer}
           toRead
@@ -349,20 +360,17 @@ export function Refund({
             </details>
           ) : null}
           {problem ? (
-            <p className={`t-body-sm ${styles.wrong}`} role="alert">
-              <CircleAlert size={16} aria-hidden="true" />
-              <span>
-                {problem.text}{' '}
-                {problem.signedOut ? (
-                  <>
-                    <a href="/library" target="_blank" rel="noopener">
-                      Sign in in a new tab
-                    </a>
-                    , then come back and try again.
-                  </>
-                ) : null}
-              </span>
-            </p>
+            <ProblemText role="alert">
+              {problem.text}{' '}
+              {problem.signedOut ? (
+                <>
+                  <a href="/library" target="_blank" rel="noopener">
+                    Sign in in a new tab
+                  </a>
+                  , then come back and try again.
+                </>
+              ) : null}
+            </ProblemText>
           ) : null}
         </Dialog>
       ) : null}

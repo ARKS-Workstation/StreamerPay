@@ -30,6 +30,12 @@
   margin: 0;
 }
 
+/* What is said and what was written are no wider than they read (4.3). */
+.entry > p,
+.text {
+  max-width: 680px;
+}
+
 .head {
   display: flex;
   flex-wrap: wrap;

@@ -184,7 +184,9 @@ export default async function NewAddressPage({ searchParams }: { searchParams: P
           </>
         }
       >
-        {what ? <Banner level="warning" message={signInProblemText(what, provider)} /> : null}
+        {what ? (
+          <Banner inColumn level="warning" message={signInProblemText(what, provider)} />
+        ) : null}
         <SignInChoices back="new_address" />
         {again}
       </Column>

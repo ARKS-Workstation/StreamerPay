@@ -10,6 +10,7 @@ import {
   Checkbox,
   CodeInput,
   focusFirstInvalid,
+  ProblemText,
   Radio,
   RadioGroup,
   SegmentedControl,
@@ -435,6 +436,29 @@ describe('checkbox, radio and switch (design 7.2)', () => {
     early.focus();
     await user.keyboard(' ');
     expect(early.getAttribute('aria-checked')).toBe('false');
+  });
+});
+
+describe('what went wrong (design 2.5, 7.1)', () => {
+  it('has its icon beside its words wherever it is said, and never the colour alone', () => {
+    render(
+      <>
+        <TextField label="Email" error="That isn’t an address." />
+        <Checkbox label="I agree" error="Tick it to go on." />
+        <RadioGroup legend="Payout method" error="Choose one.">
+          <Radio name="method" value="iban" label="IBAN" />
+        </RadioGroup>
+        <ProblemText role="alert">That didn’t go through.</ProblemText>
+      </>,
+    );
+    const said = ['That isn’t an address.', 'Tick it to go on.', 'Choose one.'].map((words) =>
+      screen.getByText(words),
+    );
+    for (const words of [...said, screen.getByText('That didn’t go through.')]) {
+      expect(words.previousElementSibling?.tagName).toBe('svg');
+      expect(words.previousElementSibling?.getAttribute('aria-hidden')).toBe('true');
+    }
+    expect(screen.getByRole('alert').textContent).toBe('That didn’t go through.');
   });
 });
 

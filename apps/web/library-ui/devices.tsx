@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, ConfirmDialog, DataTable, type Column } from '@sp/ui/components';
+import { Button, ConfirmDialog, DataTable, ProblemText, type Column } from '@sp/ui/components';
 import { formatDate, type DateContext } from '@sp/ui/format';
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
@@ -49,7 +49,7 @@ export function Devices({
   dates: DateContext;
 }) {
   const router = useRouter();
-  const said = useRef<HTMLParagraphElement>(null);
+  const said = useRef<HTMLDivElement>(null);
   const [done, setDone] = useState<{ text: string; failed: boolean } | null>(null);
 
   const takeOff = async ({ id, name }: DeviceRow) => {
@@ -104,14 +104,9 @@ export function Devices({
 
   return (
     <div className={styles.devices}>
-      <p
-        ref={said}
-        tabIndex={-1}
-        role="status"
-        className={`t-body-sm ${styles.said} ${done?.failed ? styles.problem : ''}`}
-      >
-        {done?.text}
-      </p>
+      <div ref={said} tabIndex={-1} role="status" className={`t-body-sm ${styles.said}`}>
+        {done?.failed ? <ProblemText>{done.text}</ProblemText> : done?.text}
+      </div>
       <DataTable
         label={`Devices with ${game}`}
         columns={columns}

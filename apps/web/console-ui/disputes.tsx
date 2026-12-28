@@ -47,7 +47,7 @@ const COLUMNS: readonly Column<DisputeRow>[] = [
   },
   { key: 'game', header: 'Game', render: (row) => row.game },
   { key: 'amount', header: 'Disputed', numeric: true, render: (row) => row.amount },
-  { key: 'reason', header: 'Why', render: (row) => row.reason },
+  { key: 'reason', header: 'Why', words: true, render: (row) => row.reason },
   {
     key: 'standing',
     header: 'Status',
@@ -58,7 +58,7 @@ const COLUMNS: readonly Column<DisputeRow>[] = [
       </span>
     ),
   },
-  { key: 'answer', header: 'Our answer', render: (row) => row.answer },
+  { key: 'answer', header: 'Our answer', words: true, render: (row) => row.answer },
 ];
 
 export function DisputeList({

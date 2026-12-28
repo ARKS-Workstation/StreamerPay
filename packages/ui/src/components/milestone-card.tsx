@@ -105,7 +105,7 @@ export function MilestoneCard({
       <UnlockTile ref={tile} icon={icon} />
       <div className={styles.text}>
         <p className={`t-eyebrow ${styles.eyebrow}`}>Unlocked</p>
-        <p className={`t-h4 ${styles.title}`}>{title}</p>
+        <p className="t-h4">{title}</p>
         <p className={`t-body-sm ${styles.line}`}>{children}</p>
         {action ? <p className={`t-body-sm ${styles.action}`}>{action}</p> : null}
       </div>

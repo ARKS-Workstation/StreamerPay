@@ -645,13 +645,13 @@ test('says the queue is clear once the last item is decided', async ({ page }) =
   ).toBeVisible();
   await expect(dialog.getByLabel('Reason (optional)')).toBeFocused();
   await dialog.getByRole('button', { name: 'Approve refund' }).click();
-  await expect(page.getByText("Queue's clear.")).toBeVisible();
+  await expect(page.getByText('Queue’s clear.')).toBeVisible();
   await expect(page.getByText('Go play something.')).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Refund approved.' })).toBeVisible();
   await expect(page.locator('article')).toHaveCount(0);
   for (const viewport of [DESKTOP, PHONE]) {
     await page.setViewportSize(viewport);
-    await expect(page.getByText("Queue's clear.")).toBeVisible();
+    await expect(page.getByText('Queue’s clear.')).toBeVisible();
     await expectNoAxeViolations(page);
   }
 });
