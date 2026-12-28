@@ -1031,7 +1031,7 @@ summary: The agreement between you and us when you promote our games with your c
 
 **36.25** If a sale is refunded or disputed, its referral share is reversed too. If the refund fails or we win the dispute, we put it back.
 
-**36.26** We never take back a referral share that we have already paid, or that is in a payout we have already sent to the bank. If the sale is reversed after that, we bear the cost.
+**36.26** We never take back a referral share that we have already paid, or that is in a payout for which we have already made the file for the bank. If the sale is reversed after that, we bear the cost.
 
 **36.27** This is different from your own Commission, which we recover from later earnings (clause 12.3).
 
