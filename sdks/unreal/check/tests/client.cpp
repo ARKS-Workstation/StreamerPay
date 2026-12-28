@@ -285,6 +285,33 @@ void TestLicences()
 		EXPECT(Horror.Client->MayPlay());
 	}
 
+	const std::vector<std::pair<EStored, bool>> Held = {
+		{EStored::Licence, true}, {EStored::Licence, false}, {EStored::Install, false}};
+	for (const auto& Case : Held)
+	{
+		Testing::Begin("Licence: a single load that fails costs nothing, in play or at the start");
+		Game Horror;
+		Horror.Device.bProtects = Case.second;
+		Horror.Activate();
+		const std::string Before = Horror.Device.Files[EStored::Licence];
+		Horror.Device.Pass(25 * 3600);
+		Horror.Device.FailingLoads[Case.first] = 1;
+		Horror.Update();
+		EXPECT(Horror.Device.FailingLoads[Case.first] == 0 && Horror.Client->MayPlay());
+		EXPECT(Horror.Device.Files[EStored::Licence] == Before);
+		Horror.Device.Drop();
+		Horror.Client->Quit();
+		Horror.Device.Waiting.clear();
+		Horror.Device.FailingLoads[Case.first] = 1;
+		Horror.Launch();
+		Horror.ShowCode();
+		EXPECT(Horror.Device.Files[EStored::Licence] == Before);
+		Horror.Client->Quit();
+		Horror.Device.Waiting.clear();
+		Horror.Launch();
+		EXPECT(Horror.Client->MayPlay());
+	}
+
 	Testing::Begin("Licence: no token is in an address or in the queue");
 	{
 		Game Horror;

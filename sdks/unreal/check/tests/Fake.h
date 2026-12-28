@@ -30,6 +30,8 @@ public:
 	bool bCanSave = true;
 	/** Another program holds the files, or the system does not unlock them. */
 	bool bCanLoad = true;
+	/** So many loads of a file fail, and the ones after them work. */
+	std::map<StreamerPay::EStored, int> FailingLoads;
 	std::string Name = "Maya's PC";
 	std::string Log;
 	std::vector<std::string> Opened;
@@ -70,7 +72,10 @@ public:
 	}
 	bool Load(StreamerPay::EStored Which, std::string& Bytes) override
 	{
-		const auto Found = bCanLoad ? Files.find(Which) : Files.end();
+		int& Failing = FailingLoads[Which];
+		const bool bFails = !bCanLoad || Failing > 0;
+		Failing -= Failing > 0 ? 1 : 0;
+		const auto Found = bFails ? Files.end() : Files.find(Which);
 		Bytes = Found == Files.end() ? "" : Found->second;
 		return Found != Files.end();
 	}

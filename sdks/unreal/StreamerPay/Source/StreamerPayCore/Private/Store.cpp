@@ -254,12 +254,13 @@ LicenceFile Store::ReadLicence()
 	std::string Bytes;
 	std::string InstallId;
 	std::optional<LicenceFile> Found;
-	const bool bThere = Device.Load(EStored::Licence, Bytes);
+	bool bUnreadable = false;
+	const bool bThere = TryLoad(EStored::Licence, Bytes, bUnreadable);
 	if (Device.ProtectsLicence())
 	{
 		Found = bThere ? ReadLicenceFile(Bytes) : std::nullopt;
 	}
-	else if (Device.Load(EStored::Install, InstallId) && IsUuid(InstallId))
+	else if (TryLoad(EStored::Install, InstallId, bUnreadable) && IsUuid(InstallId))
 	{
 		const std::optional<std::string> Plain = bThere ? Unseal(InstallId, Bytes) : std::nullopt;
 		Found = Plain ? ReadLicenceFile(*Plain) : std::nullopt;
@@ -269,30 +270,30 @@ LicenceFile Store::ReadLicence()
 		LastRead = Found;
 		return *Found;
 	}
-	if (LastRead && IsUnreadable())
+	if (LastRead && bUnreadable)
 	{
 		return *LastRead;
 	}
 	// The licence is lost, but this is the same install as before, if it still knows its ID.
 	LicenceFile Fresh;
 	Fresh.InstallId = IsUuid(InstallId) ? InstallId : RandomUuid();
+	bKeepFile = bUnreadable;
 	SaveLicence(Fresh);
 	return Fresh;
 }
 
-bool Store::IsUnreadable()
+bool Store::TryLoad(EStored Name, std::string& Bytes, bool& bUnreadable)
 {
-	std::string Bytes;
-	const auto Fails = [this, &Bytes](EStored Name)
-	{ return Device.Exists(Name) && !Device.Load(Name, Bytes); };
-	return Fails(EStored::Licence) || (!Device.ProtectsLicence() && Fails(EStored::Install));
+	const bool bLoaded = Device.Load(Name, Bytes);
+	bUnreadable = bUnreadable || (!bLoaded && Device.Exists(Name));
+	return bLoaded;
 }
 
 void Store::SaveLicence(const LicenceFile& File)
 {
 	// Never put an empty licence over one that nobody could read. A new licence may take its place: whoever
 	// has moved to another computer has one that will never be readable there.
-	if (File.LicenceToken.empty() && IsUnreadable())
+	if (File.LicenceToken.empty() && bKeepFile)
 	{
 		Unsaved = File;
 		return;
@@ -311,6 +312,7 @@ void Store::SaveLicence(const LicenceFile& File)
 	bSaved = Bytes && bSaved && Device.Save(EStored::Licence, *Bytes);
 	Unsaved = bSaved ? std::nullopt : std::optional<LicenceFile>(File);
 	LastRead = File;
+	bKeepFile = false;
 }
 
 }
