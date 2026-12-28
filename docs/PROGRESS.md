@@ -1302,7 +1302,7 @@ All SDK screens and the badge are built natively from `tokens.engine.json` per d
     - **HTTP** (`Server.cs`, `UnityHttp.cs`): 10 s timeout, backoff from 2 s to 5 min and `Retry-After`, `Idempotency-Key`, no redirects. Requests are looked at once in each frame, so none waits. A test shows that a frame in which nothing happens leaves no garbage.
     - **Config** (`GameConfig.cs`, `ConfigTests`): each mistake is named at the first start. A release build refuses `http` and TEST keys.
     - **`.meta` files:** `PackageTests` fails when one is missing, left over or doubled.
-  - Later the same day: two faults of the reference client came up while this SDK was written after it (an activation that went on after the licence had come back, and old chapters that were never deleted). Both are fixed, and the suite has two more scenarios for them, `licence-returns` and `chapters-old`: 25 in all. This SDK passes them.
+  - Later the same day: two faults of the reference client came up while this SDK was written after it (an activation that went on after the licence had come back, and old chapters that were never deleted). Both are fixed, and the suite has two more scenarios for them, `licence-returns` and `chapters-old`. The review below added `play-old`: 26 in all. Both SDKs pass them.
 - [x] **M3a.28** Unity SDK: signature checks (§8.3, §8.4, §8.6)
   - Done when: manifest and licence-JWT verification (RS256 pinned, `kid` lookup across current and next keys) passes every vector in `sdks/conformance/vectors` in the core tests; Unity uses `RSA.ImportParameters` with a `link.xml` that keeps the crypto code, Unreal the bundled OpenSSL, Godot `Crypto.verify`.
   - Verified:
@@ -1365,6 +1365,8 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
 Exit run (M3a, 2026-12-28, GitHub at `e0a0552`): met, by tests that run on every push: the conformance suite passes the reference player and catches each wrong one; refund eligibility goes by the server's playtime, and missing playtime follows 6.6; playtest builds reach only full-tier streamers with a verified channel. Waits for the owners: the first engine's SDK against the suite (M3a.35), and the signed Mac build or the decision against it (M3a.26, O4).
 
 M3a milestone review (2026-12-25, fixed by 2026-12-28): three readers went through releases and the release command, licences, and playtime, and found 25 issues (10 of them major), each checked by a second reader; all are dealt with:
+
+Review of the Unity SDK (2026-12-28): two fresh readers, one for the core and one for the engine layer, and a third who tried to refute what they found. Nine findings held, two of them major, and all are fixed: a key press that closes one of our screens no longer reaches the game's own menu; the game's selected button is selected again afterwards (older input system); a cancelled quit can be asked for again; Alt+Enter accepts nothing; a crash log loses the player's account name in five more forms; a licence that cannot be read for a moment stays where it is, and nothing but a new activation takes its place; the sample and the README say what a game team has to do. Play older than 30 days now goes from the device without a connection too, in the reference client as well. `sdks/unity/Check~/check.sh` passes with 248 tests and 26 scenarios, on GitHub with every push.
 
 - **A build swapped in the bucket after its check.** The worker asks the bucket in every run for the ETag of the builds that players get, reads a changed one again, and until then nobody gets a link. Where the bucket keeps versions, links name the version that was checked. Alert `release_file:<id>`, with how many links went out since the change.
 - **A required update stopped being required with the next release.** `min_supported` now starts from the oldest version that plays under the live release, and the command shows what would play again.
@@ -2612,6 +2614,8 @@ Each block repeats M3a.27 to M3a.36 for one remaining engine, with the same "Don
 - [ ] **M3b.A10** Second game passes the integration checklist (§15 M3b exit) — BLOCKED: that game's build with the SDK integrated, and a machine with that engine installed
   - Done when: every step of `docs/sdk-integration-checklist.md` is checked for the game.
 
+Review of the Unreal SDK (2026-12-28), in the same way: eight findings held, two of them major. Seven are fixed: the settings that decide about the licence come only from the packaged files of a Shipping build; a menu that waits for `WhenMayPlay` shows a required update; "Get a new code" asks at once after a refusal; an event that is given too early is kept; no SDK in a dedicated server's instance in the editor; IP addresses and doubled slashes leave the crash log; a licence that cannot be read is not taken for none. `sdks/unreal/check/check.sh` passes with 3,569 checks, plain and with sanitizers, and 26 scenarios with both kinds of storage. **Open, minor:** two windows of one game at the same time, in this SDK and the reference client. (In a Unity game the setting "Force Single Instance" prevents it; the README asks for it.) The second one asks about a crash that did not happen, and the one that quits last writes its queue over the other's, so playtime from offline can be lost. The fix is a lock that the first window holds, and a queue of its own for the second.
+
 ### Third engine
 
 - [ ] **M3b.B1** Third-engine SDK: package, HTTP and config (as M3a.27) — BLOCKED: a game that uses a third engine; the owners have named Unity and Unreal only (O5)
@@ -2797,6 +2801,7 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 - One review of the queue a week is too seldom for letters to support: in the simulated month, somebody had waited five days four times (LG.3). A look every second or third day would do.
 - Should a refund, or an own purchase that only the software found, stop a payout that you have approved already? Now it does not: the batch pays what was approved, and it comes off the streamer's next payout (Creator Terms 12.1, 12.3). You lose the amount if they never sell again (last review).
 - A payment from before a code moved to its rightful owner that we hear of only later earns nobody a commission, though Creator Terms 6.8 says that none is lost. It takes an order that we had already counted as over, so the clause stands as it is (last review).
+- Unreal and crash logs (M3b.A7): as far as is known here, an Unreal game writes a log in its release build only if the team builds the engine from source. Without a log there are no crash reports from players, and a refund question has only the playtime to go by. Which way the Unreal games are built is the game team's to say.
 
 ---
 
