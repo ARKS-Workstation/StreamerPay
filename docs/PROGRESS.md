@@ -2030,10 +2030,60 @@ Before the first sale of each game. Owner items are BLOCKED. Per-game items reco
 
 - [ ] **LG.1** Acceptance report (§16)
   - Done when: `pnpm at:report --require 1-12,15,20-48` passes and its output is committed as `docs/acceptance-report.md` with the commit it ran on.
-- [ ] **LG.2** Checkout load test, local (§15 Launch gate)
+- [x] **LG.2** Checkout load test, local (§15 Launch gate)
   - Done when: an autocannon script drives about 700 checkouts in one hour against a production build on the test Postgres with Stripe mocked, with zero errors and the latency targets written in the script; the overlay half runs in M4.5, because the overlay ships in M4.
-- [ ] **LG.3** Simulated Q2 month (§15 Launch gate, P36)
+  - Verified:
+    On top of M4.5's `tools/load`: the same start of the production builds, the same place for the targets. `pnpm load:checkouts` (after `pnpm build`) sends 700 buyers through the checkout in an hour, or in as many minutes as `--minutes` says: the harder test.
+
+    - **What runs** (`stack.ts`): the built web app, api and worker, each a process of its own with the application's login (a member of `sp_app`), on a throwaway PostgreSQL 16 with every migration. Stripe is the stand-in, over HTTP, which the SDK in each of them talks to.
+    - **What a buyer does** (`checkout.ts`, autocannon 9.0.0): opens a game behind a streamer's link, reads the summary, presses "Continue to payment", goes on from our page to Stripe's, pays, and comes back to "It's yours". Each is one of its own, with a session, an address and the cookies that the pages before have set, and sends back what those pages said. So a page that lacks something counts as an error, and not only one that does not answer. Each buyer opens a page a second.
+    - **What a payment does** (`checkouts.ts`): the stand-in's signed event goes to the api's webhook, and the test waits until the worker has given the buyer the game and posted the sale. In the end every payment has its order, its licence and its posting, no order is open, no job has failed or waits for another try, and no service has written an error into its log.
+    - **Targets** (`CHECKOUT_TARGETS` in `targets.ts`), since the plan names none: 95 of 100 pages within 500 ms and 99 within a second; "Continue to payment", which has Stripe make its page, 800 ms and 1.5 s; our answer to Stripe 500 ms and a second; the game in the library and the sale in the ledger 5 and 10 seconds after the payment (the worker looks every two seconds).
+    - **Passed with zero errors, every target met by far** (28 December 2026). 700 checkouts, 3,500 requests, in 58 minutes, and the same number in ten minutes:
+
+    | Measured where the buyer is | 95 of 100 (target) | 99 of 100 (target) | The slowest | In ten minutes: 95 | 99     | The slowest |
+    | --------------------------- | ------------------ | ------------------ | ----------- | ------------------ | ------ | ----------- |
+    | The game's page             | 44 ms (500)        | 63 ms (1,000)      | 353 ms      | 113 ms             | 147 ms | 487 ms      |
+    | The summary                 | 35 ms (500)        | 53 ms (1,000)      | 241 ms      | 86 ms              | 95 ms  | 283 ms      |
+    | "Continue to payment"       | 29 ms (800)        | 43 ms (1,500)      | 198 ms      | 63 ms              | 82 ms  | 240 ms      |
+    | On to Stripe                | 33 ms (500)        | 48 ms (1,000)      | 158 ms      | 79 ms              | 121 ms | 133 ms      |
+    | Back from Stripe            | 58 ms (500)        | 88 ms (1,000)      | 135 ms      | 138 ms             | 164 ms | 254 ms      |
+    | Our answer to Stripe        | 15 ms (500)        | 23 ms (1,000)      | 47 ms       | 23 ms              | 39 ms  | 53 ms       |
+    | Until the game is theirs    | 1.1 s (5 s)        | 1.1 s (10 s)       | 1.1 s       | 1.1 s              | 1.1 s  | 1.2 s       |
+    | Until the ledger has it     | 2.1 s (5 s)        | 2.3 s (10 s)       | 2.5 s       | 3.7 s              | 3.9 s  | 3.9 s       |
+
+    - **What else the machine did:** the hour ran at `nice 10` on the shared 4-core machine, at a load of 4.4 on average (1.7 to 9.7): the browser and unit tests of other streams, and in its last 20 minutes LG.3's month at the lowest priority. The ten minutes had a load of 1.6.
+    - **On which code:** both runs used a build from that morning, before the last fixes of the reviews. On `ae5038c`, where the reviews are in, 120 checkouts in two minutes passed as well, without an error and within every target.
+    - **Tests:** `tools/load/src/checkout.test.ts` 2, against a small shop that answers like ours: every buyer's way with what their browser has by then; a page that fails, one that leads nowhere and one that does not know of the payment are each an error, and the next buyer goes on.
+- [x] **LG.3** Simulated Q2 month (§15 Launch gate, P36)
   - Done when: `pnpm sim:month --volume 15000 --fixtures` runs a month of sales, refunds, disputes, fraud signals and replies through the real handlers and reports founder-queue items per week, at most 40.
+  - Verified:
+    `pnpm sim:month --volume 15000 --fixtures` runs a month at the volume of Q2 to its end and counts what comes to the founders, by kind and week (`tools/sim/src/queue-weeks.ts`). **It ends with 0: nothing is unmatched, and 37.9 items a week are for a founder to decide.** How that is counted is a reading of the plan: see "Deviations".
+
+    - **The run** (seed 15, 28 December 2026): 15,075 payments, 639 refunds, 61 disputes and 19,715 events from Stripe, of which 1,024 came late, 808 twice and 178 never. **Nothing is unmatched:** 15,791 movements on the balance, 17,038 postings, 250 streamers, and $0.00 between our ledger and Stripe. It took 21 minutes and 620 MB, at the lowest priority on the shared machine.
+    - **What came to the founders:**
+
+    | Founder queue     | Week 1 | Week 2 | Week 3 | Week 4 | Week 5 (2 days) | After | By rule | All     | A week   |
+    | ----------------- | ------ | ------ | ------ | ------ | --------------- | ----- | ------- | ------- | -------- |
+    | Refund review     | 5      | 19     | 14     | 17     | 16              | 1     | 23      | 72      | 16.8     |
+    | Support           | 4      | 17     | 15     | 16     | 3               | 0     | 0       | 55      | 12.8     |
+    | Reply             | 9      | 2      | 5      | 7      | 1               | 0     | 0       | 24      | 5.6      |
+    | Sorting check     | 5      | 5      | 5      | 5      | 5               | 3     | 0       | 28      | 5.0      |
+    | Failed refund     | 0      | 0      | 1      | 4      | 0               | 0     | 0       | 5       | 1.2      |
+    | Partial refund    | 1      | 0      | 1      | 1      | 1               | 0     | 0       | 4       | 0.9      |
+    | Fraud flag        | 0      | 1      | 1      | 0      | 0               | 1     | 0       | 3       | 0.7      |
+    | Identity check    | 1      | 0      | 0      | 0      | 0               | 0     | 0       | 1       | 0.2      |
+    | **All kinds**     | **25** | **44** | **42** | **50** | **26**          | **5** | **23**  | **192** | **43.3** |
+    | **For a founder** | **23** | **38** | **38** | **46** | **19**          | **5** | 0       | **169** | **37.9** |
+
+    - **The margin is small.** The rates alone give about 37 a week, and chance adds or takes about 3 from one month to another. The fullest week had 46. The two largest parts rest on guesses: 5 of 100 buyers ask for their money back, and 2 of 100 write to support, where the assistant leaves one in five to a person. One of 100 buyers more who asks for a refund is 3.4 items a week more, 2.3 of them for a founder.
+    - **The weekly review is too seldom for support.** The founders of the month look at letters on Mondays, and four times our alert had to say that somebody had waited five days.
+    - **The rates are constants** (`rates.ts`), each with its place in the plan or marked as a guess, and none is bent to make a month fit. The plan says from which refund rate (15%) and dispute rate (1%) on a code is suspicious (P28); an ordinary month is taken to be at a third of both.
+    - **Replies, support and payees are in it** (`letters.ts`, `people.ts`): each week 200 leads get our emails, and some answer with one of the labelled replies of `tools/eval-replies`. The worker's own `reply-intake`, `reply-classify`, `reply-draft`, `reply-actions` and `reply-checks` do the rest, with the answers that were recorded for Claude; nothing is asked of the API. New streamers give their bank details in the form on their dashboard and open the link in our email. Their names are checked against a made-up list that only the simulation has.
+    - **What the first long run got wrong, and the simulation no longer does:** it said 65.6 a week and 32 unmatched. All 70 replies had gone to the founders unsorted, since a reply's ID has the real time in it and looked forgotten on the simulated clock. One card fee in 200 came 20 to 40 hours late, a guess from M2.36, where Stripe promises an hour ("Asynchronous capture" in its documentation). And whoever was asked to open their game once did so on another computer, which does not count.
+    - **What the jobs took at that volume** (one run each, on this busy machine), all of the month together: `stripe-event` 315 s in 19,713 runs, `clearing` 276 s in 1,584 (0.4 s the longest), `message-send` 123 s in 16,157, `ledger-checks` 70 s in 9 (11 s the longest), `payment-sweep` 58 s in 5,121. No statement is slow: the dearest takes 92 ms twice an hour.
+    - **The index for the orders of a buyer** is in the base already (`orders_of_buyer`, migration `0240`), so `0230` is gone and its number free. The first try showed that it was missing: each step of a checkout read every order. A test in `packages/db/src/orders.test.ts` keeps it.
+    - **Tests:** `tools/sim` 18: the table has a row for every kind and its weeks add up, the limit goes by what the rule did not decide, support items are those that somebody wrote, replies are sorted and none is forgotten, whoever opens the game as asked gets their money, a founder looks at the payee whose name is like one on the list and at no other, and everything of M2.36.
 - [x] **LG.4** Launch emails and E3 in throttled batches (§9.5, §11.2, §15 Launch gate, design 10.2 Launch)
   - Done when: at a game's launch each confirmed notify-me sign-up gets one Launch email with the crediting streamer's code link, and E3 goes to leads still in sequence that have not had E3, both in throttled batches spread over a configured window (hours to days) that the `lead_waves` switch can pause; tests with a fake clock; UI checks pass on the Launch template.
   - From the M1a review: `docs/db.md` ("The launch email") has the rule. One message of kind `launch` for each sign-up that is confirmed and not unsubscribed, with its `notify_signup_id`; the send job asks again when its turn comes. Turning the news on again puts all of a person's sign-ups back, also for a game that has launched meanwhile, so send once for each sign-up and decide what somebody who comes back late gets.
@@ -2608,6 +2658,8 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 - Whoever buys a game in the last 30 days before it moves to another company hears of the move at once, but not 30 days ahead, as Buyer Terms 24.4 and Game Licence 15.6 promise. Say it on the game's page in that month, or stop the sale? (M2 review)
 - If two transfers for the same sales have both arrived, nothing in the ledger books the second one. Creator Terms 13.6 lets us take such a mistake back from later earnings only. Should it be posted like that, or is it the company's loss? (M2b review)
 - For the lawyer, with the other notices: "Your March 2027 payout did arrive", the paragraph about credited sales whose money went back, and whether Stripe's messages may stay for their 90 days after somebody deleted their account (Privacy Policy 8.2 and 23.2) (M2 review).
+- At about 15,000 sales a month, expect about 38 items a week that you decide yourselves, nearly two hours at three minutes each (LG.3). May the plan's "at most about 40" (P36) be read that way? Not counted are about five refund requests a week that the three-day rule approves without you. Until the bank's sanctions lists are in place (O8), add about seven a week: each new streamer's name that you look up by hand.
+- One review of the queue a week is too seldom for letters to support: in the simulated month, somebody had waited five days four times (LG.3). A look every second or third day would do.
 
 ---
 
@@ -3466,3 +3518,12 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **Words:** the emails about a refund that the bank refused say "couldn’t", "doesn’t" and "we’ll"; every email has the curly apostrophe.
   - **Two sentences were not true** for streamers on the limited tier, who get no free copies (Creator Terms 5.4): one on Tools and one on the console's Free copies page. Tools now says how a channel gets them, and the console that they come with the full tier.
   - **The picture comparison lets 0.2% of a page differ,** so a detail on a long page can change without a new baseline. The legal pages were retaken for that reason.
+- Simulated Q2 month (LG.3):
+  - **"At most about 40 items a week" is read as items that a founder has to decide** (plan 15, P36 parts 1 and 3), for the owners to sign off. Not counted against the 40 is a refund request that the queue's own rule approved after three days, since it waited for nobody. The command prints both figures. And the sanctions lists of our bank (O8) are taken to be in place by this volume. With the lists that makes 37.9 a week for a founder and 43.3 of all kinds; without them, as the site is today, 44.7 and 50.0. Without the lists every new payee's name comes to a founder, 29 in this month, once each. The same month was run that way before.
+  - **"A week"** is the month's total over 30 days, times 7. Replies that founders check count as the five a week that they are at most.
+  - **Items that come after the month count into it**, for they came from its sales.
+  - **Not in it:** what begins with something other than a sale, a lead or a payee, such as a taken over account, a stopped address, a licence or account case, or a payout that the bank sends back.
+- Checkout load test, local (LG.2):
+  - **The targets are ours.** The plan asks for "the latency targets written in the script" and gives no figures.
+  - **Buyers are signed in beforehand.** The code by email is not part of the load: its limits are for one person, and M1a.24's tests hold them.
+  - **At 700 in an hour one buyer is on the way at a time**, since each takes five seconds. The ten minutes have six at once.
