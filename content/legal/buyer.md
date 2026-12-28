@@ -3,7 +3,7 @@ document: buyer
 title: Buyer Terms
 version: '0.1.0-draft'
 status: draft
-updated: '2026-12-24'
+updated: '2026-12-28'
 summary: The contract between you and us when you use our store and buy a Game.
 ---
 

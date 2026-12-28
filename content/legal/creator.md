@@ -3,7 +3,7 @@ document: creator
 title: Creator Terms
 version: '0.1.0-draft'
 status: draft
-updated: '2026-12-24'
+updated: '2026-12-28'
 summary: The agreement between you and us when you promote our games with your creator code, including what you earn, when you are paid and how the referral programme works.
 ---
 

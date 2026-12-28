@@ -3,7 +3,7 @@ document: privacy
 title: Privacy Policy
 version: '0.1.0-draft'
 status: draft
-updated: '2026-12-25'
+updated: '2026-12-28'
 summary: What data StreamerPay holds about visitors, notify-me sign-ups, streamers, buyers and players, why we hold it, who receives it, how long we keep it, and how to see or delete it.
 ---
 

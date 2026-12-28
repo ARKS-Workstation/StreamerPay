@@ -3,7 +3,7 @@ document: cookies
 title: Cookie and Device Notice
 version: '0.1.0-draft'
 status: draft
-updated: '2026-12-25'
+updated: '2026-12-28'
 summary: Every cookie and game file that StreamerPay stores on your device, what each one is for, how long it lasts, and how to say no to it.
 ---
 

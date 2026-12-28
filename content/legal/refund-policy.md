@@ -3,7 +3,7 @@ document: refund-policy
 title: Refund Policy
 version: '0.1.0-draft'
 status: draft
-updated: '2026-12-24'
+updated: '2026-12-28'
 summary: When you can get your money back for a Game, how to ask, how fast we decide, and what happens afterwards.
 ---
 
