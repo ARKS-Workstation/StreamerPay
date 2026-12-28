@@ -186,6 +186,29 @@ jobs:
             apps/api/test-results
           retention-days: 7
 
+  # The Unity SDK without Unity: it compiles its core and its engine layer, runs its tests, and goes through
+  # every scenario of the conformance suite. What only the editor can show is M3a.35.
+  sdk-unity:
+    name: Unity SDK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - run: pnpm install --frozen-lockfile
+      - run: bash sdks/unity/Check~/check.sh
+
   # The pages people see first, on the production build, as a mid-range phone over 4G opens them
   # (design 11, 12.7): Lighthouse with the runner's own Chrome.
   performance:

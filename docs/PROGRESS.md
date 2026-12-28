@@ -1290,31 +1290,69 @@ What each engine allows in this container:
 
 All SDK screens and the badge are built natively from `tokens.engine.json` per design 8.4 and 12.6.
 
-- [ ] **M3a.27** Unity SDK: package, HTTP and config (§8.6 Packaging and HTTP)
+- [x] **M3a.27** Unity SDK: package, HTTP and config (§8.6 Packaging and HTTP)
   - Done when: the package in the engine's form with a sample project; an HTTP wrapper with timeouts, retry with backoff, the `Idempotency-Key` header and an offline mode that never blocks play; a random install ID; config for game ID, API base and the current and next public keys; core unit tests where the table above allows.
   - From M3a.22: the sample project implements `/control`; start with the head comment of `sdks/conformance/src/control.ts`. Core tests can use `pnpm conformance mock` and `POST /mock`. The same goes for the other two engines.
   - From M3a.23 and M3a.24: `sdks/conformance/reference` is what each engine's SDK is written after. Where the checklist or the contract leaves a question open, it has the answer. Two rules are easy to get wrong: an answer counts as ours only if it has the shape of the contract, and a request whose token was refused goes out again with the next token. The engine must write a saved file whole or not at all, and treat one that cannot be read as missing. A release build refuses an API address that is not `https` (`docs/sdk-integration-checklist.md`, part 1). What the checklist says of each engine's logs comes from their documentation, so try it in the engine.
-- [ ] **M3a.28** Unity SDK: signature checks (§8.3, §8.4, §8.6)
+  - Verified:
+    - **One command:** `sdks/unity/Check~/check.sh` ends with 0 in a fresh clone (56 s with `pnpm install`): 240 tests and all 23 scenarios of the conformance suite, with the player's system set to a Buddhist calendar. I broke six things one by one, among them a type error, a warning, reflection in the core, a doubled `.meta` ID and a scenario: it ended with 1 each time.
+    - **For CI:** Ubuntu 24.04 with the .NET 8 SDK (`actions/setup-dotnet` if the runner has none), Node and pnpm, then that command. It uses port 4110 (`PORT`), and NUnit from nuget.org.
+    - **Core:** compiled for .NET Standard 2.1 and 2.0 (a game may use the API level ".NET Framework") in C# 9, and for net8.0 with the analyzers that refuse what IL2CPP cannot do.
+    - **Once, outside the check:** the same 23 scenarios with the core on Mono 6.8, and with the core compiled ahead of time and trimmed (NativeAOT). The engine layer, the samples and the README's code compiled against the real assemblies of Unity 2021.3 from nuget.org, and the Editor class against UnityEditor 2021.1. None of that is in the repository.
+    - **HTTP** (`Server.cs`, `UnityHttp.cs`): 10 s timeout, backoff from 2 s to 5 min and `Retry-After`, `Idempotency-Key`, no redirects. Requests are looked at once in each frame, so none waits. A test shows that a frame in which nothing happens leaves no garbage.
+    - **Config** (`GameConfig.cs`, `ConfigTests`): each mistake is named at the first start. A release build refuses `http` and TEST keys.
+    - **`.meta` files:** `PackageTests` fails when one is missing, left over or doubled.
+- [x] **M3a.28** Unity SDK: signature checks (§8.3, §8.4, §8.6)
   - Done when: manifest and licence-JWT verification (RS256 pinned, `kid` lookup across current and next keys) passes every vector in `sdks/conformance/vectors` in the core tests; Unity uses `RSA.ImportParameters` with a `link.xml` that keeps the crypto code, Unreal the bundled OpenSSL, Godot `Crypto.verify`.
-- [ ] **M3a.29** Unity SDK: activation flow and token storage (§8.3, §8.6)
+  - Verified:
+    - Every vector of `sdks/conformance/vectors`: 38 licence tokens, 27 manifests, 6 sequences (`SignatureTests`), and the scenarios `forged-licence`, `tampered-manifest`, `older-manifest`. On .NET 8 in the check, and through the scenarios also on Mono.
+    - `LookTests` fails if the core makes a crypto class that `link.xml` does not name, or looks one up by name with `Create`.
+    - Every class in `link.xml` exists in Mono's `mscorlib` and `System.Core`, where it says.
+- [x] **M3a.29** Unity SDK: activation flow and token storage (§8.3, §8.6)
   - Done when: device-code start and polling honour `slow_down`; licence and refresh tokens are kept in OS-protected storage where available, otherwise in an encrypted file tied to the install ID; the token refreshes silently when online and over a day old; a "go online once" prompt appears near expiry; core tests against the mock server.
   - From M3a.24: when a device's clock is wrong by more than 30 days, activation fails. Tell the player that the date is the reason.
-- [ ] **M3a.30** Unity SDK: activation and update screens, EULA (§8.1, §8.6, design 8.4)
+  - Verified:
+    - Scenarios `activation`, `activation-slow-down`, `activation-lost-answer`, `activation-ends`, `offline-token`, `renewal`, `licence-ends`, `licence-stays`, `copied-install`.
+    - `StorageTests`: a file cut short at every length and with every byte changed, a power failure between any two steps of writing, a licence from another install, none at all, a full disk, a safe that does not work and works again later.
+    - `ClientTests`: a renewal takes the refresh token that is on the disk, since another window may have used the last one.
+    - A clock that is more than 30 days ahead: the player reads that the date is the reason, and can try again (`FrontTests`).
+- [x] **M3a.30** Unity SDK: activation and update screens, EULA (§8.1, §8.6, design 8.4)
   - Done when: the activation screen (user code in two groups of four, the address, the instruction line), the EULA screen and the update prompt follow design 8.4 (28 px minimum text, 64 px focus targets, controller navigation, input-device glyphs), and the accepted EULA version goes with the token request: the text is the one at the `eula.url` of the device-codes answer (or the same text built in), and `eula.version` is sent only once the player has pressed accept (M3a.12).
   - From M3a.24: when a device's clock is wrong by more than 30 days, activation fails. Tell the player that the date is the reason.
-- [ ] **M3a.31** Unity SDK: update check (§8.4 v1 flow, T7, T59)
+  - Verified:
+    - `FrontTests`: the agreement before the code, no poll before it is accepted, and its version goes with the token request; a no, a wrong date, no connection, nobody answers, a copy on hold, the end of the offline time, each with its own words and buttons.
+    - Nothing is pressed in the first half second of a page, so a player who mashes a button accepts no agreement and sends no log.
+    - `LookTests` compares colours with `tokens.engine.json`, and sizes with design 8.4: 28 px text, 40 px headings, the code at 64 px, 64 px buttons, a 4 px ring with a 4 px gap, 1.04 in 120 ms.
+    - `HandsTests`: one step for each push of a stick, glyphs for Xbox, PlayStation and keyboard, whichever input system.
+    - I looked at all screens, drawn in Chromium from the real style sheet and the real words. That is close to UI Toolkit, but it is not UI Toolkit.
+- [x] **M3a.31** Unity SDK: update check (§8.4 v1 flow, T7, T59)
   - Done when: the SDK verifies the manifest, persists the last accepted `manifest_seq` and rejects a lower one, prompts for a new version (required or optional), and opens the signed URL in the browser, or the library page if the URL has expired; any failure leaves the current version running; core tests for AT-32 and AT-33 behaviour.
-- [ ] **M3a.32** Unity SDK: telemetry, offline queue and chapters (§8.5, §8.6, T60)
+  - Verified:
+    - Scenarios `update`, `tampered-manifest` (AT-32), `older-manifest` (AT-33), `left-channel`.
+    - `FrontTests`: the prompt comes only while the game says `StreamerPay.InMenu`, "Later" holds until the next start, a required update has no way around it, and an address that is not of our API's kind (`steam://`, `file://`) does not open.
+- [x] **M3a.32** Unity SDK: telemetry, offline queue and chapters (§8.5, §8.6, T60)
   - Done when: session start, a heartbeat every `heartbeat_seconds` and session end are sent; an offline queue bounded to 30 days uploads through the batch endpoint on reconnect; `Chapter("ch3")` sends events with UUIDs; core tests against the mock server.
   - From M3a.17: measure how long the game ran with a clock that only runs forward. If the player's clock is set right during play, an interval taken from the wall clock can come out days long, and the server cannot tell; the contract says so.
   - From M3a.19: send the log with exactly the headers the api answers with. `Content-Length` usually comes from the HTTP library.
-- [ ] **M3a.33** Unity SDK: crash detection and log upload (§8.6)
+  - Verified:
+    - Scenarios `heartbeats`, `offline-batch`, `outage` (AT-29), `chapters`.
+    - `ClientTests`: chapters wait for 30 days and no longer, and what is no chapter ID is refused in every copy, so a typing mistake shows before a creator plays it.
+    - `HostTests`: the session begins by itself when the game may show its main menu, and quitting sends its end, with at most 1.5 seconds of waiting.
+- [x] **M3a.33** Unity SDK: crash detection and log upload (§8.6)
   - Done when: an unclean shutdown (a session with no end) uploads the previous log on the next launch (Unity `Player.log`, the Unreal game log, or Godot `user://logs/godot.log` plus the Godot 4.5 logger hook) through the presigned URL.
   - From M3a.19: send the log with exactly the headers the api answers with. `Content-Length` usually comes from the HTTP library.
   - From M3a.19: ask the player before the first crash log goes out (Game Licence 9.3).
-- [ ] **M3a.34** Unity SDK: badge widget (§9.6, §8.6, T38, P15, design 8.4)
+  - Verified:
+    - Scenarios `crash-log`, `crash-early`, `crash-without-licence`, `crash-old`.
+    - `HostTests`: a game that is ended from outside asks at the next start, before anything else; the log is the `Player-prev.log` next to the one that Unity names.
+    - `FrontTests`: leaving the page is no answer, and nothing is sent without a yes.
+- [x] **M3a.34** Unity SDK: badge widget (§9.6, §8.6, T38, P15, design 8.4)
   - Done when: under a creator licence only, the badge follows design 8.4 (sizes S, M, L; opacity floor 80%; "AFFILIATE" tag; F8 hotkey by default), polls sale events every 30 seconds for the optional flash (skipped when the game's reduce-motion or reduce-flashing option is on), and hides through `SetBadgeVisible(false)` for cutscenes.
   - From M3a.20: the settings are read at launch and with each licence refresh, so a change in the dashboard reaches a running game within a day at most. F8 hides the badge at once.
+  - Verified:
+    - Scenario `badge`: only in a creator copy, words from the server only, gone in a cutscene, one flash for an answer, none with the game's option for less flashing.
+    - `HostTests`: size, corner, opacity of the panel only, the tag, F8, `SetBadgeVisible`, and the settings page for players without a keyboard.
+    - `LookTests`: 32, 40 and 52 px high, code 16, 20 and 26 px, tag 12, 12 and 14 px, 48 px from the edges.
 - [ ] **M3a.35** Unity SDK: conformance run in the engine (§15 M3a exit) — BLOCKED: a machine with the Unity editor
   - Done when: the sample project passes every `sdks/conformance` scenario against the mock server, and its screens match the design 12.6 reference screenshots.
   - From M3a.24: the sample project must say how it is given the runner's address.
@@ -3584,3 +3622,30 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **A new title can still move a stream on to a game that has no category.** Both readers proposed that no title ever does so after a game was seen. But the plan goes by the title until a category exists (10.1), and `apps/worker/src/streams.test.ts` expects it ("SZR next"). The price: "Thanks! Moss Garden tomorrow", written after the game was left, counts as Moss Garden while that game has no category. The recap and the text for a missing link do not follow such a title.
   - **`!game` says "last played" for up to five minutes when YouTube does not show a live video at one look**, as "Live now" already did.
   - **The mark, and not a row that is never written:** the row of a video on trial also says when its links are due and how often one gave no answer, so doing without it is the larger change. The row is still there until the first look at its links is done: two minutes as a rule, and up to 35 when a link gives no answer. Once the stream is over it is a video like any other, so the next daily look at the uploads may look at its links once more.
+- Unity SDK: package, HTTP and config (M3a.27):
+  - The engine layer is compiled against stand-ins in the check. Tests drive the public calls through it (`HostTests`), but the stand-ins only do what Unity's documentation says. That proves no more than that the parts fit together.
+  - JSON is read by hand (`Json.cs`), so the package needs no Newtonsoft, which games often have in another version.
+  - Linux has no builds in our contract, so a Linux player is refused. The Editor on Linux counts as Windows.
+  - Found by reading the reference client, not changed: if a renewal brings the licence while a code is shown, it goes on polling and renews the code every 15 minutes for as long as the game runs. The Unity core ends the activation (`ClientTests`). Events older than 30 days also stay in the reference's queue for ever; here they are deleted.
+- Unity SDK: signature checks (M3a.28):
+  - **Unity ignores a `link.xml` inside a package.** It reads those in `Assets` only, as its manual says (from memory: the site cannot be reached from here). The plan (8.4) and the checklist (part 2) rely on the file, so `Editor/LinkFile.cs` hands it to the linker at every build (`IUnityLinkerProcessor`, the way Unity's own Input System package does it). The checklist's step still holds, and the game team has nothing to do for it. If Unity ever reads the file by itself, twice does no harm.
+- Unity SDK: activation flow and token storage (M3a.29):
+  - **Windows:** DPAPI, in a file of ours. **macOS:** the Keychain, with the older functions (`SecKeychain...`). Apple advises against them for new programs, but they need no dictionaries made in C, and if they ever go, the encrypted file takes over.
+  - The Keychain never asks the player for a password. macOS would do that after an update of a game that is not signed, and the game would stand still until then. Instead such a game asks for one new activation and uses the encrypted file from then on. A signed game (O4) is not affected.
+  - The encrypted file is AES-256-CBC with HMAC-SHA256, and its key comes from the install ID in the file next to it. That stops nobody who copies both; the server notices that (`refresh_token_reused`).
+- Unity SDK: activation and update screens, EULA (M3a.30):
+  - The agreement is shown as its address, its version and "Accept", with a button that opens it in the browser. The text itself is not in the game.
+  - Three screens that the design does not have: "This copy is on hold" (a disputed payment, when the token has run out too), "Check this computer's date", and the question about the crash log.
+  - With Unity's older input system, a controller's directional buttons do nothing, because that system has no name for them. The stick does.
+  - The panel settings are made in code, but from a small file (`Panel.asset`): a build leaves out the shaders of UI Toolkit when no file names them.
+- Unity SDK: update check (M3a.31):
+  - The address is asked for when the player presses "Download", so it has never expired when the browser opens it. If it cannot be had, the prompt says "Try again, or get it from your library on our website" instead of opening the library page: no answer of the API has that page's address.
+- Unity SDK: telemetry, offline queue and chapters (M3a.32):
+  - The game has no call for the start and the end of a session, so nobody can forget one.
+  - **The clock on a Mac:** Unity's `Time.realtimeSinceStartup` and `Stopwatch` stand still there while the device sleeps. The SDK asks the system for `mach_continuous_time`, which goes on.
+- Unity SDK: crash detection and log upload (M3a.33):
+  - The log goes out with `~` for the folder of the player's account, whose name is often that of the person. On Windows the game's own folder is in there, and so in many lines of Unity's log. The Privacy Policy (16.5) allows the name to be in it; this just does not send it.
+  - The README asks for "Force Single Instance": a second window would take the first one for a crash.
+- Unity SDK: badge widget (M3a.34):
+  - F8 and the settings page hide the badge until the game ends, not for good: a streamer who forgets it would lose sales. The dashboard has the switch that stays.
+  - The words before and after the code are at seven eighths of its size, as in the preview on the dashboard. The design gives no size for them.
