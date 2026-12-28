@@ -183,10 +183,14 @@ size_t EndOfRun(std::string_view Source, size_t At, std::string_view Others)
 	return At;
 }
 
+/** Where the name of a folder ends, or a line. */
+constexpr std::string_view FolderEnds = "/\\\r\n\"";
+
 /** The name of the folder of a user begins here: after `Users`, or after `home`. */
 bool IsUserFolder(std::string_view Source, size_t At)
 {
-	if (At == 0 || (Source[At - 1] != '/' && Source[At - 1] != '\\'))
+	if (At == 0 || (Source[At - 1] != '/' && Source[At - 1] != '\\') ||
+		FolderEnds.find(Source[At]) != std::string_view::npos)
 	{
 		return false;
 	}
@@ -256,11 +260,7 @@ std::string CleanLog(std::string_view Source, const std::vector<std::string>& Na
 		}
 		if (IsUserFolder(Source, At))
 		{
-			while (At < Source.size() &&
-				   std::string_view("/\\\r\n\"").find(Source[At]) == std::string_view::npos)
-			{
-				++At;
-			}
+			At = std::min(Source.find_first_of(FolderEnds, At), Source.size());
 			Out += "<user>";
 			continue;
 		}

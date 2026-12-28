@@ -326,6 +326,7 @@ void UStreamerPay::SetInMenu(bool bInMenu)
 	if (FStreamerPayGame* const Game = GetGame())
 	{
 		Game->Screens.SetInMenu(bInMenu);
+		Current->Refresh();
 	}
 }
 

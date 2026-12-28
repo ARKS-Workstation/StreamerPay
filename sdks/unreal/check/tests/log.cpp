@@ -74,6 +74,7 @@ void TestLog()
 		"Base Directory: C:/Users/<user>/AppData/Local/Horror/");
 	EXPECT_SAME(CleanLog("C:\\Users\\someone\\x and /Users/someone/x and /home/someone\n", {}),
 		"C:\\Users\\<user>\\x and /Users/<user>/x and /home/<user>\n");
+	EXPECT_SAME(CleanLog("C:/Users//x /home/ /home", {}), "C:/Users//x /home/ /home");
 	EXPECT_SAME(CleanLog("write to maya.k+x@mail.example.com, or @maya", {}), "write to <email>, or @maya");
 	EXPECT_SAME(
 		CleanLog("Bearer eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJ4In0.c2ln-_x end", {}), "Bearer <token> end");

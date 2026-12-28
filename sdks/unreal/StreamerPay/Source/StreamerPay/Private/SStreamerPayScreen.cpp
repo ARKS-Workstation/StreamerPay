@@ -144,10 +144,15 @@ TSharedRef<SWidget> SStreamerPayScreen::MakeBlock(int32 At)
 	const StreamerPay::EBlock Kind = Shown.Blocks[static_cast<size_t>(At)].Kind;
 	const bool bCode = Kind == StreamerPay::EBlock::Code;
 	const bool bMono = bCode || Kind == StreamerPay::EBlock::Address;
+	// A document can be as long as a licence agreement, and does not change while it is shown.
+	const TAttribute<FText> Words =
+		Kind == StreamerPay::EBlock::Document
+			? TAttribute<FText>(GetBlockText(At))
+			: TAttribute<FText>::CreateLambda([this, At] { return GetBlockText(At); });
 	// clang-format off
 	const TSharedRef<SWidget> Text =
 		SNew(STextBlock)
-		.Text_Lambda([this, At] { return GetBlockText(At); })
+		.Text(Words)
 		.Font(Style->GetFont(bMono ? FStreamerPayStyle::EFont::Code : FStreamerPayStyle::EFont::Text,
 			bCode ? Design::CodeSize : Design::TextSize))
 		.ColorAndOpacity(FSlateColor(FStreamerPayStyle::GetColor(bMono ? Design::Text : Design::Text2)))

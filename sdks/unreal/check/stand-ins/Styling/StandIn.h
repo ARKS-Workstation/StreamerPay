@@ -62,5 +62,11 @@ public:
 	TAttribute() = default;
 	template <typename Other, typename = std::enable_if_t<std::is_convertible_v<Other, Type>>>
 	TAttribute(const Other& Source);
+	template <typename Functor>
+	static TAttribute CreateLambda(Functor&&)
+	{
+		static_assert(std::is_invocable_r_v<Type, Functor>, "This gives no value for the attribute.");
+		return {};
+	}
 	const Type& Get() const;
 };
