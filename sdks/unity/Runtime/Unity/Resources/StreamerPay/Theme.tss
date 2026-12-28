@@ -1,0 +1,2 @@
+/* The engine's own theme for a running game. What the SDK adds to it is in Screens.uss. */
+@import url("unity-theme://default");

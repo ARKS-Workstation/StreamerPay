@@ -1,0 +1,304 @@
+/*
+ * The screens and the badge of the SDK (docs/design.md 8.4). Sizes are pixels at 1920x1080 and follow
+ * the height of the screen. The colours are the dark ones of packages/ui/tokens.engine.json, and a test
+ * compares them. USS knows no `gap` and no `outline`: margins and a box around each button do it.
+ */
+.sp-root {
+    --sp-bg: #0E1013;
+    --sp-surface-1: #15181C;
+    --sp-surface-2: #1C2025;
+    --sp-surface-3: #252A30;
+    --sp-border: #2B3138;
+    --sp-border-strong: #6E7782;
+    --sp-text: #EEF0F2;
+    --sp-text-2: #A9B0B9;
+    --sp-accent: #FFD23F;
+
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}
+
+/*
+ * What all words have in common. It is written on each of them, not on a box around them: the engine's
+ * theme may say something about labels, and that would come before what they inherit.
+ */
+.sp-words {
+    margin: 0;
+    padding: 0;
+    -unity-font-definition: url("Fonts/FamiljenGrotesk-400.ttf");
+    -unity-text-align: upper-left;
+    font-size: 28px;
+    color: var(--sp-text-2);
+    white-space: normal;
+}
+
+/* The brand pixel (design 2.2), on the screens next to the wordmark and in the badge. */
+.sp-pixel {
+    width: 8px;
+    height: 8px;
+    flex-shrink: 0;
+    background-color: var(--sp-accent);
+}
+
+/* --- Screens --- */
+
+.sp-screen {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(14, 16, 19, 0.92);
+}
+
+.sp-panel {
+    width: 1120px;
+    max-width: 92%;
+    padding: 56px 64px;
+    background-color: var(--sp-surface-1);
+    border-width: 1px;
+    border-color: var(--sp-border);
+    border-radius: 12px;
+}
+
+.sp-brand {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 32px;
+}
+
+.sp-wordmark {
+    -unity-font-definition: url("Fonts/FamiljenGrotesk-700.ttf");
+    color: var(--sp-text);
+}
+
+.sp-brand > .sp-pixel {
+    width: 20px;
+    height: 20px;
+    margin-right: 12px;
+}
+
+.sp-title {
+    -unity-font-definition: url("Fonts/FamiljenGrotesk-600.ttf");
+    font-size: 40px;
+    color: var(--sp-text);
+}
+
+.sp-text {
+    margin-top: 16px;
+}
+
+.sp-address {
+    margin-top: 24px;
+    -unity-font-definition: url("Fonts/JetBrainsMono-500.ttf");
+    font-size: 32px;
+    color: var(--sp-text);
+}
+
+.sp-code {
+    margin-top: 24px;
+    -unity-font-definition: url("Fonts/JetBrainsMono-600.ttf");
+    font-size: 64px;
+    letter-spacing: 3px;
+    color: var(--sp-text);
+    white-space: nowrap;
+}
+
+/* The notes of a version. They scroll with the wheel, Page Up and Page Down, and the right stick. */
+.sp-notes {
+    max-height: 340px;
+    margin-top: 24px;
+    padding-right: 32px;
+    overflow: hidden;
+}
+
+.sp-notes-text {
+    flex-shrink: 0;
+}
+
+/* Which part of them is to be seen. It is only there if that is not all. */
+.sp-notes-bar {
+    position: absolute;
+    right: 0;
+    width: 4px;
+    background-color: var(--sp-border-strong);
+    border-radius: 2px;
+}
+
+.sp-buttons {
+    margin-top: 32px;
+}
+
+/* The box around a button. Its border is the ring: 4 pixels, with a gap of 4. */
+.sp-button {
+    margin-left: -8px;
+    margin-right: -8px;
+    margin-bottom: 4px;
+    padding: 4px;
+    border-width: 4px;
+    border-color: rgba(0, 0, 0, 0);
+    border-radius: 16px;
+    transition-property: scale;
+    transition-duration: 120ms;
+    transition-timing-function: ease-out;
+}
+
+.sp-face {
+    min-height: 64px;
+    flex-direction: row;
+    align-items: center;
+    padding: 8px 24px;
+    background-color: var(--sp-surface-2);
+    border-width: 1px;
+    border-color: var(--sp-border);
+    border-radius: 8px;
+}
+
+.sp-label {
+    flex-grow: 1;
+    flex-shrink: 1;
+    -unity-font-definition: url("Fonts/FamiljenGrotesk-500.ttf");
+    color: var(--sp-text);
+}
+
+/* Which button of the controller or the keyboard does it. */
+.sp-glyph {
+    flex-shrink: 0;
+    margin-left: 24px;
+    padding: 2px 12px;
+    border-width: 1px;
+    border-color: var(--sp-border-strong);
+    border-radius: 4px;
+    -unity-font-definition: url("Fonts/JetBrainsMono-500.ttf");
+    white-space: nowrap;
+}
+
+/* The ring is there at once, at full strength. Only the size takes its time. */
+.sp-focused {
+    border-color: var(--sp-accent);
+    scale: 1.04;
+}
+
+.sp-focused > .sp-face {
+    background-color: var(--sp-surface-3);
+}
+
+.sp-still .sp-focused {
+    scale: 1;
+}
+
+/* --- Badge --- */
+
+.sp-badge {
+    position: absolute;
+    height: 40px;
+    flex-direction: row;
+    align-items: center;
+    padding: 0 12px;
+}
+
+.sp-top_left {
+    left: 48px;
+    top: 48px;
+}
+
+.sp-top_right {
+    right: 48px;
+    top: 48px;
+}
+
+.sp-bottom_left {
+    left: 48px;
+    bottom: 48px;
+}
+
+.sp-bottom_right {
+    right: 48px;
+    bottom: 48px;
+}
+
+/* Only the panel behind the words lets the game through. */
+.sp-badge-panel {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    background-color: var(--sp-bg);
+    border-radius: 8px;
+}
+
+.sp-badge-border {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    border-width: 1px;
+    border-color: rgba(238, 240, 242, 0.12);
+    border-radius: 8px;
+    transition-property: border-color;
+    transition-duration: 160ms;
+}
+
+.sp-lit {
+    border-color: var(--sp-accent);
+}
+
+/* The word before the code, and the site behind it: seven eighths of the code's size. */
+.sp-badge-words {
+    margin-left: 8px;
+    -unity-font-definition: url("Fonts/FamiljenGrotesk-600.ttf");
+    font-size: 17.5px;
+    white-space: nowrap;
+}
+
+.sp-badge-code {
+    margin-left: 8px;
+    -unity-font-definition: url("Fonts/JetBrainsMono-600.ttf");
+    font-size: 20px;
+    letter-spacing: 0.8px;
+    color: var(--sp-text);
+    white-space: nowrap;
+}
+
+.sp-badge-tag {
+    margin-left: 8px;
+    -unity-font-definition: url("Fonts/FamiljenGrotesk-600.ttf");
+    font-size: 12px;
+    letter-spacing: 1px;
+    white-space: nowrap;
+}
+
+.sp-size-S {
+    height: 32px;
+}
+
+.sp-size-S > .sp-badge-words {
+    font-size: 14px;
+}
+
+.sp-size-S > .sp-badge-code {
+    font-size: 16px;
+}
+
+.sp-size-L {
+    height: 52px;
+}
+
+.sp-size-L > .sp-badge-words {
+    font-size: 22.75px;
+}
+
+.sp-size-L > .sp-badge-code {
+    font-size: 26px;
+}
+
+.sp-size-L > .sp-badge-tag {
+    font-size: 14px;
+}
