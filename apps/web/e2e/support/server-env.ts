@@ -7,6 +7,8 @@ const key = () => `1:${randomBytes(32).toString('base64')}`;
  * a host of ours here too, so that its links work, and the same whatever port this server is on.
  */
 export const OUR_SITE = 'https://streamerpay.example';
+/** The company's address, which stands in every footer. */
+export const OUR_ADDRESS = 'Exempelgatan 1, 111 22 Stockholm, Sweden';
 
 /**
  * What `scripts/e2e-server.ts` runs the app with on `port`: throwaway keys and company details, on
@@ -23,7 +25,7 @@ export const serverEnvironment = (port: number): Record<string, string> => ({
   ACCOUNT_HASH_KEYS: key(),
   SEALING_KEYS: key(),
   COMPANY_LEGAL_NAME: 'StreamerPay Games AB',
-  COMPANY_POSTAL_ADDRESS: 'Exempelgatan 1, 111 22 Stockholm, Sweden',
+  COMPANY_POSTAL_ADDRESS: OUR_ADDRESS,
   COMPANY_CONTACT_EMAIL: 'hello@streamerpay.example',
   // Not every fact, as before launch: the texts show a marked blank for the rest.
   COMPANY_COUNTRY: 'Sweden',

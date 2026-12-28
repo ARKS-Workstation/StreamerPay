@@ -110,6 +110,27 @@ const ASKS: Readonly<Record<string, (who: E2eCreator) => Ask>> = {
     send: { json: {} },
     status: 204,
   }),
+  '/dashboard/tools/overlay/save': () => ({
+    at: '/dashboard/tools/overlay/save',
+    send: { json: { calm: true } },
+    status: 204,
+  }),
+  '/dashboard/tools/overlay/reset': () => ({
+    at: '/dashboard/tools/overlay/reset',
+    send: { json: {} },
+    status: 204,
+  }),
+  '/dashboard/tools/overlay/test': () => ({
+    at: '/dashboard/tools/overlay/test',
+    send: { json: {} },
+    status: 204,
+  }),
+  '/dashboard/tools/badge/save': () => ({
+    at: '/dashboard/tools/badge/save',
+    send: { json: { enabled: true } },
+    status: 204,
+  }),
+  '/dashboard/tools/kit/[game]/[picture]': () => ({ at: '/dashboard/tools/kit/horror/panel' }),
   '/dashboard/settings/save': () => ({
     at: '/dashboard/settings/save',
     send: { json: { setting: 'streamerSafe', on: false } },
@@ -266,21 +287,23 @@ async function answerTo(page: Page, { at, send, status = 200 }: Ask): Promise<st
     return `${JSON.stringify(answer.headers())}\n${await answer.text()}`;
   }
   // From a page of ours, as its own script would.
-  const answer = await page.evaluate(
-    async ([to, what]) => {
-      const json = 'json' in what;
-      const response = await fetch(to, {
-        method: 'POST',
-        headers: {
-          accept: 'application/json',
-          ...(json ? { 'content-type': 'application/json' } : {}),
-        },
-        body: json ? JSON.stringify(what.json) : new URLSearchParams(what.form),
-      });
-      return { status: response.status, text: await response.text() };
-    },
-    [at, send] as const,
-  );
+  const answer = await page
+    .evaluate(
+      async ([to, what]) => {
+        const json = 'json' in what;
+        const response = await fetch(to, {
+          method: 'POST',
+          headers: {
+            accept: 'application/json',
+            ...(json ? { 'content-type': 'application/json' } : {}),
+          },
+          body: json ? JSON.stringify(what.json) : new URLSearchParams(what.form),
+        });
+        return { status: response.status, text: await response.text() };
+      },
+      [at, send] as const,
+    )
+    .catch((error: unknown) => ({ status: 0, text: String(error) }));
   expect(answer.status, `${at}: ${answer.text}`).toBe(status);
   return answer.text;
 }

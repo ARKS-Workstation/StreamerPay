@@ -9,16 +9,22 @@ import { expect, type Page } from '@playwright/test';
 async function settled(page: Page): Promise<void> {
   await page.waitForLoadState();
   await expect(page).toHaveTitle(/\S/);
+  // A card or a toast can come a moment after the page, so it has to be still for a while.
   await page.evaluate(async () => {
-    const entrances = document
-      .getAnimations()
-      .filter(
-        (animation) =>
-          animation.playState === 'running' &&
-          animation.timeline instanceof DocumentTimeline &&
-          animation.effect?.getComputedTiming().endTime !== Infinity,
-      );
-    await Promise.allSettled(entrances.map((animation) => animation.finished));
+    const until = performance.now() + 10_000;
+    for (let still = 0; still < 3 && performance.now() < until;) {
+      const entrances = document
+        .getAnimations()
+        .filter(
+          (animation) =>
+            animation.playState === 'running' &&
+            animation.timeline instanceof DocumentTimeline &&
+            animation.effect?.getComputedTiming().endTime !== Infinity,
+        );
+      still = entrances.length > 0 ? 0 : still + 1;
+      await Promise.allSettled(entrances.map((animation) => animation.finished));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
   });
 }
 

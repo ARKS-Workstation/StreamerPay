@@ -132,7 +132,10 @@ describe('POST /library/downloads (plan 6.5)', () => {
       url: expect.stringMatching(
         /^https:\/\/sp-builds\.ams3\.cdn\.digitaloceanspaces\.com\/builds\/horror\/windows\//,
       ) as string,
-      lastsSeconds: 15 * 60,
+      // Amazon's times have whole seconds.
+      lastsSeconds: expect.toSatisfy(
+        (seconds: number) => seconds === 900 || seconds === 899,
+      ) as number,
       fileName: 'horror-1.2.0-windows.zip',
       version: '1.2.0',
       size: 5_368_709_120,

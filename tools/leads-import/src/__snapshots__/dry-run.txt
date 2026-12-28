@@ -1,8 +1,9 @@
 Lead import: leads.csv (dry run, nothing written)
-Rows: 11
+Rows: 12
   New                                             4
   Already a lead                                  1
   Already a creator                               1
+  Was a creator, and deleted their account        1
   Unsubscribed, bounced or complained before      1
   Same address as an earlier row                  1
   The domain takes no mail                        1
@@ -17,6 +18,7 @@ Not imported:
   line 9: Already a creator: creatorstreams@example.com
   line 10: Already a lead: oldlead@example.com
   line 11: The domain takes no mail: someone@nomail.example
+  line 14: Was a creator, and deleted their account: left@example.com
 
 Imported with a note:
   line 3: ash@example.com: "my website" is not a Twitch or YouTube channel

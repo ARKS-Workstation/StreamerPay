@@ -36,11 +36,11 @@ test('T42 Home has the recap of the last stream until the next one, and Content 
 
   // Streamer-safe mode hides what it brought, and not how many there were.
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await press(page.getByRole('switch', { name: 'Streamer-safe mode' }));
+  await press(page.getByRole('button', { name: 'Streamer-safe' }));
   await expect(card.locator('[data-money="masked"]')).toHaveCount(2);
   await expect(card).toContainText('your average: 1');
   await expect(card).not.toContainText('15.24');
-  await press(page.getByRole('switch', { name: 'Streamer-safe mode' }));
+  await press(page.getByRole('button', { name: 'Streamer-safe' }));
   await expect(card).toContainText('$15.24');
 
   await page.goto('/dashboard/content');

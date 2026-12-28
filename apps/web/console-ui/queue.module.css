@@ -221,9 +221,13 @@
   white-space: pre-wrap;
 }
 
-/* 24px high to press, as WCAG 2.2 asks, without moving the line. */
-.rows dd > a {
-  padding-block: 2px;
+/* 24px high to press, as WCAG 2.2 asks, without moving the line. A finger gets 44px (`sp-tap`). */
+@media (pointer: fine) {
+  .rows dd > a {
+    display: inline-block;
+    margin-block: -2px;
+    padding-block: 2px;
+  }
 }
 
 /* The email a founder writes, and the one the dialog shows before it goes. */

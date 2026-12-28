@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { migrate } from '@sp/db';
-import type { MailDomain } from '@sp/domain';
+import { hashLeftLeads, migrate } from '@sp/db';
+import { generateKeyEntry, parseKeyring, type MailDomain } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -12,7 +12,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runLeadImport } from './run';
 
 const FIXTURE = join(import.meta.dirname, '..', 'fixtures', 'leads.csv');
-const text = readFileSync(FIXTURE, 'utf8');
+/** With one more: somebody who joined, and has deleted their account since. */
+const text = `${readFileSync(FIXTURE, 'utf8')}2026-11-14,Left us,left@example.com,,\n`;
+const keys = parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'ACCOUNT_HASH_KEYS');
 
 /** The mail check, as a resolver would answer it for the fixture's domains. */
 const MAIL: Record<string, MailDomain> = {
@@ -40,7 +42,10 @@ describe('pnpm leads:import (plan 11.1, T28)', () => {
       connection: { options: '-c role=sp_app' },
       onnotice: () => undefined,
     });
-    // What the database already holds: a creator, a suppression, a lead from an earlier import.
+    // What the database already holds: a creator, a suppression, a lead from an earlier import, and
+    // the hashed address of somebody who left.
+    await db.sql`INSERT INTO left_leads (address, left_at) VALUES ('left@example.com', ${now})`;
+    await hashLeftLeads(db.sql, keys);
     const [user] = await db.sql<{ id: string }[]>`
       INSERT INTO users (email, email_normalized)
       VALUES ('creatorstreams@example.com', 'creatorstreams@example.com') RETURNING id
@@ -71,6 +76,7 @@ describe('pnpm leads:import (plan 11.1, T28)', () => {
       mode: 'dry-run',
       sql: app,
       checkDomain,
+      keys,
       now,
     });
     expect(result.counts).toEqual({
@@ -80,6 +86,7 @@ describe('pnpm leads:import (plan 11.1, T28)', () => {
       duplicate_in_file: 1,
       already_a_lead: 1,
       already_a_creator: 1,
+      left: 1,
       suppressed: 1,
       bad_domain: 1,
     });
@@ -106,6 +113,7 @@ describe('pnpm leads:import (plan 11.1, T28)', () => {
       mode: 'commit',
       sql: app,
       checkDomain,
+      keys,
       now,
     });
     expect(result.imported).toBe(4);
@@ -174,6 +182,7 @@ describe('pnpm leads:import (plan 11.1, T28)', () => {
       mode: 'commit',
       sql: app,
       checkDomain,
+      keys,
       now,
     });
     expect(result.imported).toBe(0);

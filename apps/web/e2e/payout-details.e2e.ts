@@ -12,6 +12,7 @@ import {
   sellFor,
 } from './support/payout-details';
 import { press } from './support/press';
+import { OUR_ADDRESS } from './support/server-env';
 import { sideways } from './support/sideways';
 import { throughTwitch } from './support/sign-up';
 import { NEEDS_QUEUE } from './support/tags';
@@ -39,7 +40,8 @@ const useLink = async (page: Page, creator: E2eCreator) => {
 };
 /** Where the page holds a text, seen or not, for whoever looks into it; null when it does not. */
 const found = async (page: Page, text: string): Promise<string | null> => {
-  const html = await page.content();
+  // Our own address in the footer names a country as well.
+  const html = (await page.content()).replaceAll(OUR_ADDRESS, '');
   const at = html.indexOf(text);
   return at === -1 ? null : html.slice(Math.max(0, at - 160), at + 80);
 };

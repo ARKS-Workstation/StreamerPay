@@ -430,8 +430,12 @@ describe('a sale whose payment is disputed (plan 5.5, P4)', () => {
           }
           await sales.settle(order);
 
-          const out = [...refunds, ...disputes].reduce((sum, { cents }) => sum + cents, 0n);
-          const all = out >= 2699n;
+          const total = (of: readonly { cents: bigint }[]) =>
+            of.reduce((sum, { cents }) => sum + cents, 0n);
+          const [left, taken] = [2699n - total(refunds), total(disputes)];
+          const out = total([...refunds, ...disputes]);
+          // From 80% on, what banks took of the rest is all of it (P4).
+          const all = left <= 0n || (taken > 0n && taken * 100n >= left * 80n);
           expect(await allGone(order)).toBe(all);
           if (!all) expect(await sales.standing(order)).toEqual(standing);
           const now = await sales.sums(order);

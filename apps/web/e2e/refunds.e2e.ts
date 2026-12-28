@@ -165,9 +165,9 @@ test('past the window, two ways lead to a person, and nothing typed is lost', as
   // Signed out in another tab meanwhile.
   await field.fill('It stops on the loading screen.');
   await box.uncheck();
-  const [session] = await withAdmin(
+  await withAdmin(
     (sql) =>
-      sql`UPDATE sessions SET revoked_at = now() WHERE user_id = ${userId} RETURNING token_hash`,
+      sql`UPDATE sessions SET revoked_at = now() WHERE user_id = ${userId} AND revoked_at IS NULL`,
   );
   await dialog(page).getByRole('button', { name: 'Request refund' }).click();
   await expect(dialog(page).getByRole('alert')).toContainText(
@@ -176,10 +176,10 @@ test('past the window, two ways lead to a person, and nothing typed is lost', as
   await expect(field).toHaveValue('It stops on the loading screen.');
   await expect(box).not.toBeChecked();
   await expectNoAxeViolations(page);
-  await withAdmin(
-    (sql) =>
-      sql`UPDATE sessions SET revoked_at = NULL WHERE token_hash = ${String(session?.token_hash)}`,
-  );
+  // They sign in again in a new tab.
+  const again = await signedIn(browser, userId, 'email_code');
+  await context.addCookies(await again.cookies());
+  await again.close();
   // No connection either.
   await page.route('**/library/refunds/tell', (route) => route.abort());
   await dialog(page).getByRole('button', { name: 'Request refund' }).click();

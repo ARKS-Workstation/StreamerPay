@@ -278,7 +278,7 @@ test('an older sign-in is asked for once more, and leads back to the form', asyn
   await page.waitForURL(`${e2eState().twitchOrigin}/oauth2/authorize?**`);
   await page.getByRole('button', { name: 'Cancel' }).click();
   await page.waitForURL((url) => url.pathname === NEW_ADDRESS);
-  await expect(banner(page, /Twitch/)).toBeVisible();
+  await expect(banner(page, /Twitch sign-in was cancelled/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign in with Twitch' })).toBeVisible();
   await page.context().close();
 });
