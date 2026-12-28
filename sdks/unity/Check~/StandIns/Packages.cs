@@ -51,6 +51,8 @@ namespace UnityEngine.InputSystem
     {
         public static Keyboard? current => null;
 
+        public ButtonControl altKey => new ButtonControl();
+
         public KeyControl wKey => new KeyControl();
 
         public KeyControl sKey => new KeyControl();

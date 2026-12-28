@@ -169,20 +169,31 @@ namespace StreamerPaySdk.Core
         }
 
         /// <summary>
-        /// The log with <c>~</c> for the folder of the player's account, whose name is often that of the
-        /// person. The game's own folder is in there on Windows, and so in many lines.
+        /// The log with <c>~</c> for the folder of the player's account and for its name, which is often
+        /// that of the person. The game's own folder is in there on Windows, and so in many lines. Paths can
+        /// have the name in the form of a web address (<c>%20</c>) or cut short (<c>ANNABE~1</c>), and
+        /// Unity's report of a crash has it by itself: <c>UserName: 'Anna Berg'</c>.
         /// </summary>
         public static byte[] WithoutHome(byte[] log, string home)
         {
             var parts = home.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries);
             if (log.Length == 0 || parts.Length < 2) return log;
-            for (var i = 0; i < parts.Length; i += 1) parts[i] = Regex.Escape(parts[i]);
-            var start = home[0] == '/' ? @"[\\/]+" : "";
-            var folder = start + string.Join(@"[\\/]+", parts) + @"(?=[\\/\s""']|$)";
+            const string separator = @"[\\/]+";
+            const string end = @"(?![\p{L}\p{Nd}])";
+            var forms = Array.ConvertAll(parts, part => $"(?:{Regex.Escape(part)}|{Regex.Escape(Uri.EscapeDataString(part))})");
+            var above = (home[0] == '/' ? separator : "") + string.Join(separator, forms, 0, forms.Length - 1) + separator;
+            var name = forms[forms.Length - 1] + end;
             var text = Encoding.UTF8.GetString(log);
-            var without = Regex.Replace(text, folder, "~", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            var without = Replace(text, above + name, "~");
+            without = Replace(without, above + @"[^\\/\s""']{1,6}~[0-9]+" + end, "~");
+            without = Replace(without, "UserName: '[^'\r\n]*'", "UserName: '~'");
+            // One letter by itself is hardly a name, but in many lines.
+            if (parts[parts.Length - 1].Length > 1) without = Replace(without, @"(?<![\p{L}\p{Nd}])" + name, "~");
             return without == text ? log : Encoding.UTF8.GetBytes(without);
         }
+
+        private static string Replace(string text, string pattern, string by) =>
+            Regex.Replace(text, pattern, by, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         /// <summary>
         /// The same for the same crash on every device: a hash of the last line with an error in it, or

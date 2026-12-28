@@ -320,7 +320,7 @@ namespace StreamerPaySdk.Tests
         }
 
         [Test]
-        public void QuitOnAScreenQuitsTheGameOnce()
+        public void QuitOnAScreenQuitsTheGameOnceForEachPress()
         {
             Pretend.Reach = NetworkReachability.NotReachable;
             try
@@ -332,6 +332,10 @@ namespace StreamerPaySdk.Tests
                 Pretend.Frame();
                 Pretend.Frame();
                 Assert.That(Pretend.TimesQuit, Is.EqualTo(1));
+                // The game has cancelled it, to ask if the player is sure.
+                Press(KeyCode.Return);
+                Pretend.Frame();
+                Assert.That(Pretend.TimesQuit, Is.EqualTo(2));
             }
             finally
             {

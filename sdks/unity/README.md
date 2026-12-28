@@ -132,9 +132,11 @@ Make every call from the main thread. Before `Start`, all of them do nothing.
 | `StreamerPay.SetBadgeVisible(false);` | A cutscene begins. Call it with `true` when it ends or is skipped. |
 | `StreamerPay.ReduceMotion = on;` | At the start, and whenever the player changes your option for less motion. |
 | `StreamerPay.ReduceFlashing = on;` | The same for your option for less flashing. |
-| `StreamerPay.OpenBadgeSettings();` | From a menu item of yours that is there while `StreamerPay.HasBadge` is true. It hides and shows the badge for players without a keyboard. |
+| `StreamerPay.OpenBadgeSettings();` | From a menu item of yours that is there while `StreamerPay.HasBadge` is true. That can become true some seconds after `Ready`, so look at it for as long as the menu is open. The screen hides and shows the badge for players without a keyboard. |
 
 There is nothing to call when the player quits. The SDK hears of it, holds the game for up to one and a half seconds, and sends the end of the session. What does not get through goes out at the next start.
+
+"Quit game" on a screen of ours calls `Application.Quit()`. If your game cancels that in `Application.wantsToQuit` to ask whether the player is sure, let it through while `StreamerPay.ScreenOpen` is true: your question would be behind our screen.
 
 ### 6. Name the fonts
 
@@ -146,7 +148,7 @@ The licence, the update prompt and the badge belong to copies from StreamerPay. 
 
 - **Do not call `StreamerPay.Start`.** Every other call then does nothing, so the rest of your code stays as it is.
 - **Go to your main menu yourself.** `Ready` never comes.
-- If you want to save the 0.5 MB of the fonts, take the package out of that build's project.
+- **Leave the package in the project.** Your code names its types, and would not compile without it.
 
 A scripting define such as `SOLD_ELSEWHERE` around the two lines in `Awake` is enough.
 
@@ -182,6 +184,7 @@ Everything the SDK decides is tested without Unity. What follows only Unity can 
 | **The screens** | Open the scene of the sample game, paste the TEST keys, press Play | The licence agreement, then a code in large letters. Both in our fonts, dark, with a yellow ring around one button |
 | **The sizes** | The same at 1280×720, 1920×1080, 3840×2160 and 21:9 | Nothing is cut off. The panel grows with the height. |
 | **Your own menu after a screen** | With uGUI and a controller: select a button of your menu from code, open the badge settings from it, close them with B | The same button is selected again, and the press has done nothing in your menu. |
+| **Alt+Enter** | On Windows in full screen, with "Allow Fullscreen Switch" on, while the licence agreement is shown | The game becomes a window. The agreement is still there, and nothing was accepted. |
 | **Each input** | Go through the screens with the mouse alone, the keyboard alone, an Xbox and a PlayStation controller, with "Active Input Handling" on old, on new and on both | One step for each push of the stick. The buttons say `Enter`, `A` or `✕`. The menu behind does not react. With the older input system, a controller's directional buttons do nothing: the stick does. |
 | **A Windows build** | IL2CPP, "Managed Stripping Level" on High. Activate, quit, start again | It is ready at once. `licence.protected` is there. If the screens are missing in the build only, its shaders are: say so. If no code is ever accepted, the linker took the crypto classes. |
 | **A Mac build** | The same on macOS | It is ready at once, and no window asks for a password. "Keychain Access" has the entry. |

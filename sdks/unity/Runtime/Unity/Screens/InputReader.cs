@@ -77,6 +77,7 @@ namespace StreamerPaySdk
                 raw.Down = keyboard.downArrowKey.isPressed || keyboard.sKey.isPressed;
                 raw.PageUp = keyboard.pageUpKey.isPressed;
                 raw.PageDown = keyboard.pageDownKey.isPressed;
+                raw.Alt = keyboard.altKey.isPressed;
                 raw.Enter = keyboard.enterKey.wasPressedThisFrame
                     || keyboard.numpadEnterKey.wasPressedThisFrame
                     || keyboard.spaceKey.wasPressedThisFrame;
@@ -116,6 +117,7 @@ namespace StreamerPaySdk
             raw.Down = Input.GetKey(KeyCode.DownArrow) || Input.GetKey(KeyCode.S);
             raw.PageUp = Input.GetKey(KeyCode.PageUp);
             raw.PageDown = Input.GetKey(KeyCode.PageDown);
+            raw.Alt = Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
             raw.Enter = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space);
             raw.Escape = Input.GetKeyDown(KeyCode.Escape);
 

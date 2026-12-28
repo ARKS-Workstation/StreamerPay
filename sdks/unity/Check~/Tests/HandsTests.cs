@@ -50,6 +50,15 @@ namespace StreamerPaySdk.Tests
             Assert.That(_hands.Read(running, true).Move, Is.EqualTo(1));
         }
 
+        /// <summary>It would accept the licence agreement, or send the log of a crash.</summary>
+        [Test]
+        public void AltAndEnterSwitchTheFullScreenAndConfirmNothing()
+        {
+            Assert.That(_hands.Read(new Raw { Enter = true, Alt = true }, true).Confirmed, Is.False);
+            Assert.That(_hands.Read(new Raw { Enter = true }, true).Confirmed, Is.True);
+            Assert.That(_hands.Read(new Raw { PadSouth = true, Alt = true }, true).Confirmed, Is.True);
+        }
+
         [Test]
         public void OutsideOfTheScreensOnlyTheKeyOfTheBadgeCounts()
         {

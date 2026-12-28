@@ -29,7 +29,6 @@ namespace StreamerPaySdk
         private ScreenPanel _panel = null!;
         private InputReader _input = null!;
         private bool _toldReady;
-        private bool _askedToQuit;
         private bool _hasQuit;
         private bool _reported;
 
@@ -153,9 +152,7 @@ namespace StreamerPaySdk
             if (open && !HasPage) _closedIn = Time.frameCount;
             _panel.Show(_front.Page, _front.Focus, _input.Controls, StreamerPay.ReduceMotion);
             _panel.ShowBadge(_client.ShownBadge, _client.Badge.TakeFlash());
-            if (!_front.WantsToQuit || _askedToQuit) return;
-            _askedToQuit = true;
-            Application.Quit();
+            if (_front.TakeQuit()) Application.Quit();
         }
 
         /// <summary>

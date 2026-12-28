@@ -115,6 +115,8 @@ namespace UnityEngine
         F1 = 282,
         F8 = 289,
         F12 = 293,
+        RightAlt = 307,
+        LeftAlt = 308,
         JoystickButton0 = 330,
         JoystickButton1 = 331,
         JoystickButton2 = 332,

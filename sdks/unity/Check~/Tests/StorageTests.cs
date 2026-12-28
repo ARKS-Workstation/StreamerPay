@@ -253,6 +253,23 @@ namespace StreamerPaySdk.Tests
             Assert.That(
                 windows.Utf8().WithoutHome(@"C:\Users\Anna Berg"),
                 Is.EqualTo("Mono path[0] = '~/AppData/Local/Game'\n~\\x \"~\\\\y\"".Utf8()));
+            const string home = @"C:\Users\Anna Berg";
+            foreach (var (line, sent) in new[]
+            {
+                ("SymInit: Symbol-SearchPath: '.;', symOptions: 534, UserName: 'Anna Berg'", "SymInit: Symbol-SearchPath: '.;', symOptions: 534, UserName: '~'"),
+                ("UserName: 'anna.berg'", "UserName: '~'"),
+                ("file:///C:/Users/Anna%20Berg/AppData/x.png", "file:///~/AppData/x.png"),
+                (@"C:\Users\ANNABE~1\AppData\Local\Temp\x", @"~\AppData\Local\Temp\x"),
+                (@"Access to the path C:\Users\Anna Berg, is denied", "Access to the path ~, is denied"),
+                ("at (C:/Users/Anna Berg)", "at (~)"),
+                (@"\\server\homes\anna berg\x", @"\\server\homes\~\x"),
+                (@"C:\Users\Anna Bergman\x D:\Games\ch~1", @"C:\Users\Anna Bergman\x D:\Games\ch~1"),
+            })
+            {
+                Assert.That(Encoding.UTF8.GetString(line.Utf8().WithoutHome(home)), Is.EqualTo(sent));
+            }
+
+            Assert.That("a / b".Utf8().WithoutHome("/home/a"), Is.EqualTo("a / b".Utf8()), "one letter is in every line");
             Assert.That("/Users/anna/Library /Users/annabel/x".Utf8().WithoutHome("/Users/anna"), Is.EqualTo("~/Library /Users/annabel/x".Utf8()));
             // Nothing to hide, or no folder to hide.
             var bytes = new byte[] { 0xFF, 0x00, 0x41 };

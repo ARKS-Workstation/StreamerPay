@@ -261,7 +261,8 @@ namespace StreamerPaySdk.Tests
             _pc.Press("Download");
             Assert.That(_pc.Front.Page!.Text, Does.StartWith("We couldn't get the download."));
             _pc.Press("Quit game");
-            Assert.That(_pc.Front.WantsToQuit, Is.True);
+            Assert.That(_pc.Front.TakeQuit(), Is.True);
+            Assert.That(_pc.Front.TakeQuit(), Is.False, "once for each press");
         }
 
         [TestCase("steam://run/1")]

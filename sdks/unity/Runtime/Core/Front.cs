@@ -29,6 +29,7 @@ namespace StreamerPaySdk.Core
         private bool _knowsItIsOver;
         private bool _knowsToGoOnline;
         private bool _badgeSettings;
+        private bool _wantsToQuit;
 
         public Front(GameClient client, IDevice device, string badgeKey)
         {
@@ -73,8 +74,16 @@ namespace StreamerPaySdk.Core
         /// <summary>The button that has the focus. One always has it.</summary>
         public int Focus { get; private set; }
 
-        /// <summary>The player has chosen to quit the game.</summary>
-        public bool WantsToQuit { get; private set; }
+        /// <summary>
+        /// Whether the player has chosen to quit since the last time somebody asked. The game can cancel
+        /// that, so it counts anew each time.
+        /// </summary>
+        public bool TakeQuit()
+        {
+            var wants = _wantsToQuit;
+            _wantsToQuit = false;
+            return wants;
+        }
 
         /// <summary>Opens the settings of the badge, if this copy has one.</summary>
         public void OpenBadgeSettings() => _badgeSettings = _client.Badge.Exists;
@@ -218,7 +227,7 @@ namespace StreamerPaySdk.Core
                     Close();
                     break;
                 case Choice.Quit:
-                    WantsToQuit = true;
+                    _wantsToQuit = true;
                     break;
             }
         }

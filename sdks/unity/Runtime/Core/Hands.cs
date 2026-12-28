@@ -22,6 +22,9 @@ namespace StreamerPaySdk.Core
         public bool PageUp;
         public bool PageDown;
 
+        /// <summary>Held down, on either side.</summary>
+        public bool Alt;
+
         /// <summary>Pressed in this frame: Enter or the space bar, and Escape.</summary>
         public bool Enter;
         public bool Escape;
@@ -112,7 +115,8 @@ namespace StreamerPaySdk.Core
             did.Move = first ? 0 : move;
             did.Pointed = pointed && !first;
             did.Clicked = raw.Click;
-            did.Confirmed = raw.Enter || raw.PadSouth;
+            // Alt and Enter switch a game on Windows between a window and the full screen.
+            did.Confirmed = (raw.Enter && !raw.Alt) || raw.PadSouth;
             did.WentBack = raw.Escape || raw.PadEast;
 
             var scroll = (raw.PageDown ? 1 : 0) - (raw.PageUp ? 1 : 0) - (Math.Abs(raw.PadScroll) < Released ? 0 : raw.PadScroll);

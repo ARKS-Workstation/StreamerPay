@@ -15,6 +15,7 @@ namespace StreamerPaySdk.Samples
 
         private VisualElement _menu;
         private int _chapter;
+        private bool _offersBadge;
 
         private void Awake()
         {
@@ -70,19 +71,23 @@ namespace StreamerPaySdk.Samples
         {
             // While a screen of the SDK is open, the game's own menus do not react.
             _menu.SetEnabled(!StreamerPay.ScreenOpen);
+
+            // Whether there is a badge can turn out some seconds after `Ready`.
+            if (StreamerPay.InMenu && StreamerPay.HasBadge != _offersBadge) ShowMainMenu();
         }
 
         private void ShowMainMenu()
         {
             // Now the SDK may say that there is an update.
             StreamerPay.InMenu = true;
+            _offersBadge = StreamerPay.HasBadge;
             Show(
                 "Main menu",
                 ("Play", Play),
                 (StreamerPay.ReduceMotion ? "Less motion: on" : "Less motion: off", SwitchMotion),
                 (StreamerPay.ReduceFlashing ? "Less flashing: on" : "Less flashing: off", SwitchFlashing),
                 // Only a creator copy has a badge.
-                (StreamerPay.HasBadge ? "Badge" : null, StreamerPay.OpenBadgeSettings),
+                (_offersBadge ? "Badge" : null, StreamerPay.OpenBadgeSettings),
                 ("Quit", Application.Quit));
         }
 
